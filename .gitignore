@@ -1,0 +1,34 @@
+# The game and everything generated from it stay local.
+orig/
+1ST_READ.BIN
+IP.BIN
+*.gdi
+*.bin
+*.raw
+*.chd
+*.7z
+asm/
+objects.txt
+build/
+state/
+*.obj
+*.abs
+*.elf
+
+# Private notes, machine set-up and the Ghidra project
+notes/
+.env
+ghidra-project/
+*.gpr
+*.rep/
+
+# SDK material
+*.sigs
+sdk-source/
+
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+*.orig
+*.json.old

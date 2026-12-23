@@ -1,0 +1,7 @@
+# SHA-256 of the toolchain sources `make -f dc/Makefile toolchain` fetches (checked with sha256sum -c).
+# gcc and binutils: ftp.gnu.org release tarballs. SH4ZAM: GitHub's archive of the pinned commit
+# (ff395477628e89bb403db16b17c4759cf4f788ac); if GitHub ever regenerates its archives differently,
+# compare the extracted tree with `git -C <checkout> archive` of that commit instead.
+e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e  gcc-16.2.0.tar.xz
+154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff  binutils-2.47.tar.xz
+9dcbf6b6457d09511a0340d41a9679bb6cd1eb8211c3e764170967e31e033d4e  sh4zam-ff395477628e89bb403db16b17c4759cf4f788ac.tar.gz

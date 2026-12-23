@@ -1,0 +1,6 @@
+# Startup code, SDK libraries and C runtime; everything else is game code or game data.
+range 8c010000 8c010280
+range 8c0fdf40 8c1036e0
+range 8c21af20 8c245618
+range 8c245618 8c247480
+range 8c3923c0 8c3924e4

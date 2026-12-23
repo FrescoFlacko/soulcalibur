@@ -1,0 +1,1752 @@
+{
+ "schema": 1,
+ "description": "Candidate for docs/matching/hand-written-asm.json: Soulcalibur routines with no C form, outside every C unit. Bucket A (87): hand-written SH-4 assembly bodies. Bucket B (9): compiled frames or helper bodies around embedded assembly that rule M5 does not admit. tools/matching/registry.py checks address, size and SHA-256 of each entry against 1ST_READ.BIN and files it as retained_no_C_form. compiled_C_unmatched (98) lists the opposite: functions that are, or may be, C and stay in the can-be-C denominator. The 28 routines the baseline already files as retained_no_C_form are not repeated.",
+ "functions": [
+  {
+   "address": "8c010000",
+   "size": 48,
+   "name": "startup_enable_icache_and_jump",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "sdk_boot_entry_asm",
+   "sha256": "db440f4e2aa60d4fb04737b2ae0a650ce8f2ac2c72f144caa07ef92ff29bb9fe",
+   "proof": "Image entry point. Six reachable `nop` first (12 bytes of executed padding), then sets bits in CCR (ff00001c) with `mov.l @r0,r1; and; or; mov.l r1,@r0` and leaves by `mov.l L,r0; jmp @r0; nop` to 8c0101a0. SHC emits no leading nops, and none of the 410 tail jumps from a literal to another symbol in the 3,630 matched C functions goes through r0 (r3 257, r2 124, r1 29)."
+  },
+  {
+   "address": "8c03a9a0",
+   "size": 44,
+   "name": "render_transform_points",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "30010ff62e1bee2576957a097d01028840074316f491f83b7090457b0728cc13",
+   "proof": "`movca.l r0,@r4` at 8c03a9b8 has no C form or intrinsic in any SHC release, and rule M5 does not admit it in a helper. Transform loop with `ftrv xmtrx,fv0`, exit `rts; mov r5,r0`."
+  },
+  {
+   "address": "8c03a9cc",
+   "size": 112,
+   "name": "render_project_points_test_view",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "448ce9151120d57950de1195d85ed60a244d8faad2c84ba189499cd2d6a76af4",
+   "proof": "`movca.l r0,@r4` at 8c03a9f2 has no C form or intrinsic in any SHC release, and rule M5 does not admit it in a helper. Projection loop that counts clipped points with `addc r2,r7` and reads three constants through `fmov.s @r0+` from its own code (8c03aa30)."
+  },
+  {
+   "address": "8c03aa3c",
+   "size": 72,
+   "name": "render_calc_light_levels",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "1da667cc8ba4c966b6a120d64ba04b56754eafe1f3fb57bc850c45eae3ab8b20",
+   "proof": "`movca.l r0,@r4` at 8c03aa58 has no C form or intrinsic in any SHC release, and rule M5 does not admit it in a helper. Transform and clamp loop with a chain of `fcmp/gt` in the delay slots of `bf/s`."
+  },
+  {
+   "address": "8c03aa84",
+   "size": 152,
+   "name": "render_shade_lights",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "92dc7ec19a73ce45c272ebb30e7a6f9ebeaa6a1e14e8694d12eefac5b3135c81",
+   "proof": "Saves r8 and up in ascending order (0 of 1,474 multi-register prologues in the 3,630 matched C functions). Saves r8-r11 without using them, and its guard `bf 8c03aa80` leaves through the return of the previous function. Matrix load between `frchg`, colour clamp loop with `ftrv`."
+  },
+  {
+   "address": "8c03ab1c",
+   "size": 148,
+   "name": "render_emit_strips",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "a83e4b9ba614ccfe5d7b39c6e4f175edf603422a56f78501dc413fa76e1eb6af",
+   "proof": "Saves r8 and up in ascending order (0 of 1,474 multi-register prologues in the 3,630 matched C functions). `mov.l` with displacement 0 (SHC always uses the plain `@Rn` form: 0 cases). Reads 8c03aba8 in its own code through r0 with `fmov.s @r0+`; vertex-strip copy that fills 32-byte blocks and `pref @r4`."
+  },
+  {
+   "address": "8c03abb0",
+   "size": 140,
+   "name": "render_emit_strips_glow",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "5682d8ba80932790fde2739c2e43ab8c1df3ceb7073a6cd8885e870ae92fe5c1",
+   "proof": "Saves r8 and up in ascending order (0 of 1,474 multi-register prologues in the 3,630 matched C functions). `mov.l` with displacement 0 (SHC always uses the plain `@Rn` form: 0 cases). Same strip copy as 8c03ab1c with one base register per stream; `fmov.s @r0+` constants from 8c03aba8, which belongs to the previous function."
+  },
+  {
+   "address": "8c03c680",
+   "size": 46,
+   "name": "math_vec3_cross",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "7ba1ef1db62c8487fbba4ecd41c4b81988a2f24d3f6393a5efd0453c0d17ef36",
+   "proof": "Cross product: two vectors loaded with post-increment into fr0-fr2 and fr4-fr6, copied to fr8-fr10, six `fmul`, three `fsub`, stored through @-r4 with `rts; fmov.s fr1,@-r4`. The best C form is at edit distance 22 of 23 instructions."
+  },
+  {
+   "address": "8c03c6ae",
+   "size": 40,
+   "name": "math_vec3_normalize",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "228de410f558d51f7b4958bc11a441b1b4b1d139484a9dfaf76bc635ac1d657f",
+   "proof": "`fipr fv0,fv0` (0 cases in the 3,630 matched C functions; SHC pairs fv4 with fv0). The result is tested, copied in a `bt/s` slot and used by `fsrra fr3`, and the routine ends `rts; fmov fr4,fr0` next to the following symbol, so an inline_asm helper with its own `rts; nop` does not fit."
+  },
+  {
+   "address": "8c03c6d6",
+   "size": 104,
+   "name": "math_mtx_mul_rot",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "ef6e17041b1d8d76220bf10d9fd21b5874434d512ecb50a0f898b5cb080801f9",
+   "proof": "Loads xmtrx between two `frchg`, then alternates loads, `fldi0 fr3/fr7/fr11` and `ftrv` for three rows in fv0, fv4 and fv8. 50 or more instructions, over the 24 an M5 helper may have, and the last delay slot holds a store (`rts; fmov.s fr8,@-r4`)."
+  },
+  {
+   "address": "8c03c73e",
+   "size": 130,
+   "name": "math_mtx_mul",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "1f1a6896ff7b949522d697a5f30cf30257cb8cae75f24c19f1b7d4e9cc42b43e",
+   "proof": "Four `ftrv`, with the next row already loading (`fmov.s @r6+,fr4`) before the transform of the current one. 50 or more instructions, over the 24 an M5 helper may have, and the last delay slot holds a store (`rts; fmov.s fr4,@-r4`)."
+  },
+  {
+   "address": "8c03c7c0",
+   "size": 92,
+   "name": "math_load_rot_product",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "3f3d38d9e1459ce87f6cb4cd258bd216b7e49fe35336d18bca525e67f4b67b0b",
+   "proof": "Matrix product inside the XF bank. Saves fr12-fr15 in ascending order (0 of 428 multi-register FP prologues in the 3,630 matched C functions), loads the bank from @r4+ and @r5+ with 3 interleaved `ftrv`, and ends `rts; fmov.s @r15+,fr12`."
+  },
+  {
+   "address": "8c03c81c",
+   "size": 106,
+   "name": "math_load_mtx_product",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "a9f7b08b8090c99d132fe0b4f31ad3a14318cac2a44515a6b898742b1710c005",
+   "proof": "Matrix product inside the XF bank. Saves fr12-fr15 in ascending order (0 of 428 multi-register FP prologues in the 3,630 matched C functions), loads the bank from @r4+ and @r5+ with 4 interleaved `ftrv`, and ends `rts; fmov.s @r15+,fr12`."
+  },
+  {
+   "address": "8c03c886",
+   "size": 124,
+   "name": "math_load_scaled_mtx_product",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "341b5eb2a34bc692bf51105ac76cd3009e529a2a95a0b39a713d42c21ee4fb11",
+   "proof": "Matrix product inside the XF bank. Saves fr12-fr15 in ascending order (0 of 428 multi-register FP prologues in the 3,630 matched C functions), loads the bank from @r4+ and @r5+ with 4 interleaved `ftrv`, and ends `rts; fmov.s @r15+,fr12`."
+  },
+  {
+   "address": "8c03c920",
+   "size": 120,
+   "name": "model_transform_part",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "6be3d0b31e3ea9abf0fc0d464ec492088b0546fba79bce80e2d98f9484d19a7c",
+   "proof": "`movca.l r0,@r0` at 8c03c94a has no C form or intrinsic in any SHC release, and rule M5 does not admit it in a helper. Two weighted-vertex loops; the shift count 4 comes from a 32-bit pool word (SHC emits `mov #4`)."
+  },
+  {
+   "address": "8c03c998",
+   "size": 84,
+   "name": "model_project_points",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "2d65dce279bb51e0088a3f709b3c1a7601e6b6ee6f443acaa9dd44e4630df1de",
+   "proof": "The loop is rotated by hand: `bf/s 8c03c9a4; fmov.s @r4+,fr0` loads the first float of the next vector in the slot of the loop branch, so the routine reads one float past the end after the last pass. SHC does not add such a load. Its constants are a table behind the code (8c03c9e0) read with `fmov.s @r0+`."
+  },
+  {
+   "address": "8c03c9ec",
+   "size": 176,
+   "name": "model_light_part",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "e8bfdae233461ba77badb91762cfc82c421c11f0ee40627e377d0940f56e52da",
+   "proof": "`movca.l r0,@r3` at 8c03ca18 has no C form or intrinsic in any SHC release, and rule M5 does not admit it in a helper. Carries a value through FPUL across `ftrv` (`flds fr2,fpul` ... `sts fpul,r0`) and stores its low byte."
+  },
+  {
+   "address": "8c03ca9c",
+   "size": 260,
+   "name": "model_shade_lights",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "c6fed53bb40d2d5313b7edbd2071bc5fd5eb5f51738c607d3bc2adfc146ecd11",
+   "proof": "Saves r8 and up in ascending order (0 of 1,474 multi-register prologues in the 3,630 matched C functions). `mov.l` with displacement 0 (SHC always uses the plain `@Rn` form: 0 cases). Loads 0 from a 32-bit literal three times (`mov.l 8c03cb9c` into r8, r9 and r10; SHC emits `mov #0`). Matrix load between `frchg`, saturating light loop with `mulu.w`."
+  },
+  {
+   "address": "8c03cba0",
+   "size": 122,
+   "name": "model_envmap_part",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "253907bab3fc078deae80282749e5c9d11a3b2c8431eb06e63d12e5e4cf87623",
+   "proof": "`movca.l r0,@r3` at 8c03cbcc has no C form or intrinsic in any SHC release, and rule M5 does not admit it in a helper. The shift count 4 comes from a 32-bit pool word (SHC emits `mov #4`)."
+  },
+  {
+   "address": "8c03cc1a",
+   "size": 254,
+   "name": "model_emit_strips",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "18439b2347cbdb305047cdc6a8af648673c97779940c5bb3eeb4b2b49e352754",
+   "proof": "Saves r8 and up in ascending order (0 of 1,474 multi-register prologues in the 3,630 matched C functions). `mov.l` with displacement 0 (SHC always uses the plain `@Rn` form: 0 cases). Reads its fifth argument with `mov.l @r15,r3` before the pushes and stores through `mov #16,r0; fmov.s fr0,@(r0,r4)`; strip copy with three `pref @r4` exits."
+  },
+  {
+   "address": "8c03cd18",
+   "size": 214,
+   "name": "model_emit_shadow_strips",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "72b941a033734c26adee2761c8235d99ffa86967fe47d29c27383d89fe4673d1",
+   "proof": "Saves r8 and up in ascending order (0 of 1,474 multi-register prologues in the 3,630 matched C functions). `mov.l` with displacement 0 (SHC always uses the plain `@Rn` form: 0 cases). `fschg` pair at 8c03cd68 around 64-bit loads for the back-face test; `not r10,r10` toggles the winding."
+  },
+  {
+   "address": "8c03cdee",
+   "size": 178,
+   "name": "model_emit_shine_strips",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_vector_library_asm",
+   "sha256": "6d0378cebdc03090ee177b016e13ae81fcee0727e356669fd6bdd03c453f24c1",
+   "proof": "Saves r8-r11 in ascending order and uses r14 without saving it. Loads the store offsets 4, 8, 12, 16 and 20 from 16-bit pool words (SHC emits `mov #imm`; 0 cases in the 3,630 matched C functions)."
+  },
+  {
+   "address": "8c060da0",
+   "size": 14,
+   "name": "math_sin_turns",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "7bbe3a38bdfd45aae4d9ac202427af6df849b71a98d6e98a185f15076ad67d1f",
+   "proof": "Cosine: `ftrc fr0,fpul; fsca fpul,dr2`. SHC always moves the angle through a general register (`sts`, `lds`) and always targets dr0 (91 functions). The scale is read from 8c060dbc, inside the next function."
+  },
+  {
+   "address": "8c060dae",
+   "size": 18,
+   "name": "math_cos_turns",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "c7e5f1e3cd1bcef77208b0e272ab3de69d4a2910da7a4fe1391e089056db25fa",
+   "proof": "Sine twin of 8c060da0: `ftrc fr0,fpul; fsca fpul,dr2; rts; fmov fr3,fr0`. SHC always moves the angle through a general register and always targets dr0 (91 functions)."
+  },
+  {
+   "address": "8c060dc0",
+   "size": 36,
+   "name": "math_distance_3d",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "b530a5446c270fa4ee41a56f79080ed4a77f4754d87b440e118307c2b1e94d08",
+   "proof": "Distance of two points: six post-increment loads into fr0-fr2 and fr4-fr6, differences built in fv4 and copied to fv0, `fipr fv4,fv0; fsqrt fr3; rts; fmov fr3,fr0`. C with the fipr intrinsic or plain sums stays at edit distance 16 or more of 18 instructions."
+  },
+  {
+   "address": "8c060df0",
+   "size": 54,
+   "name": "math_point_in_cylinder",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "14686d59aa1f3cbda888e026bac3415474858733a02fb3a76962c3b2507540bd",
+   "proof": "`fipr fv8,fv0` (0 cases in the 3,630 matched C functions; SHC pairs fv4 with fv0), a `nop` outside a delay slot after `bt`, and the first early exit (`bt 8c060e22`) returns before `mov #0,r0` has set the result."
+  },
+  {
+   "address": "8c060e26",
+   "size": 88,
+   "name": "math_load_matrix_and_translate",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "4c0e8713157e3e00252cce6c045eedabe984ea1a95abf69cb3328e6ad9db4770",
+   "proof": "Two paths by alignment: 64-bit matrix load between `fschg` (8c060e30), or 16 single loads between `frchg`. Ends `rts; fschg`. SHC never emits `fschg`, and the filled last slot leaves no room for an inline_asm helper."
+  },
+  {
+   "address": "8c060e7e",
+   "size": 18,
+   "name": "render_project_sprite_standing",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "03957858d5dde220d80f1adcf41b98816767e0d94cf1b4beb735168f983692f9",
+   "proof": "Second entry of the next function: `fschg` pair around 64-bit loads, then `bra 8c060ea0` into the body of 8c060e90. It has no return."
+  },
+  {
+   "address": "8c060e90",
+   "size": 196,
+   "name": "render_project_sprite_centered",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "85a05444fef315ac3f933dce7dce488c11e6873e5db493c16cee44ab7fc30c72",
+   "proof": "Six `fschg` around 64-bit loads and stores, two `ftrv`, constants read from its own code with `mova; fmov.s @r0+`. More than 90 instructions, over the 24 an M5 helper may have."
+  },
+  {
+   "address": "8c060f54",
+   "size": 34,
+   "name": "math_floor",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "67e0f5f0139de95298782a224afc31025bec7c0f42debaca96d9aa041ec1a8c1",
+   "proof": "Floor: `ftrc fr4,fpul` feeds `float fpul,fr0` directly, where SHC always goes through a general register (0 cases in the 3,630 matched C functions). fr0 = 0 is loaded a second time although nothing changed it, and the `fldi1 fr1` of the first arm is never read."
+  },
+  {
+   "address": "8c060f76",
+   "size": 38,
+   "name": "math_fract",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "5a59f7115740a8f7d88a306d0a58e0a1d3659120ed38e41f7d10b87c61470654",
+   "proof": "Fraction (x - floor x): `ftrc fr4,fpul` feeds `float fpul,fr0` directly, where SHC always goes through a general register (0 cases in the 3,630 matched C functions). fr0 = 0 is loaded a second time although nothing changed it, and the `fldi1 fr1` of the first arm is never read."
+  },
+  {
+   "address": "8c060f9c",
+   "size": 16,
+   "name": "math_vec3_length",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "cf9263798fe25e97b2d5f8a69ec61d48256f4c6437ee39c581fdc0dbb6f470db",
+   "proof": "Vector length with `fipr fv0,fv0` (0 cases in the 3,630 matched C functions; SHC pairs fv4 with fv0), `fsqrt fr3; rts; fmov fr3,fr0`. The filled last slot next to the following symbol leaves no room for an inline_asm helper."
+  },
+  {
+   "address": "8c060fac",
+   "size": 16,
+   "name": "math_vec3_inverse_length",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "ddf9fe79f1040ded97af4cf7926c206a44efe43e90f85d9051fee42fbec35b88",
+   "proof": "Reciprocal length with `fipr fv0,fv0` (0 cases in the 3,630 matched C functions), `fsrra fr3; rts; fmov fr3,fr0`. The filled last slot next to the following symbol leaves no room for an inline_asm helper."
+  },
+  {
+   "address": "8c060fc8",
+   "size": 14,
+   "name": "render_unpack_uv16",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "587b08948437399ef22cab264da5db9881168e584e1c15be9b38899308c4475a",
+   "proof": "`mov.l r0,@(0,r5)`: a store with displacement 0, which SHC always writes as `@r5` (0 cases in the 3,630 matched C functions). Both halves shift with `shll16` in r1 and r0."
+  },
+  {
+   "address": "8c060fd6",
+   "size": 100,
+   "name": "mem_copy_fpu",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "d0e3a9542bc6addd256b19178a1ce6de71b69bcaa752242a03ddf7cb83e588a1",
+   "proof": "Block copy: `fschg` pair (8c060ff4) around 64-bit `fmov` loops, then word and byte tails. SHC never emits `fschg`; 50 instructions, over the 24 an M5 helper may have."
+  },
+  {
+   "address": "8c06103c",
+   "size": 22,
+   "name": "math_sin12_fixed",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "a5a5c9a6220e58b253a6bf374d4593dd7806457dbb23268b72359ef8ed8e35ee",
+   "proof": "Integer sine/cosine: `fsca fpul,dr2`, where SHC always targets dr0 (91 functions), then a pointless copy `fmov fr2,fr1` before `fmul`. The scale is read from 8c061090, inside 8c061068."
+  },
+  {
+   "address": "8c061052",
+   "size": 22,
+   "name": "math_cos12_fixed",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "97aa9d2a10fe48531aab9824a3e9654ff8dc8bb85a6f9ce2adfe4c753ef63ae0",
+   "proof": "Integer sine/cosine: `fsca fpul,dr2`, where SHC always targets dr0 (91 functions), then a pointless copy `fmov fr3,fr1` before `fmul`. The scale is read from 8c061090, inside 8c061068."
+  },
+  {
+   "address": "8c061068",
+   "size": 44,
+   "name": "math_sincos12_packed",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "146bcd3fbb95f387e310a21f73882e524b84a8030963f8c60957e0036850f0e8",
+   "proof": "Both results packed in one word. The mask is built as `mov #-1,r1; mov #-1,r2; shll8 r1; or r2,r1`, which is just -1: SHC folds it. The best C form is at edit distance 21."
+  },
+  {
+   "address": "8c0610a0",
+   "size": 92,
+   "name": "render_project_points",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "c8b313ba3492cb00b8e56af9ad3c0b650677123d37f5f34dd9b93b94c7acf0a3",
+   "proof": "Two-point projection: `mova; fmov.s @r0+` twice, then r0 stays on the third table word through the whole loop (`fmov.s @r0,fr3`); SHC reads each constant from its own address (one exception in the 3,630 matched C functions, in the SDK). `ftrv` sits in a `dt r7` loop that runs twice, and the 3-word table (320, 240, 7f800000) follows the code."
+  },
+  {
+   "address": "8c0610fc",
+   "size": 64,
+   "name": "color_scale_signed_bytes",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "cbc452d61df5e9f15eb107bc44c15245bfa853b99dfa9fadc3382f88517c8f4b",
+   "proof": "Scales three signed colour bytes: r0/r1 shifted, r5/r6/r7 and fr0/fr1/fr2 used in strict parallel order. No single instruction rules C out; about 180 C forms on three releases stay at edit distance 26 or more of 32 instructions, and it lies between two routines that have no C form."
+  },
+  {
+   "address": "8c06113c",
+   "size": 84,
+   "name": "math_view_direction_dot",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "04259b69b4f43341d6391d32c4ac0cce78d4848dedb867ce922f73ef1dd59266",
+   "proof": "`fschg` pair around a 64-bit matrix load, `ftrv xmtrx,fv0`, `fipr fv4,fv4` and `fsrra` normalise, ends `rts; fmov fr3,fr0`. SHC never emits `fschg`; 42 instructions, over the 24 an M5 helper may have."
+  },
+  {
+   "address": "8c062500",
+   "size": 18,
+   "name": "render_pack_uv16",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_math_library_asm",
+   "sha256": "f8c6856c4c7217a33f0ff848bacdb71fa3af7e9ca49486b5ff6a8ea6644343c8",
+   "proof": "`flds fr4,fpul; sts fpul,r0; flds fr5,fpul; sts fpul,r1`: reads the bits of a float without a conversion, which SHC never does through FPUL (0 cases in the 3,630 matched C functions; C goes through the stack). The best C form is at edit distance 11."
+  },
+  {
+   "address": "8c0639a0",
+   "size": 12,
+   "name": "math_sin_angle16",
+   "scope": "game",
+   "bucket": "B",
+   "kind": "sc_inline_asm_helper_not_admitted",
+   "sha256": "a56e7bc8915f522d7caad300d95a51c4516258488c60da36bd07719c87a004e0",
+   "proof": "Out-of-line copy of an inline_asm body: `lds r4,fpul; fsca fpul,dr2; fmov fr2,fr0; nop`, then the `rts; nop` SHC adds. C targets dr0 and has no such `nop`. A helper reproduces the bytes, but M5 rejects it: SHC can emit `fsca`."
+  },
+  {
+   "address": "8c0639ac",
+   "size": 12,
+   "name": "math_cos_angle16",
+   "scope": "game",
+   "bucket": "B",
+   "kind": "sc_inline_asm_helper_not_admitted",
+   "sha256": "f8640ea0f4c7e3a56e39ad6872cec4b44a03a78323e392f95262e69470d1f225",
+   "proof": "Out-of-line copy of an inline_asm body: `lds r4,fpul; fsca fpul,dr2; fmov fr3,fr0; nop`, then the `rts; nop` SHC adds. C targets dr0 and has no such `nop`. A helper reproduces the bytes, but M5 rejects it: SHC can emit `fsca`."
+  },
+  {
+   "address": "8c0648f6",
+   "size": 14,
+   "name": "text_set_gbr_base",
+   "scope": "game",
+   "bucket": "B",
+   "kind": "sc_inline_asm_helper_not_admitted",
+   "sha256": "bbeb594ec15b8bf6fe93cb0d14b36dacaf09dbb598726165bcee9f9686d9caf9",
+   "proof": "Out-of-line copy of an inline_asm body that sets GBR: `mov.l L,r1; bra +; ldc r1,gbr; .long 8c0100a0`, then the `rts; nop` SHC adds. C puts the literal after the return. A helper reproduces the bytes, but M5 rejects it: it has no FPU instruction."
+  },
+  {
+   "address": "8c0ee620",
+   "size": 332,
+   "name": "jpeg_inverse_dct",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_matrix_batch_asm",
+   "sha256": "7cebb5902dae21c92adb67cfe54b0948051829be8901924e9dfeb135e320a2bf",
+   "proof": "Saves r10-r13 and fr12-fr15 in ascending order (0 of 1,474 and 0 of 428 prologues in the 3,630 matched C functions). Sixteen `ftrv` with interleaved loads, `fipr fv0,fv8` and `fipr fv4,fv12` (0 cases; SHC pairs fv4 with fv0)."
+  },
+  {
+   "address": "8c0ee76c",
+   "size": 166,
+   "name": "lz_decompress",
+   "scope": "game",
+   "bucket": "A",
+   "kind": "sc_lz_decode_asm",
+   "sha256": "fa4f24a66041fd42ec057533e6bb7a77063f5888db988148785039bb53f897ca",
+   "proof": "Decompressor. Saves r8-r12 in ascending order (0 of 1,474 prologues) and loads 1, ff and -11 from 32-bit pool words (SHC emits `mov #imm` for 1 and -11). The pool 8c0ee79c lies between two arms after an unconditional `bra`."
+  },
+  {
+   "address": "8c0ff1b4",
+   "size": 20,
+   "name": "gdGdcReqCmd",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "8f3710f0c25135276342c21aea752939e50f47bc535b9f9312f180d80212e15c",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 0 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff1c8",
+   "size": 20,
+   "name": "gdGdcGetCmdStat",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "1a5b181272b0769436b33bd9ce21e5f7d1de94caad3913e60cdb4b976334595a",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 1 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff1dc",
+   "size": 20,
+   "name": "gdGdcExecServer",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "045815fa64713f1f54811f3c45479b5a925dba9fa4d1049c9e1d24d82112870a",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 2 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff1f0",
+   "size": 20,
+   "name": "gdGdcInitSystem",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "691f36ad8d7726f16cd2e8a23e2e150bf117147d63e5112d4be37173674f117f",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 3 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff204",
+   "size": 20,
+   "name": "gdGdcGetDrvStat",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "0e447372cfcdb8b1e38a60e00aea7ec2de70fea75dac41baed7adf61a5a033b3",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 4 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff218",
+   "size": 20,
+   "name": "gdrom_gdc_g1_dma_end",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "c995db2fdd3f890962cff46a767a3eafc59e8ff446175ccedb8816c650c8733a",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 5 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff22c",
+   "size": 20,
+   "name": "gdGdcReqDmaTrans",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "721a9d3217479d557a76cd049930b1093bba49130c0555e364cb91444505dceb",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 6 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff240",
+   "size": 20,
+   "name": "gdGdcCheckDmaTrans",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "13caafb29e2b946ce171aa95a3efd9a98cf85566b6a03caa44898ea750ff506f",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 7 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff254",
+   "size": 20,
+   "name": "gdGdcReadAbort",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "21b58a6a23d5963fce5f479b8294121822e5db8e3f1d819e9447eb15a824d548",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 8 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff268",
+   "size": 20,
+   "name": "gdGdcReset",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "a230f2af66119aa614a553615695cffeafeec171d119a1bfc1516a4f29d6ec97",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 9 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff27c",
+   "size": 20,
+   "name": "gdGdcChangeDataType",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "ae69fb111c43cb3507d2f0280734084e3fc0ad0d522331637df543e878fbcdc1",
+   "proof": "BIOS call through vector 8c0000bc: `mov #0,r6`, function number 10 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through. The closest C form, tried on 8c0ff1c8, is at edit distance 5 of 6 instructions."
+  },
+  {
+   "address": "8c0ff290",
+   "size": 20,
+   "name": "gdBtGdcReInitEntry",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "54afcb75fef7ffd05792667f1e36840a5c683cc43ea85bba843e321e383bf1cd",
+   "proof": "BIOS call through vector 8c0000bc: function number 0 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through."
+  },
+  {
+   "address": "8c0ff2a4",
+   "size": 20,
+   "name": "gdBtGdcAddDesc",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_gdrom_veneer_asm",
+   "sha256": "68fa96787aaf9271b40268e306a7897145cacc8584c573058d69135a32d9db7e",
+   "proof": "BIOS call through vector 8c0000bc: function number 1 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through."
+  },
+  {
+   "address": "8c0ff2b8",
+   "size": 20,
+   "name": "kbCfgIni_sub",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_sysinfo_veneer_asm",
+   "sha256": "3a22ee77c261c127505890d730ab4c26c2af8f3f801fe98c2944f7be68e4879f",
+   "proof": "BIOS call through vector 8c0000b0: function number 0 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through."
+  },
+  {
+   "address": "8c0ff2cc",
+   "size": 20,
+   "name": "kbCfgGetIcon",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_sysinfo_veneer_asm",
+   "sha256": "d3f41c626b8c9b9ca140b9fadc66aad057b61c53b77aaa401a0839de5ed99b55",
+   "proof": "BIOS call through vector 8c0000b0: function number 2 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through."
+  },
+  {
+   "address": "8c0ff2e0",
+   "size": 20,
+   "name": "kbCfgGetId",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_sysinfo_veneer_asm",
+   "sha256": "a98eef018c5610354c0f55bd4f83360f2ed9c7fd1275540ab294f33c7452f601",
+   "proof": "BIOS call through vector 8c0000b0: function number 3 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; a pool word holding an 8-bit value occurs 0 times in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. Argument registers pass through."
+  },
+  {
+   "address": "8c0ff910",
+   "size": 168,
+   "name": "runtime_slow_strcmp1",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shc_runtime_strcmp_asm",
+   "sha256": "7db8a294558db60bb51783407324e4f8c4ee4d3ec973d8b8d8629917c2a23b60",
+   "proof": "SHC runtime strcmp. `cmp/str r2,r3` / `cmp/str r2,r1` (four times in the word loop) is an instruction SHC never generates, and an unreachable `rts; sub r3,r0` sits at 8c0ff97e."
+  },
+  {
+   "address": "8c1014c8",
+   "size": 20,
+   "name": "syBtFlGetInfo",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_flashrom_veneer_asm",
+   "sha256": "9d0c2a700748b40fa210f6929fb564d8f812a01ced5d1cb33fa28e6e047143c4",
+   "proof": "BIOS call through vector 8c0000b8: function number 0 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; 0 cases in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. r4-r6 pass through."
+  },
+  {
+   "address": "8c1014dc",
+   "size": 20,
+   "name": "syBtFlRead",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_flashrom_veneer_asm",
+   "sha256": "0001c5988edbff8c5e3a594a3fe3def3569a3f19511b8b5b3119b05e8d272856",
+   "proof": "BIOS call through vector 8c0000b8: function number 1 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; 0 cases in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. r4-r6 pass through."
+  },
+  {
+   "address": "8c1014f0",
+   "size": 20,
+   "name": "syBtFlWrite",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_flashrom_veneer_asm",
+   "sha256": "7d56c68e8c4b6cd4a18b064082c1626d44598ff94d828ed566aafb2cefda9b62",
+   "proof": "BIOS call through vector 8c0000b8: function number 2 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; 0 cases in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. r4-r6 pass through."
+  },
+  {
+   "address": "8c101504",
+   "size": 20,
+   "name": "syBtFlDeleteSct",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "bios_flashrom_veneer_asm",
+   "sha256": "f5c114fc43ee55cdf639cce411c1d18fa6749a2de0eb3571e5a133e58c19a273",
+   "proof": "BIOS call through vector 8c0000b8: function number 3 loaded into r7 from a 32-bit pool word (SHC emits `mov #imm`; 0 cases in the 3,630 matched C functions), then `mov.l L,r0; mov.l @r0,r0; jmp @r0; nop`. r4-r6 pass through."
+  },
+  {
+   "address": "8c102eec",
+   "size": 80,
+   "name": "_divws",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shc_runtime_divide_asm",
+   "sha256": "7ddcc2619deaaaf1e574e95a28b2fcbcbf64d406757ef714ca1cd258e876324c",
+   "proof": "SHC runtime 16-bit signed divide: operands arrive in r0 and r1 instead of r4 and r5, r2 is pushed, sixteen `div1 r0,r1` steps, result in r0. The second exit stores the error code 44e."
+  },
+  {
+   "address": "8c222ecc",
+   "size": 16,
+   "name": "njFraction",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "ninja_tail_call_veneer_asm",
+   "sha256": "1e5a06bcc0ec60c6ab10e265aea4203ea7d5425585381a2c3d8187fb1a15a240",
+   "proof": "`mov.l L,r0; mov.l L,r4; jmp @r0; nop`: float f(float x) that tail-calls 8c0fed84 (the matched modff) with r4 = 8c33d8b0. The evidence is the register: 0 of the 410 tail jumps from a literal to another symbol in the 3,630 matched C functions use r0 (r3 257, r2 124, r1 29). The closest of 15 C forms over ten or more SHC releases and seven flag sets still loads r3 (2 of 4 instructions differ)."
+  },
+  {
+   "address": "8c22dabc",
+   "size": 50,
+   "name": "pdVmsLcdBltAsmFlipV",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_vmu_lcd_asm",
+   "sha256": "a28ced8595b0838a5ccf014e07a53c643e9e0da61d8a92595284c4126aab3574",
+   "proof": "Named *Asm by the SDK itself. Bit loop with counters in r2, r3 and r7 (`dt r3`, `dt r2`) and the mask in r1, so no callee-saved register is used; SHC keeps such nested counters in r8-r12 (best C form: edit distance 33). Own word pool 00ba/0080 directly after `rts; nop`, although the next routine is adjacent."
+  },
+  {
+   "address": "8c22daee",
+   "size": 44,
+   "name": "pdVmsLcdBltAsmFlipH",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_vmu_lcd_asm",
+   "sha256": "ad4da38a652a70e9ef4b7eb88bfbb207cbfc1955f5a739c35fd390a6219c3412",
+   "proof": "Named *Asm by the SDK itself. Same loop, `mask <<= 1`, counters in r2, r3 and r7, no callee-saved register. The C form saves r8-r12 (edit distance 31)."
+  },
+  {
+   "address": "8c22db1a",
+   "size": 44,
+   "name": "pdVmsLcdBltAsmFlipHV",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_vmu_lcd_asm",
+   "sha256": "cc31e91ec5ae21b793d87f0537425a0e47bdf5bb076f2b352fbf1c7a8890f352",
+   "proof": "Named *Asm by the SDK itself. Same loop with a pre-decrement store, counters in r2, r3 and r7, no callee-saved register, own pool word 00c0 directly after `rts; nop`. The C form saves r8-r12 (edit distance 33)."
+  },
+  {
+   "address": "8c22db46",
+   "size": 38,
+   "name": "pdVmsLcdBltAsm",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_vmu_lcd_asm",
+   "sha256": "9d87dcef8d2e32aba25f740ea712a5c25db60d6e3aa8a3e61fd463d1563c92c9",
+   "proof": "Named *Asm by the SDK itself. Single outer loop with its counter in r3 (`mov.w L,r3` ... `dt r3`) and mask reloaded into r1, own pool 00c0/0080 after `rts; nop`. The C form saves r10, r11 and r13 (edit distance 24)."
+  },
+  {
+   "address": "8c22e4dc",
+   "size": 28,
+   "name": "syIntEnableInt",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_status_register_asm",
+   "sha256": "21b9784377e64fde342abd54ca375d4176236dc26ca2e07f7bca50f19dec5790",
+   "proof": "Sets the interrupt mask: four separate `shll r4`, `stc sr,r0; and; or; ldc r0,sr`, then its own `rts; nop` and its own literal efffff0f. The next symbol, 8c22e4f8, is a dead `rts; nop`: what SHC adds after an inline_asm body. SHC folds the shifts into `shll2` and has no reason for a second return."
+  },
+  {
+   "address": "8c22e4fc",
+   "size": 414,
+   "name": "syIntInit",
+   "scope": "SDK",
+   "bucket": "B",
+   "kind": "shinobi_vbr_install_asm",
+   "sha256": "50d693b8793fe4a50a5dc83f13295c9ad838fc85b230729eec4f08f0d79ddaf4",
+   "proof": "syIntInit: SHC frame around embedded assembly. Three `ocbp @r4` loops over the vector copies at VBR (8c22e5ac, 8c22e5f4, 8c22e63c) follow a pool flush inside the body. SHC emits no `ocbp`, and rule M5 does not admit it in a helper."
+  },
+  {
+   "address": "8c233128",
+   "size": 606,
+   "name": "shinobi_cache_ocbi",
+   "scope": "SDK",
+   "bucket": "B",
+   "kind": "shinobi_cache_p2_asm",
+   "sha256": "a017018ca6e4e0614f9f60f1bc315da99a8e29568c30059d1d55ed7f277d49a4",
+   "proof": "SHC prologue around embedded assembly. The body runs an `ocbi @r4` loop (8c233180), changes SR and continues at an uncached address through `mova; or a0000000; jmp @r1`. C cannot express either, and rule M5 does not admit them in a helper."
+  },
+  {
+   "address": "8c233386",
+   "size": 596,
+   "name": "shinobi_cache_ocbp",
+   "scope": "SDK",
+   "bucket": "B",
+   "kind": "shinobi_cache_p2_asm",
+   "sha256": "dd2e412378ec9e1b39d863376d5df7b189fed3118a56cebbbb5df5b96da40814",
+   "proof": "SHC prologue around embedded assembly. The body runs an `ocbp @r4` loop, changes SR and continues at an uncached address through `mova; or a0000000; jmp @r1`. C cannot express either, and rule M5 does not admit them in a helper."
+  },
+  {
+   "address": "8c2335da",
+   "size": 596,
+   "name": "shinobi_cache_ocwb",
+   "scope": "SDK",
+   "bucket": "B",
+   "kind": "shinobi_cache_p2_asm",
+   "sha256": "9cfd0023b3f0d63b5c11f45bb9c941287333a70d2fd91525e73dea6d131c1083",
+   "proof": "SHC prologue around embedded assembly. The body runs an `ocbwb @r4` loop (8c233628), changes SR and continues at an uncached address through `mova; or a0000000; jmp @r1`. C cannot express either, and rule M5 does not admit them in a helper."
+  },
+  {
+   "address": "8c23382e",
+   "size": 50,
+   "name": "syCachePREF",
+   "scope": "SDK",
+   "bucket": "B",
+   "kind": "shinobi_cache_p2_asm",
+   "sha256": "30503d2924fd3603b5bcdc125108740b4a81dfa9f0f93737112773950d5b1c47",
+   "proof": "syCachePREF: SHC frame, then `bra` over a pool flush into an embedded loop `pref @r4; dt r5; bf/s; add #32,r4` that leaves with `rts; add #8,r15`. The mask literal it flushes in front of the loop is part of the inline body, which contains no instruction rule M5 admits."
+  },
+  {
+   "address": "8c233860",
+   "size": 8,
+   "name": "syCacheMOVCAL",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "sh4_cache_line_asm",
+   "sha256": "8e97ae306d2992e40e4f44dbe3d159eca3e8ae90599a899e9746b20db2b8097e",
+   "proof": "`mov r5,r0; movca.l r0,@r4; rts; nop`. SHC has no C form or intrinsic for `movca.l` (absent from every installed release)."
+  },
+  {
+   "address": "8c23386c",
+   "size": 176,
+   "name": "shinobi_cache_purge_all",
+   "scope": "SDK",
+   "bucket": "B",
+   "kind": "shinobi_cache_p2_asm",
+   "sha256": "2c46f62cf4ee6c84c8542fd91e7aa2bf4fd33f842fae9406a0bfa3eb042524dd",
+   "proof": "Changes SR, then `mova 8c233898,r0; or a0000000; jmp @r1` continues the same routine at its uncached P2 address, where it writes the cache arrays at f4000000. No C form, and rule M5 does not admit it."
+  },
+  {
+   "address": "8c23399c",
+   "size": 76,
+   "name": "njMemCopySQ",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "ninja_store_queue_asm",
+   "sha256": "92b2c200478ce255b68fbf060d8031b396dded880c10e2ee7c8505f3eabffea6",
+   "proof": "Store-queue copy between a `fschg` pair: 64-bit `fmov` through @r5+ and @-r4 with `pref` on both sides, exit `rts; fschg`. SHC never switches the FPU transfer size, and the last delay slot leaves no room for the `rts; nop` SHC adds to an inline_asm body."
+  },
+  {
+   "address": "8c233a0c",
+   "size": 24,
+   "name": "njMemCopy16",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "ninja_store_queue_asm",
+   "sha256": "5e7317db977a94db5b3434566ec68ded6e5ef1131481d7d72313b69bb2c01e89",
+   "proof": "16-byte copy loop on 64-bit `fmov` between `fschg; nop` and `rts; fschg`. SHC never emits `fschg`; the occupied last delay slot rules out an inline_asm helper."
+  },
+  {
+   "address": "8c233a24",
+   "size": 18,
+   "name": "njMemCopy8",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "ninja_store_queue_asm",
+   "sha256": "2f31c87e57b4534320009672b8d05f27454338c305aa4e4555463dae04b9aad3",
+   "proof": "8-byte copy loop on 64-bit `fmov` between `fschg; nop` and `rts; fschg`. SHC never emits `fschg`; the occupied last delay slot rules out an inline_asm helper."
+  },
+  {
+   "address": "8c23c020",
+   "size": 30,
+   "name": "kmiMemCopy8",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "kamui_copy_asm",
+   "sha256": "234640d885fe1bae525ddb678bc8ed9090f9764e7605d43cc8c912afee0c300b",
+   "proof": "64-bit copy: `fschg`, `fmov` loop, `rts; fschg`. Its unaligned path branches into the next symbol with r4-r6 live."
+  },
+  {
+   "address": "8c23c04e",
+   "size": 6,
+   "name": "kmiPurgeCache",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "kamui_copy_asm",
+   "sha256": "c3d7f963ddd7d081b19c4604688097a2eac249be9a4eb6fbc1cdf219caaeb125",
+   "proof": "`ocbwb @r4` and return. SHC has no C form for `ocbwb`."
+  },
+  {
+   "address": "8c23c054",
+   "size": 98,
+   "name": "kmiExCallBackFunc",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "kamui_context_asm",
+   "sha256": "a3a1d6f0e658c920b8f3f4b35e7308ea7caec4be482a349419aaef762b80a2e7",
+   "proof": "Saves FPSCR and all sixteen FP registers in ascending order around a callback, then restores them. SHC saves only fr12-fr15 and never in ascending order (0 of 428 in the 3,630 matched C functions)."
+  },
+  {
+   "address": "8c2417d4",
+   "size": 10,
+   "name": "vmsfs_getword_big",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_vms_swap_asm",
+   "sha256": "ad757ef690517997109783fcba55ddf2b2ebb5453265bf19e0b3ad629aedeaac",
+   "proof": "`add r5,r4; mov.w @r4,r1; swap.b r1,r1; rts; extu.w r1,r0`. SHC has no byte-swap intrinsic and never generates `swap.b`; shifts in C stay at edit distance 7 or more."
+  },
+  {
+   "address": "8c2417de",
+   "size": 8,
+   "name": "vmsfs_getword_little",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_vms_swap_asm",
+   "sha256": "0058208e32d2275a0f502fa4029939fc738eec4bcd7409e15168bbd4cef60232",
+   "proof": "8c2417d4 without its `swap.b`: `add r5,r4; mov.w @r4,r1; rts; extu.w r1,r0`, placed between the two `swap.b` routines. The evidence is indirect: more than 1,200 C forms load into r0, r4 or r5, never r1 (2 of 4 instructions differ). Both Power Stone projects file it the same way."
+  },
+  {
+   "address": "8c2417e6",
+   "size": 8,
+   "name": "vmsfs_setword_big",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "shinobi_vms_swap_asm",
+   "sha256": "5ced93051252259a628fab1c2d5da4d780fbd9026ba4edbd00a9eb0b3e174e66",
+   "proof": "`swap.b r6,r6; add r5,r4; rts; mov.w r6,@r4`. SHC never generates `swap.b`; shifts in C stay at edit distance 8 or more."
+  },
+  {
+   "address": "8c244348",
+   "size": 20,
+   "name": "mpdrv_swaplong",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "sh4_endian_swap_asm",
+   "sha256": "fa6a805acfbe0c7fa1749e95756a85df47740416af14fc43c5a3e544c2886077",
+   "proof": "Endian swap loop on `swap.b r0,r1; swap.w r1,r0; swap.b r0,r1`. SHC never generates `swap.b` or `swap.w`; the best C form is at edit distance 18."
+  },
+  {
+   "address": "8c3923d0",
+   "size": 8,
+   "name": "snasm_spin_lock",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "sdk_runtime_primitive_asm",
+   "sha256": "f85549107f9338f7cae9528ee3b35820ed9b55e32350ee9ef4f86a35d257c258",
+   "proof": "`tas.b @r4; bf 8c3923c0; rts; nop`: the failure branch goes back to 8c3923c0, eight `nop` in front of the entry point (a spin delay). `tas.b` itself has a C form; the branch target does not."
+  },
+  {
+   "address": "8c3923d8",
+   "size": 6,
+   "name": "snasm_brk",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "sdk_runtime_primitive_asm",
+   "sha256": "743507749b3c769b2a3a018a91bba53ca9a7121a3456656bdee0975baa7cc3b6",
+   "proof": "`brk` (003b), `rts; nop`. No SHC release has an intrinsic or a generated form for this instruction."
+  },
+  {
+   "address": "8c3923ec",
+   "size": 100,
+   "name": "snasm_find_debug_entry",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "sdk_runtime_primitive_asm",
+   "sha256": "5c386759829e20b0abb72136edb8537835135d8b1d13c48ea96a153db62ead38",
+   "proof": "Searches a table for a six-byte key (`mov.l` plus `mov.w @(4,r3)`) in two unrolled halves. The same literal (8c392460) is in two pools 36 bytes apart, three separate `rts` exits, and its variables (8c392450-8c392467) lie in the code right after it."
+  },
+  {
+   "address": "8c392468",
+   "size": 92,
+   "name": "snasm_find_interface",
+   "scope": "SDK",
+   "bucket": "A",
+   "kind": "sdk_runtime_primitive_asm",
+   "sha256": "041aa6ca0a3212dd29db7e0843e14c18f3228eb8ce32dfe562031ccc5b139b94",
+   "proof": "Pushes `pr` before r8 (0 cases in the 3,630 matched C functions), takes the addresses of its own tables after the code with `mova` (8c3924d4, 8c3924e0) and keeps r2, r5 and r7 live across `jsr @r2`, which a C caller must treat as destroyed."
+  }
+ ],
+ "compiled_C_unmatched": [
+  {
+   "address": "8c02e1e6",
+   "size": 190,
+   "name": "fighter_load",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02e2c0",
+   "size": 186,
+   "name": "fighter_load_files",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02e37a",
+   "size": 818,
+   "name": "fighter_load_body_file",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02e7c0",
+   "size": 1492,
+   "name": "fighter_load_motion_file",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02eda0",
+   "size": 528,
+   "name": "fighter_load_weapon_file",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02efb0",
+   "size": 294,
+   "name": "fighter_reset_after_load",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02f0d6",
+   "size": 90,
+   "name": "fighter_motion_file_name",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02f4a0",
+   "size": 372,
+   "name": "fighter_set_character",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02f620",
+   "size": 60,
+   "name": "fighter_get_profile",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02f65c",
+   "size": 14,
+   "name": "fighter_clear_style_lock",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c02f66a",
+   "size": 842,
+   "name": "fighter_pick_borrowed_style",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with its neighbours only. Not attempted here: Game file."
+  },
+  {
+   "address": "8c03b700",
+   "size": 1092,
+   "name": "render_draw_lit_group_glow",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C: `frchg`, `pref` and `fipr fv4,fv0` here all come from SHC intrinsics that matched units already use. The sc-w3i-opus56h-b2 report has 8c03b700 as a near miss and the other four exact in one draft. Not attempted here: Game file."
+  },
+  {
+   "address": "8c03bb44",
+   "size": 248,
+   "name": "stage_light_ground_group",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C: `frchg`, `pref` and `fipr fv4,fv0` here all come from SHC intrinsics that matched units already use. The sc-w3i-opus56h-b2 report has 8c03b700 as a near miss and the other four exact in one draft. Not attempted here: Game file."
+  },
+  {
+   "address": "8c03bc40",
+   "size": 318,
+   "name": "stage_draw_ground_strips",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C: `frchg`, `pref` and `fipr fv4,fv0` here all come from SHC intrinsics that matched units already use. The sc-w3i-opus56h-b2 report has 8c03b700 as a near miss and the other four exact in one draft. Not attempted here: Game file."
+  },
+  {
+   "address": "8c03bd7e",
+   "size": 276,
+   "name": "stage_draw_ground_groups",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C: `frchg`, `pref` and `fipr fv4,fv0` here all come from SHC intrinsics that matched units already use. The sc-w3i-opus56h-b2 report has 8c03b700 as a near miss and the other four exact in one draft. Not attempted here: Game file."
+  },
+  {
+   "address": "8c03be92",
+   "size": 394,
+   "name": "stage_draw_ground_objects",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C: `frchg`, `pref` and `fipr fv4,fv0` here all come from SHC intrinsics that matched units already use. The sc-w3i-opus56h-b2 report has 8c03b700 as a near miss and the other four exact in one draft. Not attempted here: Game file."
+  },
+  {
+   "address": "8c042bc0",
+   "size": 294,
+   "name": "pose_init_bone_offsets",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c042ce6",
+   "size": 312,
+   "name": "pose_init_default_bone_offsets",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c042e66",
+   "size": 62,
+   "name": "motion_get_flags",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions around 8c042bc0-8c049350."
+  },
+  {
+   "address": "8c043400",
+   "size": 4136,
+   "name": "pose_unpack_rotations",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions around 8c042bc0-8c049350."
+  },
+  {
+   "address": "8c044428",
+   "size": 308,
+   "name": "pose_aim_limb",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions around 8c042bc0-8c049350."
+  },
+  {
+   "address": "8c04455c",
+   "size": 620,
+   "name": "pose_solve_two_bone_ik",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c048060",
+   "size": 32,
+   "name": "math_vec3_store_normalized",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "The whole body is one inline_asm helper: `fipr fv4,fv4` and `fsrra`, followed by the `rts; nop` SHC adds. A helper compiled here gives the original bytes, and the M5 audit accepts it."
+  },
+  {
+   "address": "8c048140",
+   "size": 192,
+   "name": "cloth_place_link",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions around 8c042bc0-8c049350."
+  },
+  {
+   "address": "8c048200",
+   "size": 158,
+   "name": "cloth_reset_link",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c04829e",
+   "size": 238,
+   "name": "cloth_push_out_sphere",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c04838c",
+   "size": 226,
+   "name": "cloth_fit_length_along_dir",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c04846e",
+   "size": 410,
+   "name": "cloth_push_out_neg_y",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c048d60",
+   "size": 600,
+   "name": "cloth_push_out_capsule_z",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions around 8c042bc0-8c049350."
+  },
+  {
+   "address": "8c048fb8",
+   "size": 400,
+   "name": "cloth_align_link_twist",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c049184",
+   "size": 128,
+   "name": "cloth_force_along_rest",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions around 8c042bc0-8c049350."
+  },
+  {
+   "address": "8c049350",
+   "size": 2400,
+   "name": "cloth_update_link",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c049cc0",
+   "size": 2420,
+   "name": "cloth_update",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c04a640",
+   "size": 2174,
+   "name": "cloth_update_tied_link",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c04aebe",
+   "size": 422,
+   "name": "cloth_align_tied_link_twist",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4` or `fipr fv0,fv0` followed by a stray `nop`, or a transposed 16-load matrix helper between `frchg`."
+  },
+  {
+   "address": "8c04d000",
+   "size": 1216,
+   "name": "weapon_chain_update",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fipr fv4,fv4; fmov; nop` at 8c04d2c2, inside a jump-table case."
+  },
+  {
+   "address": "8c060de4",
+   "size": 12,
+   "name": "math_hypot_2d_b",
+   "scope": "game",
+   "blocker": "none: plain C matches",
+   "evidence": "Not hand-written in any provable sense: `float f(float x, float y) { y *= y; x *= x; y += x; y = _builtin_sqrtf(y); return y; }` with `-extra=a=800 -size` is IDENTICAL in diagnose.py. Game file, so not added in this wave."
+  },
+  {
+   "address": "8c060fbc",
+   "size": 12,
+   "name": "math_hypot_2d",
+   "scope": "game",
+   "blocker": "none: plain C matches",
+   "evidence": "Not hand-written in any provable sense: `float f(float x, float y) { y *= y; x *= x; return _builtin_sqrtf(x + y); }` with `-extra=a=800 -size` is IDENTICAL in diagnose.py. Game file, so not added in this wave."
+  },
+  {
+   "address": "8c061094",
+   "size": 12,
+   "name": "math_isqrt",
+   "scope": "game",
+   "blocker": "undecided",
+   "evidence": "Integer square root, `lds; float fr0; fsqrt fr0; ftrc fr0; rts; sts`. Every C form tried gives the same six instructions with fr3 instead of fr0 (3 of 6 differ). A register choice alone does not prove assembly, although its neighbours are hand-written."
+  },
+  {
+   "address": "8c061340",
+   "size": 408,
+   "name": "input_read_player_buttons",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. A near miss, not assembly."
+  },
+  {
+   "address": "8c061580",
+   "size": 356,
+   "name": "input_init",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. A near miss, not assembly."
+  },
+  {
+   "address": "8c061700",
+   "size": 492,
+   "name": "input_update_keyboard",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. A near miss, not assembly."
+  },
+  {
+   "address": "8c061a20",
+   "size": 2676,
+   "name": "input_poll_peripherals",
+   "scope": "game",
+   "blocker": "open",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. A near miss, not assembly."
+  },
+  {
+   "address": "8c0631c0",
+   "size": 16,
+   "name": "math_inverse_length_2d",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "The whole body is one inline_asm helper: `fipr fv4,fv4` and `fsrra`, followed by the `rts; nop` SHC adds. A helper compiled here gives the original bytes, and the M5 audit accepts it."
+  },
+  {
+   "address": "8c0631d0",
+   "size": 238,
+   "name": "render_fill_box",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c0632be",
+   "size": 234,
+   "name": "render_gradient_box",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c0633a8",
+   "size": 336,
+   "name": "render_line",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c0634f8",
+   "size": 312,
+   "name": "render_line_wide",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c063630",
+   "size": 162,
+   "name": "render_box_outline",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c0636d2",
+   "size": 222,
+   "name": "render_submit_packet",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c0637b0",
+   "size": 476,
+   "name": "render_line_gradient",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c0639c8",
+   "size": 56,
+   "name": "rand_lfsr",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063a00",
+   "size": 124,
+   "name": "rand_lfsr_unit",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063a7c",
+   "size": 62,
+   "name": "rand_lcg_unit",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063aba",
+   "size": 164,
+   "name": "render_fill_polygon",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063b5e",
+   "size": 498,
+   "name": "render_glow_disc",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063d50",
+   "size": 140,
+   "name": "color_scale_saturate",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063de0",
+   "size": 90,
+   "name": "color_split_over_range",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063e3a",
+   "size": 274,
+   "name": "render_textured_sprite",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c063f4c",
+   "size": 268,
+   "name": "mem_copy_blocks32",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c064058",
+   "size": 348,
+   "name": "mem_copy_aligned",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c06502a",
+   "size": 126,
+   "name": "text_send_sprite_header",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or an inlined copy of 8c0631c0."
+  },
+  {
+   "address": "8c0650a8",
+   "size": 520,
+   "name": "text_draw_string",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c0652c0",
+   "size": 6276,
+   "name": "text_vprint",
+   "scope": "game",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C (SHC frame, spills and pools). Inlines the GBR helper (`mov.l L,r1; bra; ldc r1,gbr; .long`), which M5 does not admit, and an `fschg` helper, which it does. Could also be filed in Bucket B, but the function is almost entirely C."
+  },
+  {
+   "address": "8c066b44",
+   "size": 40,
+   "name": "text_printf",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c066b6c",
+   "size": 236,
+   "name": "text_measure_string",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c0631d0-8c066c58."
+  },
+  {
+   "address": "8c066c58",
+   "size": 3620,
+   "name": "text_vmeasure",
+   "scope": "game",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C (SHC frame, spills and pools). Inlines the GBR helper (`mov.l L,r1; bra; ldc r1,gbr; .long`), which M5 does not admit, and an `fschg` helper, which it does. Could also be filed in Bucket B, but the function is almost entirely C."
+  },
+  {
+   "address": "8c067a80",
+   "size": 102,
+   "name": "text_reset",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or `fipr` with a stray `nop`."
+  },
+  {
+   "address": "8c067bc0",
+   "size": 12,
+   "name": "text_set_position",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c067bcc",
+   "size": 26,
+   "name": "text_set_depth",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c067be6",
+   "size": 682,
+   "name": "text_printf_shadow",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or `fipr` with a stray `nop`."
+  },
+  {
+   "address": "8c067f20",
+   "size": 54,
+   "name": "text_set_alpha",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c067f56",
+   "size": 430,
+   "name": "text_printf_cell",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or `fipr` with a stray `nop`."
+  },
+  {
+   "address": "8c068104",
+   "size": 56,
+   "name": "text_get_centered_x",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c06813c",
+   "size": 80,
+   "name": "text_measure",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c06b9a0",
+   "size": 1564,
+   "name": "rain_drop_update",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or `fipr` with a stray `nop`."
+  },
+  {
+   "address": "8c06db40",
+   "size": 482,
+   "name": "texture_update_surface_cells",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c06dd22",
+   "size": 1662,
+   "name": "scroll_load_texture",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c06e3a0",
+   "size": 200,
+   "name": "scroll_rotate_view_matrix",
+   "scope": "game",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C (SHC frame, spills and pools). Inlines the bodies of 8c0639a0 (`fsca fpul,dr2`) and 8c0639b8 (`fmov fr3,fr0; nop`), which M5 does not admit. Under the Power Stone 1 definition it could also be filed in Bucket B."
+  },
+  {
+   "address": "8c06e468",
+   "size": 230,
+   "name": "render_load_sprite_matrix_2d",
+   "scope": "game",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C (SHC frame, spills and pools). Inlines the body of 8c0639b8 (`fmov fr3,fr0; nop`) after `jsr 8c060da0`, reading a register the call left behind; M5 does not admit it. Its `frchg` matrix load would be admitted. Could also be filed in Bucket B."
+  },
+  {
+   "address": "8c06e54e",
+   "size": 2306,
+   "name": "scroll_draw",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C, already solved in the Band 4 worktree (near/m_8c06e54e.c, distance 0). Its source file starts at 8c06db40 and contains 8c06e3a0 and 8c06e468, which M5 blocks."
+  },
+  {
+   "address": "8c06ee50",
+   "size": 254,
+   "name": "scroll_load_numbered_picture",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C, already solved in the Band 4 worktree (near/m_8c06e54e.c, distance 0). Its source file starts at 8c06db40 and contains 8c06e3a0 and 8c06e468, which M5 blocks."
+  },
+  {
+   "address": "8c06ef4e",
+   "size": 118,
+   "name": "scroll_load_image",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C, already solved in the Band 4 worktree (near/m_8c06e54e.c, distance 0). Its source file starts at 8c06db40 and contains 8c06e3a0 and 8c06e468, which M5 blocks."
+  },
+  {
+   "address": "8c06efc4",
+   "size": 290,
+   "name": "texture_load_pal4",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C, already solved in the Band 4 worktree (near/m_8c06e54e.c, distance 0). Its source file starts at 8c06db40 and contains 8c06e3a0 and 8c06e468, which M5 blocks."
+  },
+  {
+   "address": "8c06f0e6",
+   "size": 256,
+   "name": "texture_load_pal8",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C, already solved in the Band 4 worktree (near/m_8c06e54e.c, distance 0). Its source file starts at 8c06db40 and contains 8c06e3a0 and 8c06e468, which M5 blocks."
+  },
+  {
+   "address": "8c06f1e6",
+   "size": 186,
+   "name": "texture_load_direct",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C, already solved in the Band 4 worktree (near/m_8c06e54e.c, distance 0). Its source file starts at 8c06db40 and contains 8c06e3a0 and 8c06e468, which M5 blocks."
+  },
+  {
+   "address": "8c06f2a0",
+   "size": 120,
+   "name": "texture_replace_from_image",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C, already solved in the Band 4 worktree (near/m_8c06e54e.c, distance 0). Its source file starts at 8c06db40 and contains 8c06e3a0 and 8c06e468, which M5 blocks."
+  },
+  {
+   "address": "8c06f460",
+   "size": 144,
+   "name": "color_scale_vertex_list",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c06f4f0",
+   "size": 510,
+   "name": "task_draw_screen_sprite",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or `fipr` with a stray `nop`."
+  },
+  {
+   "address": "8c06f6ee",
+   "size": 2294,
+   "name": "task_draw_mesh",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c06ffe4",
+   "size": 108,
+   "name": "math_abs_component_along",
+   "scope": "game",
+   "blocker": "shared pool or source file",
+   "evidence": "Pure compiled C with no special instruction outside SHC intrinsics. It shares a literal pool or source file with the M5 functions 8c067be6, 8c067f56, 8c06e3a0, 8c06e468 or 8c06f4f0."
+  },
+  {
+   "address": "8c070060",
+   "size": 4544,
+   "name": "task_run_all",
+   "scope": "game",
+   "blocker": "pure-C policy",
+   "evidence": "Compiled C. It holds or inlines a short FPU helper that rule M5 admits (`fschg`, `ftrv`, `fipr` or `frchg`), so it can be a unit once such helpers are allowed; the current waves accept pure C only. `fschg` pairs around 64-bit copies, or `fipr` with a stray `nop`."
+  },
+  {
+   "address": "8c2330bc",
+   "size": 86,
+   "name": "syCacheInit_P2_",
+   "scope": "SDK",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C, holds no embedded assembly. Its literals are in the pool 8c23315a-8c233177 inside shinobi_cache_ocbi (8c233128), which has no C form."
+  },
+  {
+   "address": "8c233112",
+   "size": 12,
+   "name": "syCacheICI_P2_",
+   "scope": "SDK",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C, holds no embedded assembly. Its literals are in the pool 8c23315a-8c233177 inside shinobi_cache_ocbi (8c233128), which has no C form."
+  },
+  {
+   "address": "8c23311e",
+   "size": 10,
+   "name": "syCacheOCI_P2_",
+   "scope": "SDK",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C, holds no embedded assembly. Its literals are in the pool 8c23315a-8c233177 inside shinobi_cache_ocbi (8c233128), which has no C form."
+  },
+  {
+   "address": "8c23391c",
+   "size": 64,
+   "name": "syCacheAllocCacheRAM",
+   "scope": "SDK",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C, holds no embedded assembly. Its pool starts at 8c23398a with a word that belongs to shinobi_cache_purge_all (8c23386c), which has no C form."
+  },
+  {
+   "address": "8c23395c",
+   "size": 64,
+   "name": "syCacheFreeCacheRAM",
+   "scope": "SDK",
+   "blocker": "M5 rule",
+   "evidence": "Compiled C, holds no embedded assembly. Its pool starts at 8c23398a with a word that belongs to shinobi_cache_purge_all (8c23386c), which has no C form."
+  },
+  {
+   "address": "8c3923e0",
+   "size": 4,
+   "name": "get_stack_pointer",
+   "scope": "SDK",
+   "blocker": "M6 rule",
+   "evidence": "`rts; mov r15,r0`. The bytes are reachable in C only by returning the address of an invented stack argument (a struct by value, or varargs). Nothing in the image calls or references it, so no interface justifies that. Undecided: C with a dummy parameter, or hand-written."
+  }
+ ]
+}

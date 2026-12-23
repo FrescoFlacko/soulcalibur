@@ -1,0 +1,25 @@
+root = true
+
+[*]
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[Makefile]
+indent_style = tab
+
+[*.mk]
+indent_style = tab
+
+[*.src]
+indent_size = 8
+
+[{*.md,*.yml,*.yaml,*.json,.clang-format,.clang-tidy}]
+indent_size = 2
+
+# Reference data compared byte for byte: keep as is.
+[*.{bin,BIN,gdi,patches}]
+insert_final_newline = unset
+trim_trailing_whitespace = unset

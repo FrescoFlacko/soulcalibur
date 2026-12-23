@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "changes": [
+    {
+      "path": "build.sh",
+      "before_sha256": "a78c5e2334d46674e9b18f7d11ac40de3bbfcf5ba5e9dfc438f626ade5c1e641",
+      "after_sha256": "14dfa8a7156560c3d5746a1efea3df6643fc806c9d247534ce9c4fd551c42478",
+      "commit": "011ea18e4cd240dc93119e92e3e5414dcb71a2c5",
+      "evidence": "Opt-in USE_KODACHI=1 native Linux build backend via tools/kodachi_build.py; default canonical wibo/Docker build path unchanged; verified both USE_KODACHI=1 and canonical DC_LOCAL=1 ./build.sh produce byte-identical MATCH against orig/1ST_READ.BIN and PASS / PASS / PASS gates."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "f32dacee5d9ca67763ca6a23532253617b2cecf7dfe1536a113296937cef7d85",
+      "after_sha256": "00b848c5c682228bd48665505af3631a039c991ab966ef239dae5dcad7766548",
+      "commit": "39b37f845d2e07c1eb4646b2d542ef29d4cd54be",
+      "evidence": "Wave 2B coordinator approval: rename FUN_8c0fead0 -> _slow_strcpy (SHC runtime) and merge 2 mis-split Ghidra inner-label pairs (8c0144e0+8c014562 -> 240 B, 8c028610+8c028622 -> 52 B); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "00b848c5c682228bd48665505af3631a039c991ab966ef239dae5dcad7766548",
+      "after_sha256": "c04e96a0a6ccb8b790399263df8a8eb33b02772cbce1b401d194275e14f7a1d5",
+      "commit": "e5186fee243359aab8f3fc3fe4ea20c16acd196d",
+      "evidence": "Wave 3 SDK finisher (sc-w3-opus56h-01) coordinator approval: 2 data boundary splits in functions.txt enabling Kamui/Shinobi SDK unit matches; verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "c04e96a0a6ccb8b790399263df8a8eb33b02772cbce1b401d194275e14f7a1d5",
+      "after_sha256": "0ff116605b4650de4ed1024866ddb35713bf2694cbaca534bb31eb7bfb37ff85",
+      "commit": "1b43f4bab055ee7e2afb2b6e078bc5617709312a",
+      "evidence": "Wave 3C Band 1 (sc-w3-opus56m-01) coordinator approval: merge mis-split Ghidra tail label 8c02c9b4 into owning function 8c02c9a0; verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "0ff116605b4650de4ed1024866ddb35713bf2694cbaca534bb31eb7bfb37ff85",
+      "after_sha256": "5f86f92bc527da7448b84a4f39cb525812b262fa612d7c01a0145a9f24faf119",
+      "commit": "193a30dc61ae83029df148bdea24b7755f40e570",
+      "evidence": "Wave 3Q Band 3 (sc-w3e-opus56h-b3) coordinator approval: split 1 .rodata data entry at 8c1247c0 into 4 slices enabling b3_8c0538c0.c and b3_8c053ac0.c (+3 matched Game functions, +924 B); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "5f86f92bc527da7448b84a4f39cb525812b262fa612d7c01a0145a9f24faf119",
+      "after_sha256": "4e268a6c165d3f37a188d75340834219d855d22d069725c128ec2e35723eb6d5",
+      "commit": "dc6d243823d913e6731bd94b6f2a5355b7f28116",
+      "evidence": "Wave 3V Band 8 (sc-w3f-opus56m-b8) coordinator approval: split .rodata data entry at 8C1364E0-8C136528 enabling b8_8c0e83e0.c (+1,520 B); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "4e268a6c165d3f37a188d75340834219d855d22d069725c128ec2e35723eb6d5",
+      "after_sha256": "472c03092cc2daa69e31790017d1710039bb7d3813693d0844cbad46b5e63ac4",
+      "commit": "6ac88973258febc5ac24e22ef345677ee96fd7b3",
+      "evidence": "Wave 3H Band 1 prerequisite: name SHC runtime helper 0x8c0fee80 as _ftou (exporting __ftou, matching neighbor _utof at 0x8c0feea0) so float-to-unsigned casts in Band 1 (8c020680, 8c01f080) link against the ROM helper; verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "472c03092cc2daa69e31790017d1710039bb7d3813693d0844cbad46b5e63ac4",
+      "after_sha256": "343e85055fd5a07a98bc69333be0aaedd4452b9a9c4b05fa3eb774b0b9d178cd",
+      "commit": "3d2e86bfd8862e98ebe88097b908d3b5befb2b5b",
+      "evidence": "Wave 3AQ Band 6 (sc-w3h-opus56h-b6) coordinator approval: split .rodata data entry 8c124838 (72872 B) into 8c124838 (62664 B) + 8c133d00 (48 B, owned by m_8c0b0140.c) + 8c133d30 (10160 B) enabling +7 matched Game functions (+15,732 B); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "343e85055fd5a07a98bc69333be0aaedd4452b9a9c4b05fa3eb774b0b9d178cd",
+      "after_sha256": "6967b0db2126173c07937a2ab0bbc83fa2b75fc9bb88481ca4113652bd2c3a09",
+      "commit": "378917ac39a01b8615b0431605d7a12d786f2dab",
+      "evidence": "Wave 3AT Lower Band 8 (sc-w3i-neon-b8a) coordinator approval: split .rodata data entry 8c136528 (4568 B) into 8c136528 (88 B) + 8c136580 (16 B, owned by b8_8c0e8e80.c) + 8c136590 (4464 B) enabling +7 matched Game functions (+7,472 B); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "6967b0db2126173c07937a2ab0bbc83fa2b75fc9bb88481ca4113652bd2c3a09",
+      "after_sha256": "fbb3c7e5ad3e1a600a39d19dedfcfa2ea02f45d01751b982738c789da0a79e95",
+      "commit": "af635cedce18d1d0caf7a5528ae0a2fc0551b0d2",
+      "evidence": "Wave 3AV Upper Band 8 + Band 7 (sc-w3i-opus56h-b8b + sc-w3i-opus56h-b7) coordinator approval: split .rodata data entries 8c136590 (4464 B -> 4304+160) and 8c137740 (3072 B -> 336+208+428+64+2036) enabling +18 matched Game functions (+22,858 B); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "fbb3c7e5ad3e1a600a39d19dedfcfa2ea02f45d01751b982738c789da0a79e95",
+      "after_sha256": "4862c0b28ca9382a44e98ee1c99fdb50830abcb50dcf8e35dcbb94fa05400de5",
+      "commit": "5b0044077a7a907ebc1536116f38c5f3089e2269",
+      "evidence": "Wave 3AY Lower Band 8 Neon+3Subs (sc-w3j-neon-b8a) coordinator approval: split .rodata data entries 8c133d30 (10160 B -> 9944+52+164) and 8c136590 (4304 B -> 696+8+3600) enabling +5 matched Game functions (+8,820 B); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "4862c0b28ca9382a44e98ee1c99fdb50830abcb50dcf8e35dcbb94fa05400de5",
+      "after_sha256": "7b635d270f8f313083c067de8269864d33cfe97308cd3e8b4f33720379bf25bc",
+      "commit": "958dfaa4ea94a8ef9342fd3acca000abd08b7511",
+      "evidence": "Wave 3BD Band 8 Neon+3Subs (sc-w3k-neon-b8) coordinator approval: split .rodata data entry 8c136590 (696 B -> 552+112+32) for b8_8c0eb340.c enabling +7 matched Game functions (+8,632 B, 194/195 pure-C Band 8 done!); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "7b635d270f8f313083c067de8269864d33cfe97308cd3e8b4f33720379bf25bc",
+      "after_sha256": "ff1371ced74d8a901826635ccb69ab2815d4562fd9b29a454cd3f56a4914f050",
+      "commit": "7ba3aeea1972930b52f1ca3de0a7423c8a1551f7",
+      "evidence": "Wave 3BN Band 8 100% COMPLETE (sc-w3m-opus56h-b8) coordinator approval: split .rodata data entry 8c136850 (3600 B -> 1640+16+1944) for b8_8c0ef6c0.c (render_draw_soft_edge_picture, +3,720 B code + 16 B .const, zero dead lines, 195/195 pure-C Band 8 complete!); verified USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "Makefile",
+      "before_sha256": "f687d980d298d3e5b655c534a1e02f3e6ccbad4b49d266a8c69623f13fb06db8",
+      "after_sha256": "d2ea60b43b31ebffab0764404e21401f3e1a1d4610ab45f10b6a5ded9d1f4c25",
+      "commit": "31fda8f4967a45881f9bce0c82c51a4662045036",
+      "evidence": "Phase 1A Relocatability (sc-p1-opus56h-shift) coordinator approval: added shift, shift-disc, and disc targets to Makefile; verified make shift --strict PASS (+0x20/+0x40, 47,520 pointers), USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, PASS/PASS/PASS."
+    },
+    {
+      "path": "functions.txt",
+      "before_sha256": "ff1371ced74d8a901826635ccb69ab2815d4562fd9b29a454cd3f56a4914f050",
+      "after_sha256": "4d5ea4c0c254b00a0215ad6fe1d3c47dd6faf44c6d5512989f3c68a4680091b0",
+      "commit": "ba6f2ab2e4ef86890cbc745f094014823f9d751b",
+      "evidence": "Phase 2A 100% Naming (11 parallel Opus 5.6 Medium maps + 2 Phase 1A globals): renamed all 2,929 remaining FUN_8c* functions (3,928/3,928 = 100.00% named!) and all 2,420 data_8c* globals in src/ (5,349 renames, 0 collisions) via tools/rename.py --apply; verified make split, USE_KODACHI=1 MATCH, canonical wibo MATCH, make check 0 errors, make shift --strict PASS, PASS/PASS/PASS."
+    },
+    {
+      "path": "Makefile",
+      "before_sha256": "d2ea60b43b31ebffab0764404e21401f3e1a1d4610ab45f10b6a5ded9d1f4c25",
+      "after_sha256": "24181d42b9e05799495288f08979913358beab28955e67bd82bd2f210eab12e7",
+      "commit": "da078c3d99e76327f6265b32a01b686ae4060d66",
+      "evidence": "Phase 2C Dreamcast GCC 16.2.0 + SH4ZAM port (sc-p2c-opus56h-dc-port-2) & disc-free CI check: added dc, dc-disc, dc-check, dc-verify, dc-toolchain, dc-clean forwarding targets and made check support both local and disc-free CI runners; verified make dc, make dc-check, 39/39 unit tests, USE_KODACHI=1 MATCH, canonical wibo MATCH, make shift --strict PASS, PASS/PASS/PASS."
+    }
+  ]
+}

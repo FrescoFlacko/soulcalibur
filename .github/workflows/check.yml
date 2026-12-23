@@ -1,0 +1,48 @@
+# Tests on a clean Ubuntu runner. No disc, no game data, and no SDK: only what a fresh clone has.
+name: check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: make check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: make check
+
+  # The Dreamcast port, compiled and linked around placeholder data. Building sh-elf-gcc takes a while, so the
+  # finished toolchain is cached until its pins (dc/SHA256SUMS) change.
+  dc-check:
+    name: make dc-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            tools/sh-elf
+            tools/sh4zam
+          key: dc-toolchain-v1-${{ runner.os }}-${{ hashFiles('dc/SHA256SUMS') }}
+      - if: steps.toolchain.outputs.cache-hit != 'true'
+        run: make dc-toolchain
+      - run: make dc-check

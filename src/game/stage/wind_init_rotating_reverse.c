@@ -1,0 +1,26 @@
+/* @unit 8c05f160-8c05f260 -round=zero -speed */
+#include "game/wind.h"
+
+void wind_init_rotating_reverse(void)
+{
+    int work = (int)&g_wind_state;
+    Scatter *p = (Scatter *)work;
+    p->kind = 2;
+    p->speed.x = -((rand_lfsr() & 63) * (1.0f / 4096.0f));
+    p->speed.y = -((rand_lfsr() & 0xfff) * (1.0f / 4096.0f));
+    p->speed.z = 0.0f;
+    p->dist = 5123.0f;
+    p->angle = p->speed.y;
+    p->noise_phase_x = rand() & 1;
+    p->noise_phase_z = rand() & 127;
+    p->noise_phase_y = rand() & 1;
+    p->unk_50 = rand() & 127;
+    p->gust_phase_a = rand();
+    p->gust_phase_b = rand();
+    p->unk_5C = rand();
+    p->unk_64 = rand();
+    p->unk_68 = rand();
+    p->unk_6C = rand();
+    p->u.start[0] = rand() & 127;
+    p->u.start[1] = p->u.start[2] = 0;
+}

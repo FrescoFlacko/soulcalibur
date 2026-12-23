@@ -1,0 +1,24 @@
+# Boundary decisions control flow cannot make by itself (tools/1-2-baseline/find_functions.py --overrides).
+data 8c010030 8c0101a0        # linker ID string "Lib Handle..." block and startup constants, zero padding
+data 8c2416e0 8c241700        # interrupt handler's stack bounds and saved context, kept in the code section
+nostart 8c22ee80              # block of the never-returning interrupt task at 8c22ec88
+nostart 8c21e322              # the range check of gdFsSeek at 8c21e2ea branches here
+nostart 8c21ee9c              # last case of the switch in pdVmsLcdBlt
+nostart 8c21f750              # exit block of 8c21f722
+nostart 8c225b16              # second half of kmSetFramebufferTexture, entered by its bra at 8c225b0e
+nostart 8c22f248              # exit block of vmsfs_init_work_new
+nostart 8c22f24e              # exit block of vmsfs_init_work_new
+nostart 8c232886              # success exit of vms_validate_media_layout
+nostart 8c245384              # last case of njCheckPaletteType
+start 8c21f788                # 8c21f756 falls into it with bf; it follows the literal pool of 8c21f756
+start 8c22ec8a                # the seven stubs from 8c22ec16 on branch here with a number in r4; 8c22ec88 falls into it
+# 8c3923c0-8c3924e4, the end of the image: a hand-written section the C runtime range calls (8c100f30, 8c100fac).
+data 8c3923c0 8c3923d0        # nops the spin lock at 8c3923d0 branches back to; the section's first address
+start 8c3923d0                # tas.b spin lock
+start 8c3923d8                # brk stub
+start 8c3923e0                # returns the stack pointer
+start 8c3923e4                # trapa stub
+start 8c3923ec                # looks for the brk stub's bytes in the areas at 8c392454
+data 8c392450 8c392468        # its variables, and the instruction bytes it compares with
+start 8c392468
+data 8c3924c4 8c3924e4        # variables of 8c392468

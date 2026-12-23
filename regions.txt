@@ -1,0 +1,9 @@
+# Memory map of 1ST_READ.BIN: <lo> <hi> <kind> <text>. Input of tools/1-2-baseline/make_inventory.py.
+8c010000 8c010280 startup  entry point, linker ID block, section set-up
+8c010280 8c0fdf40 game     game code
+8c0fdf40 8c1036e0 sdk      syCbl, syRtc, syG2 and the C runtime
+8c1036e0 8c21af20 data     game data
+8c21af20 8c245618 sdk      Shinobi, Ninja, Kamui and the sound library
+8c245618 8c247480 libdata  library data
+8c247480 8c3923c0 zero     zero fill: variables the linker placed inside the image
+8c3923c0 8c3924e4 sdk      hand-written lock, trap and probe stubs

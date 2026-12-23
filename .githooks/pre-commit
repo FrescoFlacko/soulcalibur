@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Refuses a commit that carries game data or machine paths, or that does not rebuild the original.
+# Enable once per clone: make hooks      Skip the build part only: SKIP_BUILD_CHECK=1 git commit ...
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+refuse() { echo "[pre-commit] commit refused: $1" >&2; exit 1; }
+
+# 1. Nothing from the disc, the SDK or the private folders, even when added with -f.
+bad="$(git diff --cached --name-only --diff-filter=ACMR | grep -iE \
+  '^(orig|asm|build|state|notes|ghidra-project)/|(^|/)(1ST_READ|IP)\.BIN$|\.(bin|gdi|7z|obj|abs|elf|raw|chd|iso|cdi|sigs|lib|exe)$|(^|/)\.env$' || true)"
+[ -z "$bad" ] || refuse "these files must stay local:
+$bad"
+bad="$(git diff --cached --diff-filter=ACMR --numstat | awk '$1 == "-" && $3 !~ /^docs\/images\/showcase\/.*\.(png|gif)$/ {print $3}')"
+[ -z "$bad" ] || refuse "binary files:
+$bad"
+# 2. No home folder or e-mail address in an added line.
+bad="$(git diff --cached -U0 | grep -E '^\+' | grep -E '/home/[a-z]|/Users/[A-Za-z]|C:\\Users\\|[A-Za-z0-9._%+-]+@(gmail|outlook|hotmail|yahoo|icloud|proton)[A-Za-z.]*' | head -5 || true)"
+[ -z "$bad" ] || refuse "personal paths or addresses:
+$bad"
+
+[ "${SKIP_BUILD_CHECK:-}" != 1 ] || exit 0
+# 3. The lists cover the image, the C agrees with them, and the build is byte-identical.
+[ -f orig/1ST_READ.BIN ] || refuse "orig/1ST_READ.BIN is missing, so the build cannot be checked"
+if [ -z "${DC_LOCAL:-}" ] && command -v wibo >/dev/null 2>&1; then export DC_LOCAL=1; fi
+check() {
+  local out
+  out="$("$@" 2>&1)" || { printf '%s\n' "$out" | tail -25 >&2; refuse "$* failed"; }
+}
+check python3 tools/1-2-baseline/make_inventory.py orig/1ST_READ.BIN "$(cat BASE)" --check
+if [ ! -f objects.txt ] || [ functions.txt -nt objects.txt ]; then
+  check python3 tools/1-2-baseline/split_asm.py orig/1ST_READ.BIN "$(cat BASE)" functions.txt .
+fi
+check python3 tools/matching/consistency.py
+check python3 tools/matching/retcheck.py
+echo "[pre-commit] building..." >&2
+check bash build.sh
+cmp -s build/out.bin orig/1ST_READ.BIN || refuse "build/out.bin differs from the original"

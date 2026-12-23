@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="400" viewBox="0 0 860 400" role="img" aria-labelledby="chart-title chart-desc">
+<title id="chart-title">SoulCalibur (USA) decompilation progress</title>
+<desc id="chart-desc">Latest: 2026-12-23 UTC · commit ba6f2ab2e4ef. Matching C functions: 99.21%; Matching C bytes: 98.40%; Named functions: 100.00%. Last recorded snapshot per UTC day; calendar-spaced dates. All series use the same 0–100 percent scale. Matching C counts against the functions that can be C; function bytes include literal pools.</desc>
+<style>
+  svg { --bg: #fcfcfb; --text: #0b0b0b; --secondary: #52514e; --grid: #e8e7e3;
+        --matching: #eb6834; --named: #1baf7a; }
+  @media (prefers-color-scheme: dark) {
+    svg { --bg: #1a1a19; --text: #f0efec; --secondary: #c3c2b7; --grid: #383835;
+          --matching: #d95926; --named: #199e70; }
+  }
+  text { fill: var(--text); font-family: sans-serif; font-size: 12px; }
+  .secondary { fill: var(--secondary); }
+  .grid { stroke: var(--grid); stroke-width: 1; }
+  .series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .matching { stroke: var(--matching); }
+  .named { stroke: var(--named); }
+  .matching-bytes { stroke: #9671d4; stroke-dasharray: 5 4; }
+  .point { stroke: var(--bg); stroke-width: 2; }
+  .point.matching { fill: var(--matching); }
+  .point.named { fill: var(--named); }
+  .point.matching-bytes { fill: #9671d4; }
+  .leader { fill: none; stroke: var(--secondary); stroke-width: 1; opacity: .45; }
+</style>
+<rect width="860" height="400" rx="8" fill="var(--bg)"/>
+<text x="24" y="29" style="font-size: 20px; font-weight: 600">SoulCalibur (USA) decompilation progress</text>
+<text class="secondary" x="24" y="50">Latest: 2026-12-23 UTC · commit ba6f2ab2e4ef</text>
+<path class="series matching" d="M 24 77 h 20"/>
+<text x="52" y="81">Matching C functions</text>
+<path class="series matching-bytes" d="M 289 77 h 20"/>
+<text x="317" y="81">Matching C bytes</text>
+<path class="series named" d="M 554 77 h 20"/>
+<text x="582" y="81">Named functions</text>
+<path class="grid" d="M 52 328.00 H 548"/>
+<text class="secondary" x="42" y="332.00" text-anchor="end">0%</text>
+<path class="grid" d="M 52 278.50 H 548"/>
+<text class="secondary" x="42" y="282.50" text-anchor="end">25%</text>
+<path class="grid" d="M 52 229.00 H 548"/>
+<text class="secondary" x="42" y="233.00" text-anchor="end">50%</text>
+<path class="grid" d="M 52 179.50 H 548"/>
+<text class="secondary" x="42" y="183.50" text-anchor="end">75%</text>
+<path class="grid" d="M 52 130.00 H 548"/>
+<text class="secondary" x="42" y="134.00" text-anchor="end">100%</text>
+<text class="secondary" x="52.00" y="351" text-anchor="middle">2026-12-22</text>
+<text class="secondary" x="548.00" y="351" text-anchor="middle">2026-12-23</text>
+<text class="secondary" x="300" y="372" text-anchor="middle">Daily progress (UTC dates)</text>
+<polyline class="series matching" points="52.00,169.76 548.00,131.56"/>
+<circle class="point matching" cx="548.00" cy="131.56" r="4.5"/>
+<polyline class="series matching-bytes" points="52.00,230.29 548.00,133.17"/>
+<circle class="point matching-bytes" cx="548.00" cy="133.17" r="4.5"/>
+<polyline class="series named" points="52.00,277.69 548.00,130.00"/>
+<circle class="point named" cx="548.00" cy="130.00" r="4.5"/>
+<path class="leader" d="M 556 130.00 L 568 138.00"/>
+<path class="series named" d="M 572 138.00 h 14"/>
+<text x="592" y="142.00">Named functions 100.00%</text>
+<path class="leader" d="M 556 131.56 L 568 162.00"/>
+<path class="series matching" d="M 572 162.00 h 14"/>
+<text x="592" y="166.00">Matching C functions 99.21%</text>
+<path class="leader" d="M 556 133.17 L 568 186.00"/>
+<path class="series matching-bytes" d="M 572 186.00 h 14"/>
+<text x="592" y="190.00">Matching C bytes 98.40%</text>
+<text class="secondary" x="24" y="393">Matching gates: unit PASS; full PASS; replay PASS.</text>
+</svg>

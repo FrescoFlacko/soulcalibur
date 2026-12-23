@@ -1,0 +1,40 @@
+/* @unit 8c0a8540-8c0a8600 -round=zero -speed */
+#include "game/stream.h"
+
+void stream_init_all(void)
+{
+    int i, j;
+
+    for (i = 0; i < STREAMS; i++) {
+        g_streams[i].port = 0;
+        g_streams[i].state = 0;
+        g_streams[i].channels = 1;
+        g_streams[i].position = 0;
+        g_streams[i].volume = 104;
+        g_streams[i].rate = 44100;
+        g_streams[i].pitch = 0;
+        g_streams[i].block_size = 0x1000;
+        g_streams[i].loop = 0;
+        for (j = 0; j < 2; j++) {
+            g_streams[i].channel[j].buffer = 0;
+            g_streams[i].channel[j].unk_08 = 0;
+            g_streams[i].channel[j].unk_0C = 0;
+            g_streams[i].channel[j].file = 0;
+        }
+    }
+}
+
+Stream *stream_alloc(void)
+{
+    int i;
+    Stream *s = g_streams;
+
+    for (i = 0; i < STREAMS; s++, i++)
+        if (!s->state)
+            break;
+    if (i == STREAMS)
+        s = 0;
+    else
+        s->state = 1;
+    return s;
+}
