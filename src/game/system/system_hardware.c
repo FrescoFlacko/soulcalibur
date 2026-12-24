@@ -1,7 +1,8 @@
 /* @unit 8c0c3940-8c0c3ae0 @fill NOP:00 -round=zero -speed */
+/* Starts and shuts down the hardware and the Katana libraries. */
 #include <smachine.h>
 
-extern unsigned int k_sbinit_bss_end;          /* end of the BSG section */
+extern unsigned int k_sbinit_bss_end; /* end of the BSG section */
 extern int g_peripheral_work_0[], g_peripheral_work_1[];
 extern int g_gdfs_dir_buffer[], g_gdfs_work_buffer[];
 extern void syHwInit(void);
@@ -20,9 +21,9 @@ extern void syMallocFinish(void);
 extern void syHwFinish(void);
 void system_shutdown_hardware(void);
 
-#define ALIGN32(p)  (((unsigned int)(p) & ~31) + 0x20)
-#define HEAP_AREA   (((k_sbinit_bss_end | 0x80000000) & 0xFFFFFFE0) + 0x20)
-#define HEAP_SIZE   (((k_sbinit_bss_end & 0xE0000000) | 0x0D000000) - HEAP_AREA)
+#define ALIGN32(p) (((unsigned int)(p) & ~31) + 0x20)
+#define HEAP_AREA (((k_sbinit_bss_end | 0x80000000) & 0xFFFFFFE0) + 0x20)
+#define HEAP_SIZE (((k_sbinit_bss_end & 0xE0000000) | 0x0D000000) - HEAP_AREA)
 
 /* Bring up the hardware, the heap, the video mode, the pads and the disc. */
 void system_init_hardware(int mode, int frame, int count)

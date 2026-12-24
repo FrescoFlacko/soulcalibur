@@ -8,8 +8,7 @@ extern int _sub(int borrow, unsigned char *a, unsigned char *b, int size);
 extern void _add(unsigned char *a, unsigned char *b, int size);
 
 /* manual: restoring division of big-endian mantissas with sticky-bit normalization. */
-void _div64(short *exponent, unsigned char *mantissa, short other_exponent,
-            unsigned char *dividend)
+void _div64(short *exponent, unsigned char *mantissa, short other_exponent, unsigned char *dividend)
 {
     unsigned char remainder[12];
     unsigned char divisor[12];
@@ -38,29 +37,13 @@ void _div64(short *exponent, unsigned char *mantissa, short other_exponent,
         _rsft(quotient, 16);
         i--;
     }
-    if (remainder[0] ||
-        remainder[1] ||
-        remainder[2] ||
-        remainder[3] ||
-        remainder[4] ||
-        remainder[5] ||
-        remainder[6] ||
-        remainder[7] ||
-        remainder[8] ||
-        remainder[9] ||
-        remainder[10] ||
-        remainder[11])
+    if (remainder[0] || remainder[1] || remainder[2] || remainder[3] || remainder[4] ||
+        remainder[5] || remainder[6] || remainder[7] || remainder[8] || remainder[9] ||
+        remainder[10] || remainder[11])
         quotient[12] |= 0x20;
     *exponent = other_exponent - *exponent;
-    if (quotient[4] ||
-        quotient[5] ||
-        quotient[6] ||
-        quotient[7] ||
-        quotient[8] ||
-        quotient[9] ||
-        quotient[10] ||
-        quotient[11] ||
-        quotient[12]) {
+    if (quotient[4] || quotient[5] || quotient[6] || quotient[7] || quotient[8] || quotient[9] ||
+        quotient[10] || quotient[11] || quotient[12]) {
         while (!(quotient[4] & 0x80)) {
             _lsft(quotient + 4, 9);
             --*exponent;

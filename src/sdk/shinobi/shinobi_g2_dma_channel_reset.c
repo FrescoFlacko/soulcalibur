@@ -8,7 +8,9 @@ typedef unsigned int Uint32;
 struct sy_g2_dma_regs {
     Uint32 g2_adr, root_bus_adr, sz, dir, mode, enable, start, suspend;
 };
-struct sy_g2_regs { struct sy_g2_dma_regs dma[4]; };
+struct sy_g2_regs {
+    struct sy_g2_dma_regs dma[4];
+};
 struct sy_g2_dma {
     int type;
     Uint32 g2_adr, root_bus_adr, sz, dir, mode;
@@ -42,8 +44,7 @@ SYE_G2_ERR syG2DmaReset(struct sy_g2_dma *dma)
     sygG2WrkPtr->dma[dma->type].reserved_18 = 3;
     sygG2WrkPtr->dma[dma->type].callback = NULL;
     sygG2WrkPtr->dma[dma->type].callback_1st_arg = NULL;
-    regs = (volatile struct sy_g2_dma_regs *)&sygG2WrkPtr->regs->dma[dma->type]
-               .g2_adr;
+    regs = (volatile struct sy_g2_dma_regs *)&sygG2WrkPtr->regs->dma[dma->type].g2_adr;
     regs->enable = 0;
     return SYE_G2_ERR_NOTHING;
 }

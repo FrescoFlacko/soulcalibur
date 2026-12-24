@@ -1,4 +1,5 @@
 /* @unit 8c0cc820-8c0cc960 -round=zero -speed */
+/* Sorts (number, key) pairs by a float key; also interpolation helpers. */
 #include "game/raw_access.h"
 
 typedef struct {
@@ -7,72 +8,71 @@ typedef struct {
 } SortItem;
 
 
-
-float math_sort_float_pairs(SortItem *a, int n, int desc)
+float math_sort_float_pairs(SortItem *items, int count, int desc)
 {
-    SortItem tmp;
-    SortItem *p, *q;
-    SortItem *r;
-    SortItem *t;
-    int i, k;
+    SortItem hold;
+    SortItem *low, *high;
+    SortItem *mark;
+    SortItem *spare;
+    int i, swap;
 
-    if (n < 2)
+    if (count < 2)
         return 1.0f;
-    for (r = a, i = 0, t = &tmp; i < n - 1; i++, r++) {
-        p = r;
-        q = r + 1;
+    for (mark = items, i = 0, spare = &hold; i < count - 1; i++, mark++) {
+        low = mark;
+        high = mark + 1;
         do {
             if (desc == 0)
-                k = p->key < q->key;
+                swap = low->key < high->key;
             else
-                k = p->key > q->key;
-            if (!k)
+                swap = low->key > high->key;
+            if (!swap)
                 break;
-            t->key = p->key;
-            t->id = p->id;
-            p->key = q->key;
-            p->id = q->id;
-            q->key = t->key;
-            q->id = t->id;
-            p--;
-            q--;
-        } while (q != a);
+            spare->key = low->key;
+            spare->id = low->id;
+            low->key = high->key;
+            low->id = high->id;
+            high->key = spare->key;
+            high->id = spare->id;
+            low--;
+            high--;
+        } while (high != items);
     }
 }
 
-float math_scale_by_min_one(float a, float b)
+float math_scale_by_min_one(float value, float divisor)
 {
-    if (b < 1.0f)
-        b = 1.0f;
-    b = 1.0f / b;
-    a = a / b;
-    return a;
+    if (divisor < 1.0f)
+        divisor = 1.0f;
+    divisor = 1.0f / divisor;
+    value = value / divisor;
+    return value;
 }
 
 float math_fraction(float x)
 {
     int i = (int)x;
-    float r = x - i;
+    float rest = x - i;
 
-    return r;
+    return rest;
 }
 
-float math_lerp_turn(float x, float y, float t)
+float math_lerp_turn(float x, float y, float amount)
 {
-    float a;
-    register float b;
-    float d;
+    float from;
+    register float to;
+    float difference;
 
-    a = math_fraction(math_fraction(x + 1.0f) + 1.0f);
-    b = math_fraction(math_fraction(y + 1.0f) + 1.0f);
-    d = b - a;
-    if (fabs(d) < 0.5f)
-        return a + d * t;
+    from = math_fraction(math_fraction(x + 1.0f) + 1.0f);
+    to = math_fraction(math_fraction(y + 1.0f) + 1.0f);
+    difference = to - from;
+    if (fabs(difference) < 0.5f)
+        return from + difference * amount;
     else
-        return a + (1.0f - d) * t;
+        return from + (1.0f - difference) * amount;
 }
 
-float math_lerp_float(float x, float y, float t)
+float math_lerp_float(float x, float y, float amount)
 {
-    return x + (y - x) * t;
+    return x + (y - x) * amount;
 }

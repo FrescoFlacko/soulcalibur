@@ -13,7 +13,8 @@ extern void *mem_copy_aligned(void *, const void *, unsigned int); /* memcpy */
 /* descriptor table */
 extern VmsDesc buVmsCmd[];
 
-void vmsfs_c_setfname(int fd, const char *name, const char *comment) {
+void vmsfs_c_setfname(int fd, const char *name, const char *comment)
+{
     register VmsDesc *d = &buVmsCmd[fd];
     register char *p;
     char *q;
@@ -50,7 +51,8 @@ void vmsfs_c_setfname(int fd, const char *name, const char *comment) {
     }
 }
 
-void vmsfs_c_settime(int fd, const void *time) {
+void vmsfs_c_settime(int fd, const void *time)
+{
     VmsDesc *d = &buVmsCmd[fd];
-    mem_copy_aligned((void *) d->time, time, 8);
+    mem_copy_aligned((void *)d->time, time, 8);
 }

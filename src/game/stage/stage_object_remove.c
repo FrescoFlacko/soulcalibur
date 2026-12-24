@@ -1,4 +1,5 @@
 /* @unit 8c0731c0-8c073200 -round=zero -speed */
+/* Removes a stage object. */
 
 extern int g_task_current, g_ground_view_matrix[], g_vec4_origin[];
 extern void task_destroy(int, int);

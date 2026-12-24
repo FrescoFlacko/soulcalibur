@@ -1,69 +1,87 @@
 /* @unit 8c034e00-8c034f40 -round=zero -speed */
+/* Finds out whether the last blow was one of the special finishes. */
 #include "game/fighter.h"
+#include "game/sc_gameplay_defs.h"
 
 extern int g_match_result;
 
-int combat_get_finish_kind(Fighter *a, Fighter *b)
+/* The moves that count as a special finish: motion ids of the style they are listed under. */
+#define SOPHITIA_FINISH_1 287
+#define SOPHITIA_FINISH_2 234
+#define SEUNG_MINA_FINISH_1 275
+#define SEUNG_MINA_FINISH_2 277
+#define LIZARDMAN_FINISH_1 284
+#define LIZARDMAN_FINISH_2 266
+#define LIZARDMAN_FINISH_3 268
+#define IVY_FINISH 343
+#define VOLDO_FINISH 103
+#define ASTAROTH_FINISH 87
+#define FINISH_ROUND_LOST 5
+
+/* Tells which kind of finish the last blow was. -1: the round is still open; 5: the loser had won a round; 0: an
+ * ordinary win without losing a round; 1 to 4: such a win with one of the moves listed for that style. The number also
+ * picks the camera shot of the winner. */
+int combat_get_finish_kind(Fighter *winner, Fighter *loser)
 {
     int kind = -1;
     int move;
 
-    if (g_match_result != 0) {
-        if (b->round_wins == 0) {
+    if (g_match_result != SC_RESULT_NONE) {
+        if (loser->round_wins == 0) {
             kind = 0;
-            move = a->motion_id;
-            switch (a->style) {
-            case 6:
+            move = winner->motion_id;
+            switch (winner->style) {
+            case SC_CHAR_SOPHITIA:
                 switch (move) {
-                case 287:
-                case 234:
+                case SOPHITIA_FINISH_1:
+                case SOPHITIA_FINISH_2:
                     kind = 1;
                     break;
                 }
                 break;
-            case 2:
+            case SC_CHAR_SEUNG_MINA:
                 switch (move) {
-                case 275:
-                case 277:
+                case SEUNG_MINA_FINISH_1:
+                case SEUNG_MINA_FINISH_2:
                     kind = 2;
                     break;
                 }
                 break;
-            case 14:
+            case SC_CHAR_LIZARDMAN:
                 switch (move) {
-                case 284:
-                case 266:
+                case LIZARDMAN_FINISH_1:
+                case LIZARDMAN_FINISH_2:
                     kind = 2;
                     break;
-                case 268:
+                case LIZARDMAN_FINISH_3:
                     kind = 4;
                     break;
                 }
                 break;
-            case 11:
+            case SC_CHAR_IVY:
                 switch (move) {
-                case 343:
+                case IVY_FINISH:
                     kind = 2;
                     break;
                 }
                 break;
-            case 5:
+            case SC_CHAR_VOLDO:
                 switch (move) {
-                case 103:
+                case VOLDO_FINISH:
                     kind = 3;
                     break;
                 }
                 break;
-            case 18:
+            case SC_CHAR_ASTAROTH:
                 switch (move) {
-                case 87:
+                case ASTAROTH_FINISH:
                     kind = 3;
                     break;
                 }
                 break;
             }
         } else {
-            kind = 5;
+            kind = FINISH_ROUND_LOST;
         }
     }
     return kind;

@@ -1,5 +1,7 @@
 /* @unit 8c035800-8c035860 -round=zero -speed */
+/* Starts the main menu. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
 
 extern System g_system;
 extern int g_work_ram;
@@ -12,18 +14,18 @@ extern void select_load_data_start();
 
 void menu_main_start(void)
 {
-    int n;
+    int mode;
 
     switch (g_system.previous_main_mode) {
-    case 9:
-        n = 0;
+    case SC_MODE_TITLE:
+        mode = 0;
         break;
     default:
-        n = 1;
-        fade_start(5, 30);
+        mode = 1;
+        fade_start(SC_FADE_FROM_BLACK, 30);
         break;
     }
-    menu_init_main(n);
+    menu_init_main(mode);
     screen_wipe_stop();
     screen_set_visible(1);
     menu_draw_copyright(1);

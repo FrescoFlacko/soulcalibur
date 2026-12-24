@@ -70,7 +70,9 @@ struct mp_context {
     Sint32 send_size;
     Sint32 next_seq;
     Uint32 tag_radr;
-    struct { Uint32 *d[24]; } recv_data[2];
+    struct {
+        Uint32 *d[24];
+    } recv_data[2];
     Uint8 *send_frame[2];
     void *last_send;
     Sint32 recv_side;
@@ -116,7 +118,7 @@ extern int vsprintf(char *s, const char *format, va_list arg);
 extern void (*_mpdrv_dbg_out)(const char *text);
 extern const char k_mpdrv_frame_semaphore_error[];
 extern char mpdrv_dpf_buffer[256];
-typedef const struct maple_device * sa2_c_maple_device_p1;
+typedef const struct maple_device *sa2_c_maple_device_p1;
 long mpdrv_init_ex(long *devmap, void **recvbuf, void *sendbuf, long num);
 long shinobi_frame_make(void);
 long mpdrv_frame_send(void);
@@ -301,8 +303,7 @@ long mpdrv_frame_send(void)
     }
     shinobi_frame_make();
     _mp->last_send = _mp->send_frame[_mp->send_side];
-    _mp->reg[1] =
-        (Sint32)mpdrv_v2p(_mp->send_frame[_mp->send_side]);
+    _mp->reg[1] = (Sint32)mpdrv_v2p(_mp->send_frame[_mp->send_side]);
     _mp->reg[6] = 1;
     _mp->last_cmd_words = 0;
     _mp->send_side ^= 1;
@@ -356,8 +357,7 @@ long mpdrv_frame_recv_main(void)
         mpdrv_check_port(port);
         for (socket = 0; socket < (24 / 4); socket++) {
             if (_mp->enable[(port * (24 / 4)) + socket]) {
-                mpdrv_make_devicedata((port * (24 / 4)) + socket,
-                                      port);
+                mpdrv_make_devicedata((port * (24 / 4)) + socket, port);
             }
         }
     }
@@ -391,7 +391,10 @@ void mpdrv_dpf(const char *format, ...)
 {
     va_list args;
     if (_mp->debugmode) {
-        ((void)((args) = ((int)(((char *)&(format)) + (sizeof(format))) % 4U ? ((char *)&(format)) + (sizeof(format)) + (4U - ((sizeof(format)) % 4U)) : ((char *)&(format)) + (sizeof(format)))));
+        ((void)((args) =
+                    ((int)(((char *)&(format)) + (sizeof(format))) % 4U
+                         ? ((char *)&(format)) + (sizeof(format)) + (4U - ((sizeof(format)) % 4U))
+                         : ((char *)&(format)) + (sizeof(format)))));
         vsprintf(mpdrv_dpf_buffer, format, args);
         if (_mpdrv_dbg_out != ((void *)0)) {
             _mpdrv_dbg_out(mpdrv_dpf_buffer);

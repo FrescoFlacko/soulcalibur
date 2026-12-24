@@ -232,4 +232,3 @@ void njZBufferkmMode(Sint32 mode)
         break;
     }
 }
-

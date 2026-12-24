@@ -1,11 +1,13 @@
 /* @unit 8c0c7e60-8c0c7f00 -round=zero -speed */
+/* Sets up the camera of the continue screen. */
 #include "game/opening_scene.h"
+#include "game/sc_gameplay_defs.h"
 
 typedef struct {
     char pad_0000[0x5DB8];
-    Mtx *unk_5DB8;
+    Mtx *last_root_matrix;
     char pad_5DBC[0x78F8 - 0x5DBC];
-    float ry;
+    float angle;
     char pad_78FC[0x86DC - 0x78FC];
 } ContinueFighter;
 
@@ -25,17 +27,22 @@ typedef struct {
 
 extern int g_continue_side;
 
+#define CONTINUE_VIEW_YAW 0.625f /* seen from the fighter's front */
+#define CONTINUE_VIEW_MIN_HEIGHT 0.6f
+
 void camera_setup_continue_view(void)
 {
     ContinueFighter *p = (ContinueFighter *)&g_fighters[g_continue_side];
-    CameraData *c = (CameraData *)&g_camera_state;
+    CameraData *camera = (CameraData *)&g_camera_state;
 
-    c->previous_mode = -1;
-    c->mode = 23;
-    c->yaw = p->ry - 0.625f;
-    c->target_x = p->unk_5DB8->m30;
-    c->target_z = p->unk_5DB8->m32;
-    c->target_y = (0.6f > p->unk_5DB8->m31) ? 0.6f : p->unk_5DB8->m31;
-    c->blend_rate = 1.0f;
-    c->unk_08 = 0;
+    camera->previous_mode = -1;
+    camera->mode = SC_CAM_MANUAL;
+    camera->yaw = p->angle - CONTINUE_VIEW_YAW;
+    camera->target_x = p->last_root_matrix->m30;
+    camera->target_z = p->last_root_matrix->m32;
+    camera->target_y = (CONTINUE_VIEW_MIN_HEIGHT > p->last_root_matrix->m31)
+                           ? CONTINUE_VIEW_MIN_HEIGHT
+                           : p->last_root_matrix->m31;
+    camera->blend_rate = 1.0f;
+    camera->unk_08 = 0;
 }

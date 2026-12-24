@@ -1,5 +1,7 @@
 /* @unit 8c074d20-8c074fe0 -round=zero -speed */
+/* A lava bubble and a lava burst. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 
 typedef struct Task {
     struct Task *next, *prev, *parent;
@@ -29,63 +31,82 @@ typedef struct {
 extern Task *g_task_current;
 extern void *g_task_current_work;
 extern int rand(void);
-extern float rand_lfsr_unit(void), math_sin_turns(float), math_get_last_cos(void), math_hypot_2d(float, float);
+extern float rand_lfsr_unit(void), math_sin_turns(float), math_get_last_cos(void),
+    math_hypot_2d(float, float);
 extern void task_destroy(Task *, int);
 
-/* A leaf that flutters down a slope; every other one goes the other way. */
+#define BURST_FRAMES 32
+#define SPLASH_FRAMES 45
+#define GROUND_SLOPE 0.04f
+#define SPIN_STEP 0.005f
+#define FALL_SHARE 0.04f
+#define SIDE_SHARE 0.025f
+#define SPLASH_LAST_FRAME 31.499999f
+#define SPLASH_RATE_KEEP 0.98f
+#define SPLASH_GROWTH 1.005f
+#define WIDTH_RANGE 1.2207403e-06f
+#define WIDTH_LEAST 0.98f
+#define HEIGHT_RANGE 1.2207403e-06f
+#define HEIGHT_LEAST 0.98f
+
+/* A small bubble that drifts on the lava; every other one goes the other way. */
 void lava_small_bubble_update(void)
 {
-    register Task *t = g_task_current;
-    register Leaf *l = g_task_current_work;
-    float a, b, s, c;
+    register Task *task = g_task_current;
+    register Leaf *leaf = g_task_current_work;
+    float a, b, sine, c;
     int n, odd;
-    t->y = *l->ground - math_hypot_2d(t->x, t->z) * 0.04f + -0.8f;
-    a = l->time;
-    a += l->rate + rand_lfsr_unit() * 0.05f;
+    task->y = *leaf->ground - math_hypot_2d(task->x, task->z) * GROUND_SLOPE + -0.8f;
+    a = leaf->time;
+    a += leaf->rate + rand_lfsr_unit() * 0.05f;
     n = (int)a;
-    if (n >= 32) {
-        task_destroy(t, 0);
+    if (n >= BURST_FRAMES) {
+        task_destroy(task, 0);
         return;
     }
-    l->frame = n;
-    l->time = a;
-    l->sx = (float)(rand() & 0x7fff) * 1.2207403e-06f + 0.98f;
-    l->sy = (float)(rand() & 0x7fff) * 1.2207403e-06f + 0.98f;
-    b = l->sway;
-    odd = t->index & 1;
-    if (odd) b += 0.005f;
-    else b -= 0.005f;
-    l->sway = b;
-    s = math_sin_turns(b);
+    leaf->frame = n;
+    leaf->time = a;
+    leaf->sx = (float)(rand() & SC_RAND_MAX) * WIDTH_RANGE + WIDTH_LEAST;
+    leaf->sy = (float)(rand() & SC_RAND_MAX) * HEIGHT_RANGE + HEIGHT_LEAST;
+    b = leaf->sway;
+    odd = task->index & 1;
+    if (odd)
+        b += SPIN_STEP;
+    else
+        b -= SPIN_STEP;
+    leaf->sway = b;
+    sine = math_sin_turns(b);
     c = math_get_last_cos();
-    if (odd) t->y -= s * 0.04f;
-    else t->y -= c * 0.04f;
-    t->x += s * 0.025f;
-    t->z += c * 0.025f;
+    if (odd)
+        task->y -= sine * FALL_SHARE;
+    else
+        task->y -= c * FALL_SHARE;
+    task->x += sine * SIDE_SHARE;
+    task->z += c * SIDE_SHARE;
 }
 
-/* A splash on the slope, which slows down and spreads towards its end. */
+/* A burst on the lava, which slows down and spreads towards its end. */
 void lava_burst_update(void)
 {
-    Task *t = g_task_current;
+    Task *task = g_task_current;
     Splash *p = g_task_current_work;
     float a;
     int n;
-    t->y = *p->ground - math_hypot_2d(t->x, t->z) * 0.04f;
+    task->y = *p->ground - math_hypot_2d(task->x, task->z) * GROUND_SLOPE;
     a = p->time;
     a += p->rate + rand_lfsr_unit() * 0.05f;
-    if (a > 31.499999f) {
-        p->rate *= 0.98f;
-        p->u *= 1.005f;
-        p->v *= 1.005f;
+    if (a > SPLASH_LAST_FRAME) {
+        p->rate *= SPLASH_RATE_KEEP;
+        p->u *= SPLASH_GROWTH;
+        p->v *= SPLASH_GROWTH;
     }
     n = (int)a;
-    if (n >= 45) {
-        task_destroy(t, 0);
+    if (n >= SPLASH_FRAMES) {
+        task_destroy(task, 0);
         return;
     }
     p->frame = n;
     p->time = a;
-    p->sx = (float)(rand() & 0x7fff) * 1.2207403e-06f + 0.98f;
-    p->sy = (float)(rand() & 0x7fff) * 1.2207403e-06f + 0.98f;
+    p->sx = (float)(rand() & SC_RAND_MAX) * WIDTH_RANGE + WIDTH_LEAST;
+    p->sy = (float)(rand() & SC_RAND_MAX) * HEIGHT_RANGE + HEIGHT_LEAST;
 }

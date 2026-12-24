@@ -1,4 +1,5 @@
 /* @unit 8c081cc0-8c081d20 @fill NOP:00 -round=zero -speed */
+/* Per-frame update of the Colosseum. */
 
 extern void task_run_all(void);
 extern int syTmrGenGetCount(void);

@@ -1,4 +1,6 @@
 /* @unit 8c0bd340-8c0bd640 -round=zero -speed */
+/* Options: the turning controller of the pad settings. */
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     float xx, xy, xz, xw;
@@ -7,22 +9,24 @@ typedef struct {
     float x, y, z, w;
 } Mtx;
 
-typedef struct { float x, y, z; } Vec3;
+typedef struct {
+    float x, y, z;
+} Vec3;
 
 typedef struct {
     int unk_00[4];
-    short rx, ry, rz, unk_16;       /* 0x10 */
-    short x, y, z;                  /* 0x18, 1/16000 */
-    short parent;                   /* 0x1E */
+    short rx, ry, rz, unk_16; /* 0x10 */
+    short x, y, z; /* 0x18, 1/16000 */
+    short parent; /* 0x1E */
 } Bone;
 
 typedef struct {
     int unk_00[3];
-    Mtx *matrix;                    /* 0x0C */
+    Mtx *matrix; /* 0x0C */
     int unk_10[3];
-    short count;                    /* 0x1C */
+    short count; /* 0x1C */
     short unk_1E;
-    Bone bone[1];                   /* 0x20 */
+    Bone bone[1]; /* 0x20 */
 } Model;
 
 extern Model *g_option_models[];
@@ -69,7 +73,7 @@ void pad_config_draw_controller(float turn, int side, int kind, int button, int 
     bone = model->bone;
     scale = &g_effect_scratch_vec;
     i = 0;
-    angle = turn * 65536.0f;
+    angle = turn * SC_ANGLE_UNITS;
     x = side * 0.32f + -0.16f;
     while (i < model->count) {
         if (i == 0) {
@@ -77,7 +81,8 @@ void pad_config_draw_controller(float turn, int side, int kind, int button, int 
             if (side)
                 tilt = -tilt;
             lean = -(tilt << 11);
-            math_mtx_rot_zyx_bams(matrix = &matrices[i], bone->rx + lean, bone->ry + angle, bone->rz + lean / 2);
+            math_mtx_rot_zyx_bams(matrix = &matrices[i], bone->rx + lean, bone->ry + angle,
+                                  bone->rz + lean / 2);
             matrix->x = x;
             matrix->y = 0.97f;
             matrix->xw = matrix->yw = matrix->zw = 1.0f;
@@ -89,9 +94,9 @@ void pad_config_draw_controller(float turn, int side, int kind, int button, int 
                 matrices[i].z = z + 0.0f;
         } else {
             math_mtx_rot_zyx_bams(matrix = &matrices[i], bone->rx, bone->ry, bone->rz);
-            matrices[i].x = bone->x / 16000.0f;
-            matrices[i].y = bone->y / 16000.0f;
-            matrices[i].z = bone->z / 16000.0f;
+            matrices[i].x = bone->x / SC_BONE_POSITION_ONE;
+            matrices[i].y = bone->y / SC_BONE_POSITION_ONE;
+            matrices[i].z = bone->z / SC_BONE_POSITION_ONE;
             matrices[i].xw = matrices[i].yw = matrices[i].zw = matrices[i].w = 1.0f;
             math_mtx_mul(matrix, &matrices[bone->parent], matrix);
             if ((parts & 1) && g_system_blink_8) {

@@ -1,5 +1,7 @@
 /* @unit 8c023460-8c023580 -round=zero -speed */
+/* Replay: records both fighters' poses each frame. */
 #include "game/fighter.h"
+#include "game/sc_gameplay_defs.h"
 
 extern GameState g_match;
 extern Replay *g_work_ram;
@@ -11,34 +13,40 @@ void replay_begin_frame(void);
 
 void replay_reset(void)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
 
-    gs->replay_position = gs->replay_length = 0.0f;
-    gs->replay_event_index = 0;
+    game->replay_position = game->replay_length = 0.0f;
+    game->replay_event_index = 0;
     replay_begin_frame();
 }
 
 void replay_begin_frame(void)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
 
-    gs->record = &g_work_ram->rec[(int)gs->replay_position];
-    gs->event = &g_work_ram->event[gs->replay_event_index];
-    g_replay_frame_event_start = gs->replay_event_index;
+    game->record = &g_work_ram->rec[(int)game->replay_position];
+    game->event = &g_work_ram->event[game->replay_event_index];
+    g_replay_frame_event_start = game->replay_event_index;
     g_replay_frame_event_count = 0;
 }
+
+#define MOVE_BANK_SHIFT 12
+#define MOVE_NUMBER_MASK 0xfff
+#define FRAME_SHIFT 8
+#define RECORD_RINGOUT 0x8000
+#define RECORD_BELOW_RING 0x4000
 
 void replay_record_fighter(Fighter *f)
 {
     RecPart *part = &g_match.record->part[f->side];
-    int n;
+    int packed;
 
-    part->move = f->move_bank << 12 | f->move_number & 0xfff;
-    n = (int)(f->frame * 4096.0f) >> 8;
+    part->move = f->move_bank << MOVE_BANK_SHIFT | f->move_number & MOVE_NUMBER_MASK;
+    packed = (int)(f->frame * SC_FIXED_ONE) >> FRAME_SHIFT;
     if (f->ringout_phase > 1)
-        n |= 0x8000;
+        packed |= RECORD_RINGOUT;
     if (f->ground_height < 0.0f)
-        n |= 0x4000;
-    part->frame = n;
+        packed |= RECORD_BELOW_RING;
+    part->frame = packed;
     pose_pack_snapshot(f, part);
 }

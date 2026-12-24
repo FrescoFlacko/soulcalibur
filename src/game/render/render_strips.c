@@ -1,5 +1,20 @@
 /* @unit 8c0ef6c0-8c0f09c0 @data 8c136eb8-8c136ec8 -round=zero -speed */
 #include "game/raw_access.h"
+#include "game/sc_ui_defs.h"
+
+#define PACKET_BYTES 32
+#define GRID 16 /* the soft-edged picture is a grid of 16x16 cells */
+#define EDGE_NEAR 600.0f
+#define EDGE_FAR 2900.0f
+#define OPAQUE_TEXTURE_PCW 0x8088008A
+#define RECT_PCW 0x8280000A
+#define RECT_OPAQUE_PCW 0x8080000A
+#define RECT_OFFSET_PCW 0x8280000E
+#define RECT_OPAQUE_OFFSET_PCW 0x8080000E
+
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
 
 /* Triangle strips written to the tile accelerator through the store queues. */
 typedef struct {
@@ -41,213 +56,227 @@ typedef union {
 #define QACR0 (*(unsigned int *)0xFF000038)
 #define QACR1 (*(unsigned int *)0xFF00003C)
 
-extern unsigned int *g_vertex_buffer_desc;     /* write position of each list, area in the top bits */
+extern unsigned int *g_vertex_buffer_desc; /* write position of each list, area in the top bits */
 
-void render_submit_color_strip(Point *p, unsigned int *color, int n, int list, unsigned int a, unsigned int b, unsigned int c)
+void render_submit_color_strip(Point *point, unsigned int *color, int count, int list,
+                               unsigned int pcw, unsigned int isp, unsigned int tsp)
 {
-    register unsigned int *pos = &g_vertex_buffer_desc[list];
-    TaVertex *q;
-    register unsigned int h;
+    register unsigned int *write_place = &g_vertex_buffer_desc[list];
+    TaVertex *vertex;
+    register unsigned int queue;
     register int i;
-    register int m;
+    register int last;
 
-    QACR0 = QACR1 = *pos >> 24;
-    h = *pos;
-    h &= 0x3FFFFFF;
-    h |= 0xE0000000;
-    ((TaHeader *)h)->word[0] = a;
-    ((TaHeader *)h)->word[1] = b;
-    ((TaHeader *)h)->word[2] = c;
-    ((TaHeader *)h)->word[3] = 0;
-    prefetch((void *)h);
-    h += 32;
-    q = (TaVertex *)h;
-    q->cmd = (q + 1)->cmd = 0xE0000000;
-    for (i = 0, m = n - 1; i < m; i++) {
-        q->x = p->x;
-        q->y = p->y;
-        q->z = p->z;
-        q->color = *color++;
-        prefetch(q);
-        q++;
-        p++;
+    QACR0 = QACR1 = *write_place >> 24;
+    queue = *write_place;
+    queue &= 0x3FFFFFF;
+    queue |= STORE_QUEUE;
+    ((TaHeader *)queue)->word[0] = pcw;
+    ((TaHeader *)queue)->word[1] = isp;
+    ((TaHeader *)queue)->word[2] = tsp;
+    ((TaHeader *)queue)->word[3] = 0;
+    prefetch((void *)queue);
+    queue += PACKET_BYTES;
+    vertex = (TaVertex *)queue;
+    vertex->cmd = (vertex + 1)->cmd = SC_TA_VERTEX;
+    for (i = 0, last = count - 1; i < last; i++) {
+        vertex->x = point->x;
+        vertex->y = point->y;
+        vertex->z = point->z;
+        vertex->color = *color++;
+        prefetch(vertex);
+        vertex++;
+        point++;
     }
-    q->cmd = 0xF0000000;
-    q->x = p->x;
-    q->y = p->y;
-    q->z = p->z;
-    q->color = *color;
-    prefetch(q);
-    q++;
-    h = 0xFC000000;
-    h &= *pos;
-    h |= (unsigned int)q & 0x3FFFFFF;
-    *pos = h;
+    vertex->cmd = SC_TA_VERTEX_END;
+    vertex->x = point->x;
+    vertex->y = point->y;
+    vertex->z = point->z;
+    vertex->color = *color;
+    prefetch(vertex);
+    vertex++;
+    queue = QUEUE_AREA;
+    queue &= *write_place;
+    queue |= (unsigned int)vertex & QUEUE_OFFSET;
+    *write_place = queue;
 }
 
-void render_submit_texture_strip(Point *p, TexCoord *t, unsigned int *color, int n, int list, unsigned int a, unsigned int b, unsigned int c, unsigned int d)
+void render_submit_texture_strip(Point *point, TexCoord *texcoord, unsigned int *color, int count,
+                                 int list, unsigned int pcw, unsigned int isp, unsigned int tsp,
+                                 unsigned int tcw)
 {
-    register unsigned int *pos = &g_vertex_buffer_desc[list];
-    TaVertex *q;
-    register unsigned int h;
+    register unsigned int *write_place = &g_vertex_buffer_desc[list];
+    TaVertex *vertex;
+    register unsigned int queue;
     register int i;
-    register int m;
+    register int last;
 
-    QACR0 = QACR1 = *pos >> 24;
-    h = *pos;
-    h &= 0x3FFFFFF;
-    h |= 0xE0000000;
-    ((TaHeader *)h)->word[0] = a;
-    ((TaHeader *)h)->word[1] = b;
-    ((TaHeader *)h)->word[2] = c;
-    ((TaHeader *)h)->word[3] = d;
-    prefetch((void *)h);
-    h += 32;
-    q = (TaVertex *)h;
-    q->cmd = (q + 1)->cmd = 0xE0000000;
-    for (i = 0, m = n - 1; i < m; i++) {
-        q->x = p->x;
-        q->y = p->y;
-        q->z = p->z;
-        q->u = t->u;
-        q->v = t->v;
-        q->color = *color++;
-        prefetch(q);
-        p++;
-        q++;
-        t++;
+    QACR0 = QACR1 = *write_place >> 24;
+    queue = *write_place;
+    queue &= 0x3FFFFFF;
+    queue |= STORE_QUEUE;
+    ((TaHeader *)queue)->word[0] = pcw;
+    ((TaHeader *)queue)->word[1] = isp;
+    ((TaHeader *)queue)->word[2] = tsp;
+    ((TaHeader *)queue)->word[3] = tcw;
+    prefetch((void *)queue);
+    queue += PACKET_BYTES;
+    vertex = (TaVertex *)queue;
+    vertex->cmd = (vertex + 1)->cmd = SC_TA_VERTEX;
+    for (i = 0, last = count - 1; i < last; i++) {
+        vertex->x = point->x;
+        vertex->y = point->y;
+        vertex->z = point->z;
+        vertex->u = texcoord->u;
+        vertex->v = texcoord->v;
+        vertex->color = *color++;
+        prefetch(vertex);
+        point++;
+        vertex++;
+        texcoord++;
     }
-    q->cmd = 0xF0000000;
-    q->x = p->x;
-    q->y = p->y;
-    q->z = p->z;
-    q->u = t->u;
-    q->v = t->v;
-    q->color = *color;
-    prefetch(q);
-    q++;
-    h = 0xFC000000;
-    h &= *pos;
-    h |= (unsigned int)q & 0x3FFFFFF;
-    *pos = h;
+    vertex->cmd = SC_TA_VERTEX_END;
+    vertex->x = point->x;
+    vertex->y = point->y;
+    vertex->z = point->z;
+    vertex->u = texcoord->u;
+    vertex->v = texcoord->v;
+    vertex->color = *color;
+    prefetch(vertex);
+    vertex++;
+    queue = QUEUE_AREA;
+    queue &= *write_place;
+    queue |= (unsigned int)vertex & QUEUE_OFFSET;
+    *write_place = queue;
 }
 
-void render_submit_texture_rect(TaRect *r, register unsigned int offset, int list, unsigned int a, unsigned int b)
+void render_submit_texture_rect(TaRect *rect, register unsigned int offset, int list,
+                                unsigned int pcw, unsigned int isp)
 {
-    unsigned int *pos = &g_vertex_buffer_desc[list];
-    TaVertex *h;
-    register unsigned int n;
-    TaVertex *q;
+    unsigned int *write_place = &g_vertex_buffer_desc[list];
+    TaVertex *queue;
+    register unsigned int next_place;
+    TaVertex *vertex;
 
-    QACR0 = QACR1 = *pos >> 24;
-    h = (TaVertex *)((*pos & 0x3FFFFFF) | 0xE0000000);
-    ((TaHeader *)h)->word[0] = a;
-    ((TaHeader *)h)->word[1] = b;
-    ((TaHeader *)h)->word[2] = r->tsp;
-    ((TaHeader *)h)->word[3] = r->tcw;
-    prefetch(h);
-    h++;
-    q = h;
-    h++;
-    q->cmd = h->cmd = 0xE0000000;
-    q->offset = h->offset = offset;
-    q->z = h->z = r->z;
-    q->x = r->x;
-    q->y = r->y;
-    q->u = r->u;
-    q->v = r->v;
-    q->color = r->color[0];
-    prefetch(q);
-    q++;
-    q->x = r->x + r->w;
-    q->y = r->y;
-    q->u = r->u + r->du;
-    q->v = r->v;
-    q->color = r->color[1];
-    prefetch(q);
-    q++;
-    q->x = r->x;
-    q->y = r->y + r->h;
-    q->u = r->u;
-    q->v = r->v + r->dv;
-    q->color = r->color[2];
-    prefetch(q);
-    q++;
-    q->cmd = 0xF0000000;
-    q->x = r->x + r->w;
-    q->y = r->y + r->h;
-    q->u = r->u + r->du;
-    q->v = r->v + r->dv;
-    q->color = r->color[3];
-    prefetch(q);
-    q++;
-    n = 0xFC000000;
-    n &= *pos;
-    n |= (unsigned int)q & 0x3FFFFFF;
-    *pos = n;
+    QACR0 = QACR1 = *write_place >> 24;
+    queue = (TaVertex *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+    ((TaHeader *)queue)->word[0] = pcw;
+    ((TaHeader *)queue)->word[1] = isp;
+    ((TaHeader *)queue)->word[2] = rect->tsp;
+    ((TaHeader *)queue)->word[3] = rect->tcw;
+    prefetch(queue);
+    queue++;
+    vertex = queue;
+    queue++;
+    vertex->cmd = queue->cmd = SC_TA_VERTEX;
+    vertex->offset = queue->offset = offset;
+    vertex->z = queue->z = rect->z;
+    vertex->x = rect->x;
+    vertex->y = rect->y;
+    vertex->u = rect->u;
+    vertex->v = rect->v;
+    vertex->color = rect->color[0];
+    prefetch(vertex);
+    vertex++;
+    vertex->x = rect->x + rect->w;
+    vertex->y = rect->y;
+    vertex->u = rect->u + rect->du;
+    vertex->v = rect->v;
+    vertex->color = rect->color[1];
+    prefetch(vertex);
+    vertex++;
+    vertex->x = rect->x;
+    vertex->y = rect->y + rect->h;
+    vertex->u = rect->u;
+    vertex->v = rect->v + rect->dv;
+    vertex->color = rect->color[2];
+    prefetch(vertex);
+    vertex++;
+    vertex->cmd = SC_TA_VERTEX_END;
+    vertex->x = rect->x + rect->w;
+    vertex->y = rect->y + rect->h;
+    vertex->u = rect->u + rect->du;
+    vertex->v = rect->v + rect->dv;
+    vertex->color = rect->color[3];
+    prefetch(vertex);
+    vertex++;
+    next_place = QUEUE_AREA;
+    next_place &= *write_place;
+    next_place |= (unsigned int)vertex & QUEUE_OFFSET;
+    *write_place = next_place;
 }
 
-void render_strip_opaque(Point *p, unsigned int *color, int n)
+void render_strip_opaque(Point *points, unsigned int *color, int count)
 {
-    render_submit_color_strip(p, color, n, 0, 0x80880002, 0xC8000000, 0x20800000);
+    render_submit_color_strip(points, color, count, 0, SC_PCW_COLOR_STRIP, SC_ISP_DEPTH_GEQUAL,
+                              SC_TSP_OPAQUE_COLOR);
 }
 
-void render_strip_opaque_clipped(Point *p, unsigned int *color, int n)
+void render_strip_opaque_clipped(Point *points, unsigned int *color, int count)
 {
-    render_submit_color_strip(p, color, n, 0, 0x808A0002, 0xC8000000, 0x20800000);
+    render_submit_color_strip(points, color, count, 0, SC_PCW_COLOR_STRIP_CLIPPED,
+                              SC_ISP_DEPTH_GEQUAL, SC_TSP_OPAQUE_COLOR);
 }
 
-void render_strip_translucent(Point *p, unsigned int *color, int n)
+void render_strip_translucent(Point *points, unsigned int *color, int count)
 {
-    render_submit_color_strip(p, color, n, 2, 0x80880002, 0xC8000000, 0x949000C0);
+    render_submit_color_strip(points, color, count, 2, SC_PCW_COLOR_STRIP, SC_ISP_DEPTH_GEQUAL,
+                              SC_TSP_ALPHA_COLOR);
 }
 
-void render_strip_translucent_clipped(Point *p, unsigned int *color, int n)
+void render_strip_translucent_clipped(Point *points, unsigned int *color, int count)
 {
-    render_submit_color_strip(p, color, n, 2, 0x808A0002, 0xC8000000, 0x949000C0);
+    render_submit_color_strip(points, color, count, 2, SC_PCW_COLOR_STRIP_CLIPPED,
+                              SC_ISP_DEPTH_GEQUAL, SC_TSP_ALPHA_COLOR);
 }
 
-void render_strip_opaque_depth_always(Point *p, register unsigned int *color, int n)
+void render_strip_opaque_depth_always(Point *points, register unsigned int *color, int count)
 {
-    render_submit_color_strip(p, color, n, 0, 0x80880002, 0xE8000000, 0x20800000);
+    render_submit_color_strip(points, color, count, 0, SC_PCW_COLOR_STRIP, SC_ISP_DEPTH_ALWAYS,
+                              SC_TSP_OPAQUE_COLOR);
 }
 
-void render_strip_translucent_textured(Point *p, TexCoord *t, unsigned int *color, int n, unsigned int c, unsigned int d)
+void render_strip_translucent_textured(Point *points, TexCoord *texcoords, unsigned int *color,
+                                       int count, unsigned int tsp, unsigned int tcw)
 {
-    render_submit_texture_strip(p, t, color, n, 2, 0x8288000A, 0xC8000000, c, d);
+    render_submit_texture_strip(points, texcoords, color, count, 2, SC_PCW_TEXTURE_STRIP,
+                                SC_ISP_DEPTH_GEQUAL, tsp, tcw);
 }
 
-void render_strip_opaque_textured(Point *p, TexCoord *t, unsigned int *color, int n, unsigned int c, unsigned int d)
+void render_strip_opaque_textured(Point *points, TexCoord *texcoords, unsigned int *color,
+                                  int count, unsigned int tsp, unsigned int tcw)
 {
-    render_submit_texture_strip(p, t, color, n, 0, 0x8088008A, 0xC8000000, c, d);
+    render_submit_texture_strip(points, texcoords, color, count, 0, OPAQUE_TEXTURE_PCW,
+                                SC_ISP_DEPTH_GEQUAL, tsp, tcw);
 }
 
-void render_rect_translucent_textured(register TaRect *r)
+void render_rect_translucent_textured(register TaRect *rect)
 {
-    render_submit_texture_rect(r, 0, 2, 0x8280000A, 0x88000000);
+    render_submit_texture_rect(rect, 0, 2, RECT_PCW, SC_ISP_DEPTH_GREATER);
 }
 
-void render_rect_opaque_textured(TaRect *r)
+void render_rect_opaque_textured(TaRect *rect)
 {
-    render_submit_texture_rect(r, 0, 0, 0x8080000A, 0x88000000);
+    render_submit_texture_rect(rect, 0, 0, RECT_OPAQUE_PCW, SC_ISP_DEPTH_GREATER);
 }
 
-void render_rect_translucent_offset(TaRect *r, unsigned char alpha)
+void render_rect_translucent_offset(TaRect *rect, unsigned char alpha)
 {
-    register PackedArgb c;
+    register PackedArgb packed_argb;
 
-    c.argb = 0;
-    c.b[3] = alpha;
-    render_submit_texture_rect(r, c.argb, 2, 0x8280000E, 0x88000000);
+    packed_argb.argb = 0;
+    packed_argb.b[3] = alpha;
+    render_submit_texture_rect(rect, packed_argb.argb, 2, RECT_OFFSET_PCW, SC_ISP_DEPTH_GREATER);
 }
 
-void render_rect_opaque_offset(TaRect *r, unsigned char alpha)
+void render_rect_opaque_offset(TaRect *rect, unsigned char alpha)
 {
-    PackedArgb c;
+    PackedArgb packed_argb;
 
-    c.argb = 0;
-    c.b[3] = alpha;
-    render_submit_texture_rect(r, c.argb, 0, 0x8080000E, 0x88000000);
+    packed_argb.argb = 0;
+    packed_argb.b[3] = alpha;
+    render_submit_texture_rect(rect, packed_argb.argb, 0, RECT_OPAQUE_OFFSET_PCW,
+                               SC_ISP_DEPTH_GREATER);
 }
 
 typedef struct {
@@ -271,7 +300,7 @@ typedef struct {
 } SoftPicture;
 
 /* Draws the soft-edge overlay: two falloff sources on a 17x17 grid, blurred, then 16x16 strips with the result as alpha. */
-void render_draw_soft_edge_picture(SoftPicture *p)
+void render_draw_soft_edge_picture(SoftPicture *picture)
 {
     float grid1[17][17];
     float grid2[17][17];
@@ -281,127 +310,133 @@ void render_draw_soft_edge_picture(SoftPicture *p)
     float step_x, step_y;
     int x, y;
 
-    min_d = 600.0f / p->w / p->h;
-    max_d = 2900.0f / p->w / p->h;
-    step_x = 1.0f / 16.0f;
-    step_y = 1.0f / 16.0f;
+    min_d = EDGE_NEAR / picture->w / picture->h;
+    max_d = EDGE_FAR / picture->w / picture->h;
+    step_x = 1.0f / (float)GRID;
+    step_y = 1.0f / (float)GRID;
 
-    for (y = 0; y <= 16; y++) {
-        for (x = 0; x <= 16; x++) {
-            float fx = (float)x * step_x;
-            float fy = (float)y * step_y;
-            float a, b, val;
+    for (y = 0; y <= GRID; y++) {
+        for (x = 0; x <= GRID; x++) {
+            float at_x = (float)x * step_x;
+            float at_y = (float)y * step_y;
+            float light0, light1, alpha;
 
-            if (p->light0_power != 0.0f) {
-                float d = (fx - p->light0_x) * (fx - p->light0_x)
-                        + (fy - p->light0_y) * (fy - p->light0_y);
+            if (picture->light0_power != 0.0f) {
+                float distance = (at_x - picture->light0_x) * (at_x - picture->light0_x) +
+                                 (at_y - picture->light0_y) * (at_y - picture->light0_y);
 
-                if (d < min_d)
-                    d -= d - min_d;
-                if (d > max_d)
-                    d += d - max_d;
-                a = p->light0_scale / d * p->light0_power;
+                if (distance < min_d)
+                    distance -= distance - min_d;
+                if (distance > max_d)
+                    distance += distance - max_d;
+                light0 = picture->light0_scale / distance * picture->light0_power;
             } else {
-                a = 0.0f;
+                light0 = 0.0f;
             }
-            if (p->light1_power != 0.0f) {
-                float d = (fx - p->light1_x) * (fx - p->light1_x)
-                        + (fy - p->light1_y) * (fy - p->light1_y);
+            if (picture->light1_power != 0.0f) {
+                float distance = (at_x - picture->light1_x) * (at_x - picture->light1_x) +
+                                 (at_y - picture->light1_y) * (at_y - picture->light1_y);
 
-                if (d < min_d)
-                    d -= d - min_d;
-                if (d > max_d)
-                    d += d - max_d;
-                b = p->light1_scale / d * p->light1_power;
+                if (distance < min_d)
+                    distance -= distance - min_d;
+                if (distance > max_d)
+                    distance += distance - max_d;
+                light1 = picture->light1_scale / distance * picture->light1_power;
             } else {
-                b = 0.0f;
+                light1 = 0.0f;
             }
-            val = p->base_alpha + a + b;
-            if (val < p->min_alpha)
-                val = p->min_alpha;
-            if (val > p->max_alpha)
-                val = p->max_alpha;
-            grid1[y][x] = val;
+            alpha = picture->base_alpha + light0 + light1;
+            if (alpha < picture->min_alpha)
+                alpha = picture->min_alpha;
+            if (alpha > picture->max_alpha)
+                alpha = picture->max_alpha;
+            grid1[y][x] = alpha;
         }
     }
 
-    for (y = 0; y <= 16; y++) {
-        for (x = 0; x <= 16; x++) {
-            int xm, xp, ym, yp;
+    for (y = 0; y <= GRID; y++) {
+        for (x = 0; x <= GRID; x++) {
+            int left, right, above, below;
 
             if (x != 0)
-                xm = x - 1;
+                left = x - 1;
             else
-                xm = 0;
-            if (x != 16)
-                xp = x + 1;
+                left = 0;
+            if (x != GRID)
+                right = x + 1;
             else
-                xp = 16;
+                right = GRID;
             if (y != 0)
-                ym = y - 1;
+                above = y - 1;
             else
-                ym = 0;
-            if (y != 16)
-                yp = y + 1;
+                above = 0;
+            if (y != GRID)
+                below = y + 1;
             else
-                yp = 16;
+                below = GRID;
 
-            grid2[y][x] = (grid1[ym][xm] + grid1[ym][x] + grid1[ym][xp]
-                         + grid1[y][xm]  + grid1[y][x]  + grid1[y][xp]
-                         + grid1[yp][xm] + grid1[yp][x] + grid1[yp][xp]) / 9.0f;
+            grid2[y][x] = (grid1[above][left] + grid1[above][x] + grid1[above][right] +
+                           grid1[y][left] + grid1[y][x] + grid1[y][right] + grid1[below][left] +
+                           grid1[below][x] + grid1[below][right]) /
+                          9.0f;
         }
     }
 
     {
-        struct { unsigned char b, g, r, a; } col[4] = {
-            { 0xE8, 0xE8, 0xE8, 0xFF }, { 0xE8, 0xE8, 0xE8, 0xFF }, { 0xE8, 0xE8, 0xE8, 0xFF }, { 0xE8, 0xE8, 0xE8, 0xFF }
-        };
-        float x0, y0, u0, v0, x1, y1, u1, v1;
-        float dx, dy, du, dv;
+        struct {
+            unsigned char b, g, r, a;
+        } corner_color[4] = {{0xE8, 0xE8, 0xE8, 0xFF},
+                             {0xE8, 0xE8, 0xE8, 0xFF},
+                             {0xE8, 0xE8, 0xE8, 0xFF},
+                             {0xE8, 0xE8, 0xE8, 0xFF}};
+        float left_x, top_y, left_u, top_v, right_x, bottom_y, right_u, bottom_v;
+        float dx, dy, step_u, step_v;
 
-        dx = p->w / 16.0f;
-        dy = p->h / 16.0f;
-        du = p->du / 16.0f;
-        dv = p->dv / 16.0f;
-        v[0].z = v[1].z = v[2].z = v[3].z = p->z;
+        dx = picture->w / (float)GRID;
+        dy = picture->h / (float)GRID;
+        step_u = picture->du / (float)GRID;
+        step_v = picture->dv / (float)GRID;
+        v[0].z = v[1].z = v[2].z = v[3].z = picture->z;
 
-        for (y = 0; y < 16; y++) {
-            float *g0 = grid2[y];
-            float *g1 = grid2[y + 1];
-            for (x = 0; x < 16; x++, g0++, g1++) {
-                x0 = p->x + (float)x * dx;
-                x1 = x0 + dx;
-                y0 = p->y + (float)y * dy;
-                y1 = y0 + dy;
-                u0 = p->u + (float)x * du;
-                u1 = u0 + du;
-                v0 = p->v + (float)y * dv;
-                v1 = v0 + dv;
+        for (y = 0; y < GRID; y++) {
+            float *upper = grid2[y];
+            float *lower = grid2[y + 1];
+            for (x = 0; x < GRID; x++, upper++, lower++) {
+                left_x = picture->x + (float)x * dx;
+                right_x = left_x + dx;
+                top_y = picture->y + (float)y * dy;
+                bottom_y = top_y + dy;
+                left_u = picture->u + (float)x * step_u;
+                right_u = left_u + step_u;
+                top_v = picture->v + (float)y * step_v;
+                bottom_v = top_v + step_v;
 
-                v[0].x = x0;
-                v[0].y = y0;
-                v[1].x = x0;
-                v[1].y = y1;
-                v[2].x = x1;
-                v[2].y = y0;
-                v[3].x = x1;
-                v[3].y = y1;
+                v[0].x = left_x;
+                v[0].y = top_y;
+                v[1].x = left_x;
+                v[1].y = bottom_y;
+                v[2].x = right_x;
+                v[2].y = top_y;
+                v[3].x = right_x;
+                v[3].y = bottom_y;
 
-                uv[0].u = u0;
-                uv[0].v = v0;
-                uv[1].u = u0;
-                uv[1].v = v1;
-                uv[2].u = u1;
-                uv[2].v = v0;
-                uv[3].u = u1;
-                uv[3].v = v1;
+                uv[0].u = left_u;
+                uv[0].v = top_v;
+                uv[1].u = left_u;
+                uv[1].v = bottom_v;
+                uv[2].u = right_u;
+                uv[2].v = top_v;
+                uv[3].u = right_u;
+                uv[3].v = bottom_v;
 
-                col[0].a = (unsigned char)(g0[0] * 255.0f);
-                col[1].a = (unsigned char)(g1[0] * 255.0f);
-                col[2].a = (unsigned char)(g0[1] * 255.0f);
-                col[3].a = (unsigned char)(g1[1] * 255.0f);
+                corner_color[0].a = (unsigned char)(upper[0] * SC_COLOR_MAX_F);
+                corner_color[1].a = (unsigned char)(lower[0] * SC_COLOR_MAX_F);
+                corner_color[2].a = (unsigned char)(upper[1] * SC_COLOR_MAX_F);
+                corner_color[3].a = (unsigned char)(lower[1] * SC_COLOR_MAX_F);
 
-                render_submit_texture_strip(v, uv, (unsigned int *)col, 4, 2, 0x8288000A, 0xC8000000, p->tsp, p->tcw);
+                render_submit_texture_strip(v, uv, (unsigned int *)corner_color, 4, 2,
+                                            SC_PCW_TEXTURE_STRIP, SC_ISP_DEPTH_GEQUAL, picture->tsp,
+                                            picture->tcw);
             }
         }
     }

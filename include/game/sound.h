@@ -16,22 +16,22 @@ typedef struct {
     ShotNode *head;
     ShotNode *tail;
     ShotNode node[8];
-    ShotNode *playing[8];           /* 0xAC */
-    int delay;                      /* 0xCC */
-    int next;                       /* 0xD0 */
+    ShotNode *playing[8]; /* 0xAC */
+    int delay; /* 0xCC */
+    int next; /* 0xD0 */
 } ShotList;
 
 typedef struct {
     char buffer[2][0x8000];
-    void *stream;                   /* 0x10000 */
+    void *stream; /* 0x10000 */
     char *stream_buffer[2];
-    ShotList shot;                  /* 0x1000C */
-    int heap;                       /* 0x100E0 */
-    void *mem;                      /* 0x100E4 */
-    void *midi[8];                  /* 0x100E8 */
-    int song;                       /* 0x10108 */
-    int voice;                      /* 0x1010C */
-    int note[16];                   /* 0x10110 */
+    ShotList shot; /* 0x1000C */
+    int heap; /* 0x100E0 */
+    void *mem; /* 0x100E4 */
+    void *midi[8]; /* 0x100E8 */
+    int song; /* 0x10108 */
+    int voice; /* 0x1010C */
+    int note[16]; /* 0x10110 */
 } SoundWork;
 
 typedef struct {
@@ -39,8 +39,8 @@ typedef struct {
     int bgm_start_pending;
     int read_limit;
     char pad_6C[0x80 - 0x6C];
-    int volume;                     /* 0x80 */
-    int track;                      /* 0x84 */
+    int volume; /* 0x80 */
+    int track; /* 0x84 */
     int track_name;
 } StreamWork;
 
@@ -54,10 +54,10 @@ typedef struct {
     int volume_offset;
     int sample_bits;
     int name;
-} StreamTrack;                      /* 0x24 bytes */
+} StreamTrack; /* 0x24 bytes */
 
 typedef struct {
-    int level[5];                   /* master, midi, stream, effects, shot */
+    int level[5]; /* master, midi, stream, effects, shot */
 } VolumeWork;
 
 extern SoundWork g_sound_work;

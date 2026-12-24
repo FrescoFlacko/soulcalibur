@@ -72,42 +72,43 @@ extern volatile KmState kmiDeviceDisplayMode;
 #define KM_VGA 1
 #define KMI_HEIGHT_480 0x20
 #define KMI_FIELD_MODES 0x2c
-#define KMI_FLICKER_FREE ((STATE.mode & KM_VGA) == KM_VGA ? 0 : (STATE.mode & KMI_FIELD_MODES) == KMI_HEIGHT_480 ? 1 : 0)
+#define KMI_FLICKER_FREE \
+    ((STATE.mode & KM_VGA) == KM_VGA ? 0 : (STATE.mode & KMI_FIELD_MODES) == KMI_HEIGHT_480 ? 1 : 0)
 #define SCALE_ONE 0x400
 #define SCALE_FIELD 0x401
 #define SCALE_DOUBLE 0x800
 #define TILE_SIZE 32
 #define TILE_ROWS 15
-#define PACK_PAIR(low, high) (((low) & 0x7ff) | (((high) & 0x7ff) << 16))
+#define PACK_PAIR(low, high) (((low)&0x7ff) | (((high)&0x7ff) << 16))
 
 void kmi_display_frame_setup_store(FrameSetup frame)
 {
     STATE.clip_x = PACK_PAIR(frame.min_x, frame.max_x);
     STATE.clip_y = PACK_PAIR(frame.min_y, frame.max_y);
     STATE.burst = (frame.video_burst & 15) | ((frame.video_latency & 31) << 4) |
-                    ((frame.write_burst & 15) << 9);
+                  ((frame.write_burst & 15) << 9);
     STATE.fb_width = frame.read_width;
     STATE.fb_lines = frame.read_lines;
     if (STATE.offset_y > 0) {
         STATE.read_size = (frame.read_width & 0x3ff) |
-                        (((frame.read_lines - STATE.offset_y) & 0x3ff) << 10) |
-                        ((frame.modulus & 0x3ff) << 20);
+                          (((frame.read_lines - STATE.offset_y) & 0x3ff) << 10) |
+                          ((frame.modulus & 0x3ff) << 20);
     } else {
         STATE.read_size = (frame.read_width & 0x3ff) | ((frame.read_lines & 0x3ff) << 10) |
-                        ((frame.modulus & 0x3ff) << 20);
+                          ((frame.modulus & 0x3ff) << 20);
     }
     STATE.y_coefficients = (unsigned char)frame.filter_a | ((unsigned char)frame.filter_b << 8);
     STATE.scaler = (unsigned short)frame.vertical_scale | ((frame.half_width & 1) << 16) |
-                    ((frame.scaler_field & 1) << 18);
+                   ((frame.scaler_field & 1) << 18);
     STATE.write_stride = frame.write_stride & 0x1ff;
     STATE.write_control = (frame.write_format & 7) | ((frame.dither & 1) << 3) |
-                    ((unsigned char)frame.pad_value << 8) |
-                    ((unsigned char)frame.alpha_cutoff << 16);
+                          ((unsigned char)frame.pad_value << 8) |
+                          ((unsigned char)frame.alpha_cutoff << 16);
     STATE.read_control = (frame.read_enable & 1) | ((frame.repeat_lines & 1) << 1) |
-                    ((frame.read_format & 3) << 2) | ((frame.concat & 7) << 4) |
-                    ((unsigned char)frame.key_threshold << 8) |
-                    ((frame.strip_lines & 31) << 16) | ((frame.strip_buffer & 1) << 22) |
-                    ((frame.full_clock & 1) << 23);
+                         ((frame.read_format & 3) << 2) | ((frame.concat & 7) << 4) |
+                         ((unsigned char)frame.key_threshold << 8) |
+                         ((frame.strip_lines & 31) << 16) | ((frame.strip_buffer & 1) << 22) |
+                         ((frame.full_clock & 1) << 23);
 }
 
 int kmiFBControl(int width, int height, int format, int two_fields, int dither, int anti_alias)

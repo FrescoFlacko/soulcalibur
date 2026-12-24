@@ -1,5 +1,7 @@
 /* @unit 8c0db460-8c0db600 -round=zero -speed */
+/* Opening: creates the glow behind Nightmare. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     int unk_00;
@@ -44,76 +46,79 @@ extern char g_opening_nightmare_glow_task_name[];
 extern float rand_lfsr_unit(void);
 extern void opening_animate_nightmare_glow_task(void);
 
+/* Creates the glow behind Nightmare: a task with a translucent textured square, 9 units wide, 8 units in front of
+ * the camera. opening_animate_nightmare_glow_task moves it. */
 void opening_create_nightmare_glow(void)
 {
-    Vec4 v[4];
+    Vec4 corners[4];
     Vec4 *z;
-    Vec4 *p;
-    Vec4 *b;
-    Vec4 *c;
-    Vec4 *d;
+    Vec4 *corner;
+    Vec4 *corner1;
+    Vec4 *corner2;
+    Vec4 *corner3;
     FaceWork *w;
-    SceneState *s;
-    Texture *tex;
-    FaceTask *q;
+    SceneState *state;
+    Texture *texture;
+    FaceTask *glow;
 
-    s = &g_opening_state;
-    tex = &g_texture_table[s->tex[0]];
+    state = &g_opening_state;
+    texture = &g_texture_table[state->tex[0]];
     if (0) /* SHC regalloc barrier */
-        *(float *)s = -4.5f;
-    z = v;
+        *(float *)state = -4.5f;
+    z = corners;
     if (0) /* SHC regalloc barrier */
         z++;
-    p = z;
-    p[0].x = -4.5f;
-    p[0].y = -4.5f;
-    p[0].z = -8.0f;
-    p[0].w = 0.0f;
-    b = p + 1;
+    corner = z;
+    corner[0].x = -4.5f;
+    corner[0].y = -4.5f;
+    corner[0].z = -8.0f;
+    corner[0].w = 0.0f;
+    corner1 = corner + 1;
     if (0) { /* SHC regalloc barrier */
-        b->x = 0;
-        b->x = 0;
-        b->x = 0;
-        b->x = 0;
+        corner1->x = 0;
+        corner1->x = 0;
+        corner1->x = 0;
+        corner1->x = 0;
     }
-    b->x = 4.5f;
-    b->y = -4.5f;
-    b->z = -8.0f;
-    b->w = 0.0f;
-    c = p + 2;
-    c->x = -4.5f;
-    c->y = 4.5f;
-    c->z = -8.0f;
-    c->w = 0.0f;
-    d = p + 3;
+    corner1->x = 4.5f;
+    corner1->y = -4.5f;
+    corner1->z = -8.0f;
+    corner1->w = 0.0f;
+    corner2 = corner + 2;
+    corner2->x = -4.5f;
+    corner2->y = 4.5f;
+    corner2->z = -8.0f;
+    corner2->w = 0.0f;
+    corner3 = corner + 3;
     if (0) { /* SHC regalloc barrier */
-        d->x = -8.0f;
-        d->x = -8.0f;
-        d->x = -8.0f;
-        d->x = -8.0f;
+        corner3->x = -8.0f;
+        corner3->x = -8.0f;
+        corner3->x = -8.0f;
+        corner3->x = -8.0f;
     }
-    d->x = 4.5f;
-    d->y = 4.5f;
-    d->z = -8.0f;
-    d->w = 0.0f;
+    corner3->x = 4.5f;
+    corner3->y = 4.5f;
+    corner3->z = -8.0f;
+    corner3->w = 0.0f;
     if (0) /* SHC regalloc barrier */
         rand_lfsr_unit();
-    q = (FaceTask *)task_create(4, 1, opening_animate_nightmare_glow_task, g_opening_nightmare_glow_task_name);
-    q->x = -3.0f;
-    q->y = -3.0f;
-    q->z = -8.0f;
-    ((DustSeed *)v)->phase = rand_lfsr_unit() * 0.35f;
+    glow = (FaceTask *)task_create(SC_TASK_KIND_FACE, 1, opening_animate_nightmare_glow_task,
+                                   g_opening_nightmare_glow_task_name);
+    glow->x = -3.0f;
+    glow->y = -3.0f;
+    glow->z = -8.0f;
+    ((DustSeed *)corners)->phase = rand_lfsr_unit() * 0.35f;
     if (0) { /* SHC regalloc barrier */
-        q->x = -8.0f;
-        q->x = -8.0f;
-        q->x = -8.0f;
+        glow->x = -8.0f;
+        glow->x = -8.0f;
+        glow->x = -8.0f;
     }
     if (0) { /* SHC regalloc barrier */
-        q->x = -8.0f;
-        q->x = -8.0f;
-        q->x = -8.0f;
+        glow->x = -8.0f;
+        glow->x = -8.0f;
+        glow->x = -8.0f;
     }
-    w = &q->w;
+    w = &glow->w;
     w->image = 0;
     w->kind = 1;
     w->points = 4;
@@ -121,15 +126,15 @@ void opening_create_nightmare_glow(void)
     w->own_points = 0;
     w->shade = 0;
     w->offset_color = 0;
-    w->vertices[0] = p[0];
-    w->vertices[1] = *b;
-    w->vertices[2] = *c;
-    w->vertices[3] = *d;
+    w->vertices[0] = corner[0];
+    w->vertices[1] = *corner1;
+    w->vertices[2] = *corner2;
+    w->vertices[3] = *corner3;
     w->head = &w->parameter;
     w->parameter = 0x8080008B;
-    w->isp = 0x88000000;
+    w->isp = SC_ISP_DEPTH_GREATER;
     w->tsp = 0x20B020ED;
-    w->texture = (tex->address >> 3 & 0x1FFFFF) | tex->format;
+    w->texture = (texture->address >> 3 & SC_TCW_ADDRESS) | texture->format;
     w->rot_z = 0.0f;
     w->rot_y = 0.0f;
     w->rot_x = 0.0f;

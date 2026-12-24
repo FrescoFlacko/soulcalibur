@@ -1,5 +1,7 @@
 /* @unit 8c0ce760-8c0ce9c0 -round=zero -speed */
+/* Opening: runs Kilik's scene, frame by frame: camera, poses and what appears around them. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 extern void opening_update_kilik_camera_task();
 extern void opening_draw_kilik_background_task();
@@ -8,71 +10,77 @@ extern char g_opening_kilik_camera_task_name[];
 extern char g_opening_kilik_background_task_name[];
 extern char g_opening_mirror_task_name[];
 
+/* Runs Kilik's scene, in which he stands before a mirror; the camera, the background and the mirror are tasks of
+ * their own. */
 void opening_update_kilik_scene(void)
 {
-    register SceneState *s = &g_opening_state;
-    register Task *t = g_task_current;
-    SceneWork *w = g_task_current_work;
-    int sel = w->sel;
-    register int frame = s->slot[w->sel].frame;
-    register Fighter *p = &g_fighters[w->fighter];
-    Task *n;
-    SceneWork *nw;
+    register SceneState *state = &g_opening_state;
+    register Task *task = g_task_current;
+    SceneWork *work = g_task_current_work;
+    int sel = work->sel;
+    register int frame = state->slot[work->sel].frame;
+    register Fighter *fighter = &g_fighters[work->fighter];
+    Task *child;
+    SceneWork *child_work;
     SceneCam *cam;
-    char *q;
-    CameraState *c;
+    char *image;
+    CameraState *camera;
 
     if (frame == 0) {
-        n = task_create(0, 1, opening_update_kilik_camera_task, g_opening_kilik_camera_task_name);
-        n->param = s->cur;
-        cam = &s->cam[0];
-        q = cam->image_data;
-        palette_load(q + 20, 256, 256, 0x18000);
-        n = task_create(0, 1, opening_draw_kilik_background_task, g_opening_kilik_background_task_name);
-        n->param = s->cur;
-        n->frames = 0;
-        model_set_weapon_flex_enabled(p->side, 0);
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_kilik_camera_task,
+                            g_opening_kilik_camera_task_name);
+        child->param = state->cur;
+        cam = &state->cam[0];
+        image = cam->image_data;
+        palette_load(image + 20, 256, 256, SC_PALETTE_OPAQUE);
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_draw_kilik_background_task,
+                            g_opening_kilik_background_task_name);
+        child->param = state->cur;
+        child->frames = 0;
+        model_set_weapon_flex_enabled(fighter->side, 0);
     }
     if (frame == 0) {
-        c = &g_camera_state;
-        c->mode = 16;
-        c->distance = 2.0f;
-        c->target_y = 1.5f;
-        c->target_x = 1.5f;
-        c->target_z = 0.0f;
-        c->pitch = 0.0f;
-        c->roll = 0.0f;
-        c->yaw = 0.0f;
+        camera = &g_camera_state;
+        camera->mode = 16;
+        camera->distance = 2.0f;
+        camera->target_y = 1.5f;
+        camera->target_x = 1.5f;
+        camera->target_z = 0.0f;
+        camera->pitch = 0.0f;
+        camera->roll = 0.0f;
+        camera->yaw = 0.0f;
     }
     if (frame == 1) {
-        n = task_create(0, 1, opening_update_mirror_task, g_opening_mirror_task_name);
-        nw = (SceneWork *)(n + 1);
-        n->param = s->cur;
-        n->frames = 0;
-        nw->unk_20 = 1.5f;
-        nw->unk_24 = 1.1f;
-        nw->unk_28 = 0.0f;
-        nw->unk_10 = 0.08f;
-        nw->unk_14 = -0.037f;
-        nw->unk_18 = -0.005f;
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_mirror_task,
+                            g_opening_mirror_task_name);
+        child_work = (SceneWork *)(child + 1);
+        child->param = state->cur;
+        child->frames = 0;
+        child_work->unk_20 = 1.5f;
+        child_work->unk_24 = 1.1f;
+        child_work->unk_28 = 0.0f;
+        child_work->unk_10 = 0.08f;
+        child_work->unk_14 = -0.037f;
+        child_work->unk_18 = -0.005f;
     }
-    if (t->param != s->cur)
-        task_destroy(t, 1);
-    if (s->stop_requested) {
-        s->stop_requested = 0;
-        task_destroy(t, 1);
+    /* The movie went on to another scene, or was stopped. */
+    if (task->param != state->cur)
+        task_destroy(task, SC_TASK_END_TREE);
+    if (state->stop_requested) {
+        state->stop_requested = 0;
+        task_destroy(task, SC_TASK_END_TREE);
     }
-    t->frames++;
+    task->frames++;
     if (frame > 3) {
-        if (w->fighter == 0)
+        if (work->fighter == 0)
             opening_pose_fighter_1p(sel, frame, 1);
         else
             opening_pose_fighter_2p(sel, frame, 1);
-        p->active = 1;
+        fighter->active = 1;
     } else {
-        p->active = 0;
+        fighter->active = 0;
     }
-    s->slot[sel].frame++;
+    state->slot[sel].frame++;
     if (frame == 340)
-        fade_start(6, 15);
+        fade_start(SC_FADE_TO_BLACK, 15);
 }

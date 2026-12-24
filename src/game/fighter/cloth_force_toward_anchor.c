@@ -1,28 +1,40 @@
 /* @unit 8c049220-8c049340 -round=zero -speed */
+/* Cloth force that pulls a link back to where its anchor bone points. */
 #include "game/sh4_math.h"
 
-typedef struct { char unk_00[12]; float len; char unk_10[0x2C]; Vec4 base; char unk_4C[8]; Vec4 dir; char unk_64[0x20]; Vec4 pos; } Bone;
+typedef struct {
+    char unk_00[12];
+    float len;
+    char unk_10[0x2C];
+    Vec4 base;
+    char unk_4C[8];
+    Vec4 dir;
+    char unk_64[0x20];
+    Vec4 pos;
+} Bone;
 extern float math_vec3_normalize(Vec4 *v);
 
-int cloth_force_toward_anchor(Vec4 *v, Bone *b, float *m, float limit)
+int cloth_force_toward_anchor(Vec4 *force, Bone *bone, float *matrix, float limit)
 {
-    float l = b->len, d;
-    v->x = l * b->dir.x + b->pos.x;
-    v->y = l * b->dir.y + b->pos.y;
-    v->z = l * b->dir.z + b->pos.z;
-    v->w = 1.0f;
-    ld_ext(m);
-    ftrv((float *)v, (float *)v);
-    v->x -= b->base.x;
-    v->y -= b->base.y;
-    v->z -= b->base.z;
-    if ((d = math_vec3_normalize(v)) > 0.0f) {
-        d = sqrtf(d);
-        if (d > limit) d = limit;
-        v->x *= d;
-        v->y *= d;
-        v->z *= d;
+    float length = bone->len, distance;
+    force->x = length * bone->dir.x + bone->pos.x;
+    force->y = length * bone->dir.y + bone->pos.y;
+    force->z = length * bone->dir.z + bone->pos.z;
+    force->w = 1.0f;
+    ld_ext(matrix);
+    ftrv((float *)force, (float *)force);
+    force->x -= bone->base.x;
+    force->y -= bone->base.y;
+    force->z -= bone->base.z;
+    if ((distance = math_vec3_normalize(force)) > 0.0f) {
+        distance = sqrtf(distance);
+        if (distance > limit)
+            distance = limit;
+        force->x *= distance;
+        force->y *= distance;
+        force->z *= distance;
     }
-    if (v->x == 0.0f && v->y == 0.0f && v->z == 0.0f) return 1;
+    if (force->x == 0.0f && force->y == 0.0f && force->z == 0.0f)
+        return 1;
     return 0;
 }

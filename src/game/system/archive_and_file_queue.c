@@ -1,5 +1,10 @@
 /* @unit 8c0ac0c0-8c0ad040 -round=zero -speed */
+/* Reading from the disc: archives with their file tables, and the queue that reads in the
+   background. */
 #include "game/file.h"
+#include "game/sc_ui_defs.h"
+
+#define SECTOR_MASK 2047 /* a disc sector has 2048 bytes */
 
 typedef struct {
     char unk_00[0xB0];
@@ -15,11 +20,12 @@ extern void bgm_stop(void);
 char *archive_read_file(int id, int index, int offset, char *buffer, int size, int *done);
 char *archive_read_loose_file(ArchiveFile *file, int offset, char *buffer, int size, int *done);
 char *file_queue_read_bytes(void *file, int offset, char *buffer, int size, int *done, int flags);
-char *file_queue_add(void *file, int offset, char *buffer, int size, int *seek, int *done, int flags, int skip);
+char *file_queue_add(void *file, int offset, char *buffer, int size, int *seek, int *done,
+                     int flags, int skip);
 void file_queue_advance(int arg);
 
 /* Read error: after a broken read, queue the request again. */
-void file_on_read_error(int arg, int error)
+void file_on_read_error(int unused, int error)
 {
     register int index;
     GameWork *game = &g_system;
@@ -64,7 +70,7 @@ void archive_init(void)
     g_file_sector_buffer = syMalloc_default_malloc(2048);
     g_archive_node_pool = syMalloc_default_malloc(0x2000);
     work = &g_archive_work;
-    if (!g_file_sector_buffer)             /* error print compiled out, as below */
+    if (!g_file_sector_buffer) /* error print compiled out, as below */
         ;
     work->count = 0;
     work->free = g_archive_node_pool;
@@ -96,7 +102,8 @@ void archive_init(void)
                             while (!done)
                                 game_exit_if_requested();
                             archive->header = (ArchiveHeader *)buffer;
-                            work->free = (char *)((size + (int)buffer + 31) & -32);
+                            work->free =
+                                (char *)((size + (int)buffer + SC_ALIGN_32) & ~SC_ALIGN_32);
                         }
                     }
                 }
@@ -365,8 +372,8 @@ char *archive_read_loose_file(ArchiveFile *file, int offset, char *buffer, int s
             size = host_file_seek(handle, 0, 2);
             host_file_seek(handle, offset, 0);
         }
-        g_file_work.size = (size + 31) & -32;
-        sectors = (size + 2047) >> 11;
+        g_file_work.size = (size + SC_ALIGN_32) & ~SC_ALIGN_32;
+        sectors = (size + SECTOR_MASK) >> 11;
         g_file_work.sectors = sectors;
         g_file_work.rounded_size = sectors << 11;
         if (!buffer) {
@@ -400,7 +407,7 @@ char *file_queue_read_bytes(void *file, int offset, char *buffer, int length, in
     int sectors;
     char *end;
     int rest;
-    int head = offset & 2047;
+    int head = offset & SECTOR_MASK;
 
     if (head) {
         if (length > 2048) {
@@ -417,22 +424,22 @@ char *file_queue_read_bytes(void *file, int offset, char *buffer, int length, in
         offset += size;
         g_file_work.size = length;
         length -= size;
-        rest = (length + 2047) >> 11;
+        rest = (length + SECTOR_MASK) >> 11;
         sectors = rest;
-        sectors += (size + 2047) >> 11;
+        sectors += (size + SECTOR_MASK) >> 11;
         g_file_work.sectors = sectors;
         sectors <<= 11;
         g_file_work.rounded_size = sectors;
         if (last)
             return end;
     } else {
-        sectors = (length + 2047) >> 11;
+        sectors = (length + SECTOR_MASK) >> 11;
         g_file_work.size = length;
         g_file_work.sectors = sectors;
         sectors <<= 11;
         g_file_work.rounded_size = sectors;
     }
-    size = length & 2047;
+    size = length & SECTOR_MASK;
     length -= size;
     if (length > 0) {
         if (size > 0) {
@@ -458,7 +465,8 @@ void file_queue_clear(void)
 {
     int i;
     FileWork *work = &g_file_work;
-    FileQueue *queue = g_file_queues; FileRequest *request;
+    FileQueue *queue = g_file_queues;
+    FileRequest *request;
 
     queue->count = 0;
     queue->read = 0;
@@ -467,7 +475,9 @@ void file_queue_clear(void)
     queue->sectors = 0;
     request = queue->request;
     for (i = 0; i < FILE_REQUESTS; i++) {
-        request->file = 0; request++; }
+        request->file = 0;
+        request++;
+    }
     queue++;
     queue->count = 0;
     queue->read = 0;
@@ -476,7 +486,9 @@ void file_queue_clear(void)
     queue->sectors = 0;
     request = queue->request;
     for (i = 0; i < FILE_REQUESTS; i++) {
-        request->file = 0; request++; }
+        request->file = 0;
+        request++;
+    }
     work->bgm_start_pending = 0;
     work->read_limit = -1;
 }
@@ -501,7 +513,8 @@ void file_queue_swap_for_stream(void)
 }
 
 /* Put a request in the queue; urgent ones go before the paused ones. */
-char *file_queue_add(void *file, int offset, char *buffer, int length, int *seek, int *done, int flags, int source)
+char *file_queue_add(void *file, int offset, char *buffer, int length, int *seek, int *done,
+                     int flags, int source)
 {
     FileWork *work = &g_file_work;
     int urgent = work->read_limit == -1 || (flags & 2);

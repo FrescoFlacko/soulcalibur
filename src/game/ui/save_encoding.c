@@ -1,4 +1,12 @@
 /* @unit 8c0b6c00-8c0b6f20 -round=zero -speed */
+/* Packs and unpacks save blocks: the data is XORed with a rolling 16-bit key, followed by a
+   2-byte check sum and the scrambled 8-byte signature.  Also sizes the option pages and the
+   save picture. */
+
+#define SAVE_SUM_SEED 0xa2f1 /* start value of the check sum */
+#define SAVE_SUM_XOR 0xeb7d /* hides the check sum in the block */
+#define SAVE_SUM_SIZE 2
+#define SAVE_SIGNATURE_SIZE 8 /* g_save_scramble_key and its final zero */
 
 typedef struct {
     int count;
@@ -9,7 +17,9 @@ typedef struct {
     int *entries;
 } Page;
 
-typedef struct { int unk_00, width, height, data; } Image;
+typedef struct {
+    int unk_00, width, height, data;
+} Image;
 
 typedef struct {
     int unk_00[5];
@@ -28,177 +38,183 @@ extern void save_calc_file_blocks(void);
 /* XOR a string with a rolling key. */
 unsigned char *save_scramble_string(unsigned char *out, unsigned char *in, unsigned short key)
 {
-    register unsigned int c;
-    int r;
+    register unsigned int letter;
+    int rolled;
 
-    while ((c = *in++) != 0) {
-        c ^= key;
-        r = key;
-        r = (r >> 5) | (r << 11);
-        key = r * 5 + 1;
-        *out++ = c;
+    while ((letter = *in++) != 0) {
+        letter ^= key;
+        rolled = key;
+        rolled = (rolled >> 5) | (rolled << 11);
+        key = rolled * 5 + 1;
+        *out++ = letter;
     }
     *out = 0;
     return out;
 }
 
-/* Decode a save block: check the sum, then the name, then unpack. -1 on error. */
+/* Decode a save block; returns -1 if it is damaged.  Three passes, each with its own copy of
+   the rolling key: check the sum, check the signature, then write the plain data. */
 int save_decode_block(register unsigned char *out, unsigned char *in, int size)
 {
     unsigned short sum;
     unsigned int check;
-    int r3;
-    register unsigned short key;
-    unsigned char *p;
-    unsigned int c3;
-    register unsigned short start;
-    register unsigned int c4;
-    register int i;
-    register unsigned short key3;
-    register int r2;
-    register unsigned int c2;
-    register int r;
-    unsigned char *name;
-    register unsigned int d;
-    register unsigned int c;
-    register int r0;
-    register int i2;
-    register unsigned short key2;
+    int data_rolled;
+    register unsigned short sum_key;
+    unsigned char *from;
+    unsigned int data_byte;
+    register unsigned short name_start;
+    register unsigned int stored_sum;
+    register int sum_left;
+    register unsigned short data_key;
+    register int name_rolled;
+    register unsigned int name_byte;
+    register int sum_rolled;
+    unsigned char *signature;
+    register unsigned int expected;
+    register unsigned int sum_byte;
+    register int packed_sum;
+    register int left;
+    register unsigned short name_key;
 
-    i = size;
-    start = in[size] + (in[size + 1] << 8);
-    r0 = start;
-    key = ((r0 >> 3) | (r0 << 13)) ^ 0xeb7d;
-    p = in;
-    sum = 0xa2f1;
-    for (; i > 0; i--) {
-        c = *p++;
-        c ^= key;
-        r = (key >> 1) | (key << 15);
-        key = r * 5 + 1;
-        c &= 0xff;
-        sum += c * 7;
+    /* Pass 1: the stored sum gives the key; add up the plain bytes. */
+    sum_left = size;
+    name_start = in[size] + (in[size + 1] << 8);
+    packed_sum = name_start;
+    sum_key = ((packed_sum >> 3) | (packed_sum << 13)) ^ SAVE_SUM_XOR;
+    from = in;
+    sum = SAVE_SUM_SEED;
+    for (; sum_left > 0; sum_left--) {
+        sum_byte = *from++;
+        sum_byte ^= sum_key;
+        sum_rolled = (sum_key >> 1) | (sum_key << 15);
+        sum_key = sum_rolled * 5 + 1;
+        sum_byte &= 0xff;
+        sum += sum_byte * 7;
     }
-    c4 = *p++;
-    c4 |= *p++ << 8;
-    check = (unsigned short)((c4 >> 3) | (c4 << 13));
-    check ^= 0xeb7d;
+    stored_sum = *from++;
+    stored_sum |= *from++ << 8;
+    check = (unsigned short)((stored_sum >> 3) | (stored_sum << 13));
+    check ^= SAVE_SUM_XOR;
     if (check != sum)
         return -1;
-    name = (unsigned char *)g_save_scramble_key;
-    key2 = start;
+
+    /* Pass 2: the signature uses the stored sum, still packed, as its key. */
+    signature = (unsigned char *)g_save_scramble_key;
+    name_key = name_start;
     do {
-        c2 = *p++;
-        d = *name++;
-        c2 ^= key2;
-        c2 &= 0xff;
-        r2 = (key2 >> 5) | (key2 << 11);
-        key2 = r2 * 5 + 1;
-        if (c2 != d)
+        name_byte = *from++;
+        expected = *signature++;
+        name_byte ^= name_key;
+        name_byte &= 0xff;
+        name_rolled = (name_key >> 5) | (name_key << 11);
+        name_key = name_rolled * 5 + 1;
+        if (name_byte != expected)
             return -1;
-    } while (*name);
-    key3 = check;
-    for (i2 = size; i2 > 0; i2--) {
-        c3 = *in++;
-        c3 ^= key3;
-        c3 &= 0xff;
-        r3 = (key3 >> 1) | (key3 << 15);
-        key3 = r3 * 5 + 1;
-        *out++ = c3;
+    } while (*signature);
+
+    /* Pass 3: unpack the data. */
+    data_key = check;
+    for (left = size; left > 0; left--) {
+        data_byte = *in++;
+        data_byte ^= data_key;
+        data_byte &= 0xff;
+        data_rolled = (data_key >> 1) | (data_key << 15);
+        data_key = data_rolled * 5 + 1;
+        *out++ = data_byte;
     }
     return 0;
 }
 
-/* Sum (2 bytes) and name (8 bytes) follow the data.  Inlined by -speed. */
+/* The sum and the signature follow the data.  Inlined by -speed. */
 static int packed_size(register int size)
 {
-    return size + 10;
+    return size + SAVE_SUM_SIZE + SAVE_SIGNATURE_SIZE;
 }
 
 /* Encode a save block; returns its packed size. */
 int save_encode_block(unsigned char *out, register unsigned char *in, int size)
 {
-    register int i;
-    register int i2;
-    register unsigned short sum = 0xa2f1;
-    register int r;
-    register unsigned int c;
-    unsigned char *dst;
-    register int r2;
-    register unsigned char *p;
-    register int k2;
-    register unsigned char *q;
+    register int sum_left;
+    register int left;
+    register unsigned short sum = SAVE_SUM_SEED;
+    register int rolled;
+    register unsigned int sum_byte;
+    unsigned char *signature;
+    register int hidden_sum;
+    register unsigned char *sum_from;
+    register int packed_sum;
+    register unsigned char *to;
     register unsigned short key;
-    register unsigned int c2;
-    register unsigned short k3;
-    register unsigned char *p2;
+    register unsigned int data_byte;
+    register unsigned short name_key;
+    register unsigned char *from;
 
-    p = in;
-    for (i = size; i > 0; i--) {
-        c = *p++;
-        sum += c * 7;
+    sum_from = in;
+    for (sum_left = size; sum_left > 0; sum_left--) {
+        sum_byte = *sum_from++;
+        sum += sum_byte * 7;
     }
-    q = out;
-    p2 = in;
+    to = out;
+    from = in;
     key = sum;
-    i2 = size;
-    for (; i2 > 0; i2--) {
-        c2 = *p2++;
-        c2 ^= key;
-        r = (key >> 1) | (key << 15);
-        key = r * 5 + 1;
-        *q++ = c2;
+    left = size;
+    for (; left > 0; left--) {
+        data_byte = *from++;
+        data_byte ^= key;
+        rolled = (key >> 1) | (key << 15);
+        key = rolled * 5 + 1;
+        *to++ = data_byte;
     }
-    sum ^= 0xeb7d;
-    r2 = sum;
-    k2 = (r2 << 3) | (r2 >> 13);
-    *q = k2;
-    q++;
-    *q = (unsigned short)k2 >> 8;
-    q++;
-    dst = q;
-    k3 = k2;
-    save_scramble_string(dst, (unsigned char *)g_save_scramble_key, k3);
+    sum ^= SAVE_SUM_XOR;
+    hidden_sum = sum;
+    packed_sum = (hidden_sum << 3) | (hidden_sum >> 13);
+    *to = packed_sum;
+    to++;
+    *to = (unsigned short)packed_sum >> 8;
+    to++;
+    signature = to;
+    name_key = packed_sum;
+    save_scramble_string(signature, (unsigned char *)g_save_scramble_key, name_key);
     return packed_size(size);
 }
 
 /* Count the menu entries of each page and add up the save image size. */
 void option_init_pages(void)
 {
-    register int i;
+    register int pages_left;
     register Image *image;
     register Page *page;
-    register int n;
-    register int h;
-    register int *e;
-    register StageState *s;
+    register int total;
+    register int row_height;
+    register int *entry;
+    register StageState *menu;
 
     page = g_option_pages;
-    i = 7;
+    pages_left = 7;
     do {
-        e = page->entries;
-        n = 0;
-        while (*e) {
-            n++;
-            e++;
+        entry = page->entries;
+        total = 0;
+        while (*entry) {
+            total++;
+            entry++;
         }
-        page->count = n;
+        page->count = total;
         if (page->flags & 2) {
             if (page->flags & 4)
-                h = 24;
+                row_height = 24;
             else
-                h = 16;
-            page->y = (300 - n * h) / n + h;
+                row_height = 16;
+            page->y = (300 - total * row_height) / total + row_height;
         }
         page++;
-    } while (--i);
+    } while (--pages_left);
     image = g_save_layout;
-    s = &g_option_menu;
-    n = 0;
+    menu = &g_option_menu;
+    total = 0;
     for (; image->data; image++)
-        n += image->width * image->height;
-    s->unit = 0;
-    s->size = n + 10;
-    s->unk_48[0] = 0;
+        total += image->width * image->height;
+    menu->unit = 0;
+    menu->size = total + 10;
+    menu->unk_48[0] = 0;
     save_calc_file_blocks();
 }

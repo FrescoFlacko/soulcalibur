@@ -1,64 +1,103 @@
 /* @unit 8c05caa0-8c05e9a0 @fill NOP:00 -round=zero -speed */
-typedef struct
-{
-  int title;
-  int count;
-  int items;
-  float x;
-  float y;
-  float w;
-  float h;
-  int opened;
-  int draw;
-  int centered;
-  unsigned color;
-  int unk_2C;
-  int flags;
-  int hidden;
+/* Mission mode: the story messages, the text windows, unlocked places, and loading. */
+#include "game/sc_ui_defs.h"
+
+#define DIALOG_FONT 4
+#define DIALOG_LINE_HEIGHT 18
+#define DIALOG_LETTER_WIDTH 12
+#define DIALOG_MARGIN 16 /* both sides together */
+#define DIALOG_TEXT_MARGIN 8.0f
+#define DIALOG_DEPTH 700.0f
+#define DIALOG_COLOR 0xd0202060
+#define NOTICE_COLOR 0xff202060
+#define NOTICE_TEXT_DEPTH 2101.0f
+#define CHOICE_TEXT_DEPTH 2201.0f
+#define CHOICE_WIDTH 280.0f
+#define CHOICE_HEIGHT 52.0f
+#define CHOICE_Y 320.0f
+#define BLINK_COLOR 0xffe80000
+#define BLINK_FRAMES 180
+#define GATE_MESSAGE_FRAMES 540
+#define FAREWELL_MIN_FRAMES 300 /* before a button may end it */
+#define MAX_POINTS_SHOWN 999999
+#define MAX_POINTS_WON 65535
+#define PLACE_COUNT 20
+#define MISSION_COUNT 200
+#define FLAG_BIT_MASK 31 /* bit number inside a flag word */
+#define MISSION_WORK 0x262000 /* the mission mode's part of the work memory */
+#define LETTER_NEWLINE 10
+#define LETTER_RETURN 13
+#define LETTER_SPACE 32
+#define STAGE_PICTURE_WIDTH 256.0f
+#define STAGE_PICTURE_HEIGHT 96.0f
+#define ICON_TEXTURE_SIZE 64.0f
+
+#define TEXT_ORANGE 1 /* a first character that sets the colour of a line */
+#define TEXT_YELLOW 2
+#define RESULT_ASK 0 /* the steps of the result screen, in notice->reload */
+#define RESULT_READ 1
+#define RESULT_CHOOSE 2
+#define RESULT_CLOSE_CHOICE 3
+#define RESULT_PAY_OUT 4
+#define RESULT_CLOSE_QUESTION 5
+#define RESULT_DONE 6
+
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
+
+typedef struct {
+    int title;
+    int count;
+    int items;
+    float x;
+    float y;
+    float w;
+    float h;
+    int opened;
+    int draw;
+    int centered;
+    unsigned color;
+    int unk_2C;
+    int flags;
+    int hidden;
 } Panel;
-typedef struct
-{
-  int win;
-  int state;
-  int unk_08;
-  Panel panel;
+typedef struct {
+    int win;
+    int state;
+    int unk_08;
+    Panel panel;
 } Dialog;
-typedef struct
-{
-  char unk_000[0x54];
-  Dialog dialog;
-  char unk_098[0x124 - 0x98];
-  char *line[256];
-  int lines;
-  char unk_528[0x544 - 0x528];
-  int task;
+typedef struct {
+    char unk_000[0x54];
+    Dialog dialog;
+    char unk_098[0x124 - 0x98];
+    char *line[256];
+    int lines;
+    char unk_528[0x544 - 0x528];
+    int task;
 } Work;
-typedef struct
-{
-  char pad_000000[0x2C8000];
-  char work[1];
+typedef struct {
+    char pad_000000[0x2C8000];
+    char work[1];
 } Net;
-typedef struct
-{
-  int state;
-  int timer;
-  char unk_08[0xC];
-  int unk_14;
+typedef struct {
+    int state;
+    int timer;
+    char unk_08[0xC];
+    int unk_14;
 } Menu;
-typedef struct
-{
-  unsigned short held;
-  unsigned short pressed;
+typedef struct {
+    unsigned short held;
+    unsigned short pressed;
 } Pad;
-typedef struct
-{
-  char unk_00[18];
-  short wait;
+typedef struct {
+    char unk_00[18];
+    short wait;
 } Task;
-typedef struct
-{
-  char unk_00[4];
-  signed char glyph[4];
+typedef struct {
+    char unk_00[4];
+    signed char glyph[4];
 } Glyphs;
 extern Net *g_work_ram;
 extern Menu g_mode_work;
@@ -66,7 +105,9 @@ extern int g_system_language;
 extern int g_system_tick;
 extern int g_task_current;
 extern int g_mission_farewell_shown;
-typedef struct { char *text[4]; } Lines;
+typedef struct {
+    char *text[4];
+} Lines;
 extern Lines g_mission_chaos_gate_texts;
 extern Lines g_mission_farewell_texts;
 extern Pad *g_match_pads[];
@@ -94,11 +135,30 @@ extern float text_measure(char *fmt, ...);
 char *text_copy_line(char *to, char *from);
 int text_wrap_lines(char *text, char **line, int width, int font);
 int text_line_length(char *s);
-typedef struct { int v, sel; } Status;
-typedef struct { int handle; Status st; char unk_0C[56]; } Window;
-typedef struct { char unk_00[16]; Window window[4]; } Screen;
-typedef struct { int unk_00, plays; char unk_08[2]; short page, x, y; char unk_10[504]; unsigned short count[206]; char at, step; } Flags;
-typedef struct { char *name; char unk_04[104]; } Chara;
+typedef struct {
+    int v, sel;
+} Status;
+typedef struct {
+    int handle;
+    Status st;
+    char unk_0C[56];
+} Window;
+typedef struct {
+    char unk_00[16];
+    Window window[4];
+} Screen;
+typedef struct {
+    int unk_00, plays;
+    char unk_08[2];
+    short page, x, y;
+    char unk_10[504];
+    unsigned short count[206];
+    char at, step;
+} Flags;
+typedef struct {
+    char *name;
+    char unk_04[104];
+} Chara;
 extern int g_mission_page_slide;
 extern int g_mission_page_slide_count;
 extern int g_mission_page_index;
@@ -114,7 +174,14 @@ extern void task_run_all(void);
 #define SCREEN ((Screen *)(g_work_ram->work + 0x262000))
 #define DIGIT(x, y, no) mission_draw_icon(x, y, 100.0f, 64.0f, 32.0f, no, 36, 0, 0xffffffff, 1)
 
-typedef struct { char pad_0000[0x5C30]; int character; char pad_5C34[0x100]; int opponent_side; char pad_5D38[0x787A - 0x5D38]; unsigned short pressed; } Player;
+typedef struct {
+    char pad_0000[0x5C30];
+    int character;
+    char pad_5C34[0x100];
+    int opponent_side;
+    char pad_5D38[0x787A - 0x5D38];
+    unsigned short gamepad_pressed;
+} Player;
 
 extern int g_mission_state_timer;
 extern Player *g_main_player;
@@ -125,7 +192,11 @@ extern void ending_load_script(int a);
 extern int ending_update(void);
 extern void mode_change(int n);
 
-typedef struct { char pad_00[0x58]; unsigned int a[1]; unsigned int b[8]; } Bits;
+typedef struct {
+    char pad_00[0x58];
+    unsigned int a[1];
+    unsigned int b[8];
+} Bits;
 
 #define prefetch(p) _builtin_prefetch(p)
 #define QACR0 (*(unsigned *)0xff000038)
@@ -145,7 +216,11 @@ typedef struct {
     int unk_30;
     int uv0, uv1, uv2;
 } Sprite;
-typedef struct { char pad_00[28]; unsigned addr; char pad_20[32]; } Tex;
+typedef struct {
+    char pad_00[28];
+    unsigned addr;
+    char pad_20[32];
+} Tex;
 
 extern unsigned *g_vertex_buffer_desc;
 extern Tex g_texture_table[];
@@ -165,13 +240,40 @@ typedef struct {
     int lines;
     char text[1];
 } Notice;
-typedef struct { int handle; Panel panel; Status st; } Box;
-typedef struct { int sel, timer; Box box[2]; char text[1]; } Choice;
-typedef struct { char unk_00[12]; Pad *pad; char unk_10[96]; int unk_70, unk_74; } Game;
-typedef struct { char unk_000[576]; int load_done; char unk_244[60]; int load_request; } Boot;
-typedef struct { char unk_00[224]; char text[1]; } Texts;
-typedef struct { char unk_00[40]; unsigned color; } Frame;
-typedef struct { int state, unk_04, unk_08; Frame *frame; } Entry;
+typedef struct {
+    int handle;
+    Panel panel;
+    Status st;
+} Box;
+typedef struct {
+    int sel, timer;
+    Box box[2];
+    char text[1];
+} Choice;
+typedef struct {
+    char unk_00[12];
+    Pad *pad;
+    char unk_10[96];
+    int unk_70, unk_74;
+} Game;
+typedef struct {
+    char unk_000[576];
+    int load_done;
+    char unk_244[60];
+    int load_request;
+} Boot;
+typedef struct {
+    char unk_00[224];
+    char text[1];
+} Texts;
+typedef struct {
+    char unk_00[40];
+    unsigned color;
+} Frame;
+typedef struct {
+    int state, unk_04, unk_08;
+    Frame *frame;
+} Entry;
 extern int g_system_game_frame;
 extern int g_match_result;
 extern int g_round_winner_side;
@@ -194,137 +296,152 @@ extern void sprintf(char *, char *, ...);
 extern float math_sin_angle16(int);
 
 void mission_state_ending(void);
-void mission_draw_icon(float x, float y, float z, float w, float ht, int no, int pal, int flip, unsigned color, int mode);
+void mission_draw_icon(float x, float y, float z, float w, float ht, int no, int pal, int flip,
+                       unsigned color, int mode);
 
+/* Shows the message that the Chaos Gate has opened: a window with red and yellow flashing text for three seconds,
+ * then white text with the mission music, for nine seconds in all. */
 void mission_state_chaos_gate_message(void)
 {
-  char text[256];
-  Dialog *d = &((Work *) (g_work_ram->work + 0x262000))->dialog;
-  int i;
-  int n;
-  int widest;
-  unsigned color;
-  Task *t;
-  if (g_mode_work.timer == 0)
-  {
-    ((Work *) (g_work_ram->work + 0x262000))->lines = text_wrap_lines(g_mission_chaos_gate_texts.text[g_system_language - 1], ((Work *) (g_work_ram->work + 0x262000))->line, -1, 0);
-    d->panel.title = 0;
-    d->panel.count = 0;
-    d->panel.items = 0;
-    widest = 0;
-    for (i = 0; i < ((Work *) (g_work_ram->work + 0x262000))->lines; i++)
-    {
-      n = text_line_length(((Work *) (g_work_ram->work + 0x262000))->line[i]);
-      if (widest < n)
-        widest = n;
+    char text[256];
+    Dialog *dialog = &((Work *)(g_work_ram->work + MISSION_WORK))->dialog;
+    int i;
+    int length;
+    int widest;
+    unsigned color;
+    Task *task;
+    if (g_mode_work.timer == 0) {
+        ((Work *)(g_work_ram->work + MISSION_WORK))->lines =
+            text_wrap_lines(g_mission_chaos_gate_texts.text[g_system_language - 1],
+                            ((Work *)(g_work_ram->work + MISSION_WORK))->line, -1, 0);
+        /* First frame: wrap the text and size the window to its longest line. */
+        dialog->panel.title = 0;
+        dialog->panel.count = 0;
+        dialog->panel.items = 0;
+        widest = 0;
+        for (i = 0; i < ((Work *)(g_work_ram->work + MISSION_WORK))->lines; i++) {
+            length = text_line_length(((Work *)(g_work_ram->work + MISSION_WORK))->line[i]);
+            if (widest < length)
+                widest = length;
+        }
+
+        dialog->panel.w = (float)((widest * DIALOG_LETTER_WIDTH) + DIALOG_MARGIN);
+        dialog->panel.h =
+            (float)((((Work *)(g_work_ram->work + MISSION_WORK))->lines * DIALOG_LINE_HEIGHT) +
+                    DIALOG_MARGIN);
+        dialog->panel.x = (SC_SCREEN_WIDTH_F - dialog->panel.w) / 2.0f;
+        dialog->panel.y = 300.0f;
+        dialog->panel.opened = 0;
+        dialog->panel.draw = 0;
+        dialog->panel.centered = 1;
+        dialog->panel.color = DIALOG_COLOR;
+        dialog->panel.flags = 1;
+        dialog->panel.hidden = 0;
+
+        dialog->win = menu_window_open(&dialog->panel, 0, -2, g_match_pads[0]);
+        dialog->state = 1;
+        g_task_current = ((Work *)(g_work_ram->work + MISSION_WORK))->task;
+        task = task_create(SC_TASK_KIND_SELF_DRAWN, 1, mission_fade_from_black_task,
+                           k_task_name_mission_fade_from_black);
+        task->wait = GATE_MESSAGE_FRAMES;
+        sound_play_se(SC_SE_BANK_MENU, SC_SE_MISSION_NOTICE, 0, SC_SE_VOICE_ANY);
     }
-
-    d->panel.w = (float) ((widest * 12) + 16);
-    d->panel.h = (float) ((((Work *) (g_work_ram->work + 0x262000))->lines * 18) + 16);
-    d->panel.x = (640.0f - d->panel.w) / 2.0f;
-    d->panel.y = 300.0f;
-    d->panel.opened = 0;
-    d->panel.draw = 0;
-    d->panel.centered = 1;
-    d->panel.color = 0xd0202060;
-    d->panel.flags = 1;
-    d->panel.hidden = 0;
-
-    d->win = menu_window_open(&d->panel, 0, -2, g_match_pads[0]);
-    d->state = 1;
-    g_task_current = ((Work *) (g_work_ram->work + 0x262000))->task;
-    t = task_create(8, 1, mission_fade_from_black_task, k_task_name_mission_fade_from_black);
-    t->wait = 540;
-    sound_play_se(3, 44, 0, -1);
-  }
-  if (d->state == 2)
-  {
-    if (g_mode_work.timer < 180)
-      color = (g_mode_work.timer & 4) ? (0xffe80000) : (0xffe8e800);
-    else
-      color = 0xffe8e8e8;
-    text_set_font(4);
-    text_set_color(color);
-    text_set_depth(700.0f);
-    for (i = 0; i < ((Work *) (g_work_ram->work + 0x262000))->lines; i++)
-      text_printf_centered(d->panel.x + (d->panel.w / 2.0f), (d->panel.y + ((float) (i * 18))) + 8.0f, text_copy_line(text, ((Work *) (g_work_ram->work + 0x262000))->line[i]));
-
-  }
-  if (g_mode_work.timer == 180)
-    bgm_play(52);
-  if (g_mode_work.timer > 540)
-  {
-    menu_window_close(d->win);
-    g_mode_work.state = 1;
-  }
+    if (dialog->state == 2) {
+        if (g_mode_work.timer < BLINK_FRAMES)
+            color = (g_mode_work.timer & 4) ? (BLINK_COLOR) : (SC_COLOR_YELLOW);
+        else
+            color = SC_COLOR_WHITE;
+        text_set_font(DIALOG_FONT);
+        text_set_color(color);
+        text_set_depth(DIALOG_DEPTH);
+        for (i = 0; i < ((Work *)(g_work_ram->work + MISSION_WORK))->lines; i++)
+            text_printf_centered(
+                dialog->panel.x + (dialog->panel.w / 2.0f),
+                (dialog->panel.y + ((float)(i * DIALOG_LINE_HEIGHT))) + DIALOG_TEXT_MARGIN,
+                text_copy_line(text, ((Work *)(g_work_ram->work + MISSION_WORK))->line[i]));
+    }
+    if (g_mode_work.timer == BLINK_FRAMES)
+        bgm_play(SC_BGM_MISSION);
+    if (g_mode_work.timer > GATE_MESSAGE_FRAMES) {
+        menu_window_close(dialog->win);
+        g_mode_work.state = SC_MISSION_STATE_POPUP_MENU;
+    }
 }
 
 void mission_state_farewell_message(void)
 {
     char text[256];
     int i;
-    Dialog *d = &((Work *) (g_work_ram->work + 0x262000))->dialog;
-  if (g_mode_work.timer == 0)
-  {
-    ((Work *) (g_work_ram->work + 0x262000))->lines = text_wrap_lines(g_mission_farewell_texts.text[g_system_language - 1], ((Work *) (g_work_ram->work + 0x262000))->line, -1, 0);
-    d->panel.title = 0;
-    d->panel.count = 0;
-    d->panel.items = 0;
-    d->panel.w = 520.0f;
-    d->panel.h = (float) ((((Work *) (g_work_ram->work + 0x262000))->lines * 18) + 16);
-    d->panel.x = (640.0f - d->panel.w) / 2.0f;
-    d->panel.y = (480.0f - d->panel.h) / 2.0f;
-    d->panel.opened = 0;
-    d->panel.draw = 0;
-    d->panel.centered = 1;
-    if (0) d = 0; /* SHC regalloc barrier */
-    d->panel.color = 0xd0202060;
-    d->panel.flags = 1;
-    d->panel.hidden = 0;
-    d->win = menu_window_open(&d->panel, 0, -2, g_match_pads[0]);
-    d->state = 1;
-    g_mission_farewell_shown = 1;
-  }
-  if (d->state == 2)
-  {
-    text_set_font(4);
-    text_set_color(0xffe8e8e8);
-    text_set_depth(700.0f);
-    text_set_proportional(0);
-    text_printf_centered(d->panel.x + (d->panel.w / 2.0f), d->panel.y + 8.0f, text_copy_line(text, ((Work *) (g_work_ram->work + 0x262000))->line[0]));
-    for (i = 1; i < ((Work *) (g_work_ram->work + 0x262000))->lines; i++)
-      text_printf(k_fmt_farewell_text_line, d->panel.x + 8.0f, (d->panel.y + ((float) (i * 18))) + 8.0f, text_copy_line(text, ((Work *) (g_work_ram->work + 0x262000))->line[i]));
-
-  }
-  if (g_mode_work.timer > 300)
-  {
-    if (g_match_pads[0]->pressed & 0x8000)
-    {
-      menu_window_close(d->win);
-      g_mode_work.state = 1;
-if (0) d->win = 0; /* SHC regalloc barrier */
-if (1) ; else return;
+    Dialog *dialog = &((Work *)(g_work_ram->work + MISSION_WORK))->dialog;
+    if (g_mode_work.timer == 0) {
+        ((Work *)(g_work_ram->work + MISSION_WORK))->lines =
+            text_wrap_lines(g_mission_farewell_texts.text[g_system_language - 1],
+                            ((Work *)(g_work_ram->work + MISSION_WORK))->line, -1, 0);
+        dialog->panel.title = 0;
+        dialog->panel.count = 0;
+        dialog->panel.items = 0;
+        dialog->panel.w = 520.0f;
+        dialog->panel.h =
+            (float)((((Work *)(g_work_ram->work + MISSION_WORK))->lines * DIALOG_LINE_HEIGHT) +
+                    DIALOG_MARGIN);
+        dialog->panel.x = (SC_SCREEN_WIDTH_F - dialog->panel.w) / 2.0f;
+        dialog->panel.y = (SC_SCREEN_HEIGHT_F - dialog->panel.h) / 2.0f;
+        dialog->panel.opened = 0;
+        dialog->panel.draw = 0;
+        dialog->panel.centered = 1;
+        if (0)
+            dialog = 0; /* SHC regalloc barrier */
+        dialog->panel.color = DIALOG_COLOR;
+        dialog->panel.flags = 1;
+        dialog->panel.hidden = 0;
+        dialog->win = menu_window_open(&dialog->panel, 0, -2, g_match_pads[0]);
+        dialog->state = 1;
+        g_mission_farewell_shown = 1;
     }
-    else
-    {
-      g_mode_work.timer--;
-      if (16 < (g_system_tick & 63))
-        text_printf_centered(320.0f, (d->panel.y + d->panel.h) + 16.0f, k_fmt_farewell_press_start_button, 700.0f, 0xffe8e8e8);
+    if (dialog->state == 2) {
+        text_set_font(DIALOG_FONT);
+        text_set_color(SC_COLOR_WHITE);
+        text_set_depth(DIALOG_DEPTH);
+        text_set_proportional(0);
+        text_printf_centered(
+            dialog->panel.x + (dialog->panel.w / 2.0f), dialog->panel.y + DIALOG_TEXT_MARGIN,
+            text_copy_line(text, ((Work *)(g_work_ram->work + MISSION_WORK))->line[0]));
+        for (i = 1; i < ((Work *)(g_work_ram->work + MISSION_WORK))->lines; i++)
+            text_printf(k_fmt_farewell_text_line, dialog->panel.x + DIALOG_TEXT_MARGIN,
+                        (dialog->panel.y + ((float)(i * DIALOG_LINE_HEIGHT))) + DIALOG_TEXT_MARGIN,
+                        text_copy_line(text, ((Work *)(g_work_ram->work + MISSION_WORK))->line[i]));
     }
-  }
+    if (g_mode_work.timer > FAREWELL_MIN_FRAMES) {
+        if (g_match_pads[0]->pressed & SC_PAD_START) {
+            menu_window_close(dialog->win);
+            g_mode_work.state = SC_MISSION_STATE_POPUP_MENU;
+            if (0)
+                dialog->win = 0; /* SHC regalloc barrier */
+            if (1)
+                ;
+            else
+                return;
+        } else {
+            g_mode_work.timer--;
+            if (16 < (g_system_tick & 63))
+                text_printf_centered(SC_SCREEN_CENTER_X,
+                                     (dialog->panel.y + dialog->panel.h) + 16.0f,
+                                     k_fmt_farewell_press_start_button, 700.0f, SC_COLOR_WHITE);
+        }
+    }
 }
 
 void mission_state_ending(void)
 {
-    Player *p = g_main_player;
+    Player *player = g_main_player;
     int mode = g_mission_state_timer;
     int save;
 
     if (mode == 0) {
-        save = p->opponent_side;
-        p->opponent_side = 0;
-        ending_load_start(p);
-        p->opponent_side = save;
+        save = player->opponent_side;
+        player->opponent_side = 0;
+        ending_load_start(player);
+        player->opponent_side = save;
         return;
     }
     if (mode == 1) {
@@ -332,59 +449,74 @@ void mission_state_ending(void)
             (*(volatile int *)&g_mission_state_timer)--;
             return;
         }
-        ending_load_script(p->character);
-        ending_play_bgm(p);
+        ending_load_script(player->character);
+        ending_play_bgm(player);
         return;
     }
     if (ending_update())
-        mode_change(62);
+        mode_change(SC_MODE_MISSION_INIT);
 }
 
+/* Runs one frame of the mission mode: its windows, its tasks and the step of the current state, then draws the
+ * points and the character's name. The ending has the frame to itself. */
 void mission_mode_update(void)
 {
     int busy = 0;
     int state;
     int i;
-    int n;
-    int h;
+    int points;
+    int handle;
     float one;
 
-    one = 1.0f; g_text_scale_x = one; g_text_scale_y = one;
+    one = 1.0f;
+    g_text_scale_x = one;
+    g_text_scale_y = one;
     state = g_mode_work.state;
-    if (state == 12) {
+    if (state == SC_MISSION_STATE_ENDING) {
         mission_state_ending();
         g_mission_state_timer++;
         return;
     }
-    for (i = 0; i < 4; i++) { if ((h = SCREEN->window[i].handle) >= 0) { SCREEN->window[i].st = menu_window_update(h, k_mission_window_depths[i]); if (!SCREEN->window[i].st.v) SCREEN->window[i].handle = -1; } }
-    if (g_mode_work.state == 8) busy = 1;
+    for (i = 0; i < 4; i++) {
+        if ((handle = SCREEN->window[i].handle) >= 0) {
+            SCREEN->window[i].st = menu_window_update(handle, k_mission_window_depths[i]);
+            if (!SCREEN->window[i].st.v)
+                SCREEN->window[i].handle = -1;
+        }
+    }
+    if (g_mode_work.state == SC_MISSION_STATE_QUIT_TO_TITLE)
+        busy = 1;
     task_run_all();
     g_mission_state_table[state]();
     if (state != g_mode_work.state) {
         g_mission_state_timer = 0;
         g_mission_page_slide = 0;
         g_mission_page_slide_count = 0;
-    } else g_mission_state_timer++;
+    } else
+        g_mission_state_timer++;
+    /* Keep the place on the map for the save file. */
     if (!busy) {
         switch (g_mode_work.state) {
-        case 1:
-        case 2:
-        case 0:
+        case SC_MISSION_STATE_POPUP_MENU:
+        case SC_MISSION_STATE_MOVE_CURSOR:
+        case SC_MISSION_STATE_POPUP_WAIT:
             g_mission_save.x = (short)g_mission_cursor_x;
             g_mission_save.y = (short)g_mission_cursor_y;
             g_mission_save.page = g_mission_page_index;
             break;
         }
     }
-    n = g_mission_save.plays;
-    if (n > 999999) n = 999999;
-    text_printf(k_fmt_mission_hud_points, 0xffe8e8e8, 200.0f, n);
+    points = g_mission_save.plays;
+    if (points > MAX_POINTS_SHOWN)
+        points = MAX_POINTS_SHOWN;
+    text_printf(k_fmt_mission_hud_points, SC_COLOR_WHITE, 200.0f, points);
     DIGIT(488.0f, 428.0f, 165);
     DIGIT(552.0f, 428.0f, 166);
     DIGIT(616.0f, 428.0f, 167);
     DIGIT(680.0f, 428.0f, 168);
     text_set_proportional(1);
-    text_printf_centered(88.0f, 50.0f, k_fmt_mission_hud_character_name, 0xffe8e8e8, 200.0f, g_character_profile_table[g_main_player->character].name);
+    text_printf_centered(88.0f, 50.0f, k_fmt_mission_hud_character_name, SC_COLOR_WHITE, 200.0f,
+                         g_character_profile_table[g_main_player->character].name);
     text_set_proportional(0);
     DIGIT(44.0f, 58.0f, 165);
     DIGIT(108.0f, 58.0f, 166);
@@ -395,630 +527,692 @@ void mission_mode_update(void)
 
 char *text_copy_line(char *to, char *from)
 {
-  char *start = to;
-  char c;
-  while ((c = *(from++)) != 0)
-  {
-    if ((c == 13) || (c == 10))
-      break;
-    *(to++) = c;
-  }
+    char *start = to;
+    char letter;
+    while ((letter = *(from++)) != 0) {
+        if ((letter == LETTER_RETURN) || (letter == LETTER_NEWLINE))
+            break;
+        *(to++) = letter;
+    }
 
-  *to = 0;
-  return start;
+    *to = 0;
+    return start;
 }
 
+/* Splits text into lines no wider than width pixels (a negative width: only at line feeds) and stores the start of
+ * each line in line[]. Returns the number of lines.
+ *
+ * The text is changed in place: a line that was wrapped ends with a carriage return instead of a space. Text that
+ * was wrapped before can be wrapped again, because the carriage returns become spaces first. */
 int text_wrap_lines(char *text, char **line, int width, int font)
 {
-  float limit;
-  int n;
-  char *start;
-  char *space;
-  char *at;
-  char c;
-  space = start = text; n = 0; limit = (float)width;
-if (0) text++; /* SHC regalloc barrier */
-  if ((text == 0) || ((*text) == 0))
-    return 0;
-  if (limit < 0.0f)
-    limit = 1000000.0f;
-  text_set_font(4);
-if (0) space++; /* SHC regalloc barrier */
-  text_set_proportional(font);
-  while ((c = *(text++)) != 0)
-  {
-    at = text - 1;
-if (0) start++; /* SHC regalloc barrier */
-if (0) space = start;
-    if (c == 13)
-    {
-      *(text - 1) = 32; c = 32;
-    }
-    if (c == 32)
-    {
-if (0) *at = 13; /* SHC regalloc barrier */
-      *at = 0;
-      if (text_measure(start) > limit)
-      {
-        *at = 32;
-        *(line++) = start;
-        n++;
-        if (space != start)
-        {
-          *space = 13;
-          text = space + 1;
+    float limit;
+    int count;
+    char *start;
+    char *space;
+    char *here;
+    char letter;
+    space = start = text;
+    count = 0;
+    limit = (float)width;
+    if (0)
+        text++; /* SHC regalloc barrier */
+    if ((text == 0) || ((*text) == 0))
+        return 0;
+    if (limit < 0.0f)
+        limit = 1000000.0f;
+    text_set_font(DIALOG_FONT);
+    if (0)
+        space++; /* SHC regalloc barrier */
+    text_set_proportional(font);
+    while ((letter = *(text++)) != 0) {
+        here = text - 1;
+        if (0)
+            start++; /* SHC regalloc barrier */
+        if (0)
+            space = start; /* SHC regalloc barrier */
+        if (letter == LETTER_RETURN) {
+            *(text - 1) = LETTER_SPACE;
+            letter = LETTER_SPACE;
         }
-        else
-        {
-          *at = 13; space = text;
+        if (letter == LETTER_SPACE) {
+            if (0)
+                *here = 13; /* SHC regalloc barrier */
+            *here = 0;
+            /* Measure from the start of the line to this space; too long means the line ends at the space before. */
+            if (text_measure(start) > limit) {
+                *here = LETTER_SPACE;
+                *(line++) = start;
+                count++;
+                if (space != start) {
+                    *space = LETTER_RETURN;
+                    text = space + 1;
+                } else {
+                    *here = LETTER_RETURN;
+                    space = text;
+                }
+                start = text;
+            } else {
+                *here = LETTER_SPACE;
+                space = here;
+            }
+        } else if (letter == LETTER_NEWLINE) {
+            /* A line feed always ends the line. */
+            *(line++) = start;
+            space = (start = text);
+            count++;
         }
-        start = text;
-      }
-      else
-      {
-        *at = 32;
-        space = at;
-      }
     }
-    else
-      if (c == 10)
-    {
-      *(line++) = start; space = (start = text); n++;
-    }
-  }
-  text_set_proportional(0);
-  return n;
+    text_set_proportional(0);
+    return count;
 }
 
-void mission_text_remap_buttons(char *s)
+void mission_text_remap_buttons(char *text)
 {
-  int alt = g_command_button_display;
-  Glyphs *g = &g_cmdlist_button_glyphs;
-  char *t = k_button_mark_chars;
-  if (alt)
-    cmdlist_build_button_glyphs(g_main_player_side);
-  t = k_button_mark_chars;
-  g = &g_cmdlist_button_glyphs;
-  while ((((*s) != 0) && ((*s) != 10)) && ((*s) != 13))
-  {
-    int c = *s;
-    switch (c)
-    {
-      case -128:
+    int alt = g_command_button_display;
+    Glyphs *glyphs = &g_cmdlist_button_glyphs;
+    char *marks = k_button_mark_chars;
+    if (alt)
+        cmdlist_build_button_glyphs(g_main_player_side);
+    marks = k_button_mark_chars;
+    glyphs = &g_cmdlist_button_glyphs;
+    while ((((*text) != 0) && ((*text) != LETTER_NEWLINE)) && ((*text) != LETTER_RETURN)) {
+        int code = *text;
+        switch (code) {
+        case -128:
 
-      case -127:
+        case -127:
 
-      case -126:
+        case -126:
 
-      case -125:
-        if (alt == 0)
-        *s = t[c - (-128)];
-      else
-        *s = g->glyph[c - (-128)] & 223;
-        break;
-
-    }
-
-    s++;
-  }
-
-}
-
-void mission_text_parse_line_colors(char **s, int *col, int n)
-{
-    while (n-- > 0) {
-        switch (**s) {
-        case 1: *s += 1; *col = 0xffe88b17; do { break; } while (1); break;
-        case 2: *s += 1; *col = 0xffe8e800; do { break; } while (1); break;
-        case -16: *s += 1; *col = 1; break;
-        default: *col = 0xffe8e8e8; break;
+        case -125:
+            if (alt == 0)
+                *text = marks[code - (-128)];
+            else
+                *text = glyphs->glyph[code - (-128)] & 223;
+            break;
         }
-        col++; s++;
+
+        text++;
     }
 }
 
-int text_line_length(char *s)
+void mission_text_parse_line_colors(char **lines, int *line_color, int count)
 {
-  char *p = s;
-  while (((*p) != 0) && ((*p) != 10))
-    p++;
-
-  return p - s;
+    while (count-- > 0) {
+        switch (**lines) {
+        case TEXT_ORANGE:
+            *lines += 1;
+            *line_color = 0xffe88b17;
+            do {
+                break;
+            } while (1);
+            break;
+        case TEXT_YELLOW:
+            *lines += 1;
+            *line_color = SC_COLOR_YELLOW;
+            do {
+                break;
+            } while (1);
+            break;
+        case -16:
+            *lines += 1;
+            *line_color = 1;
+            break;
+        default:
+            *line_color = SC_COLOR_WHITE;
+            break;
+        }
+        line_color++;
+        lines++;
+    }
 }
 
-void mission_set_place_flag(Bits *f, int n, int on)
+int text_line_length(char *text)
 {
-    int k;
+    char *end = text;
+    while (((*end) != 0) && ((*end) != LETTER_NEWLINE))
+        end++;
 
-    if (n >= 0 && n < 20) {
-        k = n >> 5;
-        n = 1 << (n & 31);
+    return end - text;
+}
+
+void mission_set_place_flag(Bits *bits, int place, int on)
+{
+    int word_index;
+
+    if (place >= 0 && place < PLACE_COUNT) {
+        word_index = place >> 5;
+        place = 1 << (place & FLAG_BIT_MASK);
         if (on)
-            f->a[k] |= n;
+            bits->a[word_index] |= place;
         else
-            f->a[k] &= ~n;
+            bits->a[word_index] &= ~place;
     }
 }
 
-int mission_is_place_open(Bits *f, int n)
+int mission_is_place_open(Bits *bits, int place)
 {
-    int k;
+    int word_index;
 
-    if (n >= 0 && n < 20) {
-        k = n >> 5;
-        n = 1 << (n & 31);
-        k = f->a[k] & n;
+    if (place >= 0 && place < PLACE_COUNT) {
+        word_index = place >> 5;
+        place = 1 << (place & FLAG_BIT_MASK);
+        word_index = bits->a[word_index] & place;
     } else
-        k = 0;
-    return k != 0;
+        word_index = 0;
+    return word_index != 0;
 }
 
-void mission_set_unlock_flag(Bits *f, int n, int on)
+void mission_set_unlock_flag(Bits *bits, int mission, int on)
 {
-    int k;
+    int word_index;
 
-    if (n >= 0 && n < 200) {
-        k = n >> 5;
-        n = 1 << (n & 31);
+    if (mission >= 0 && mission < MISSION_COUNT) {
+        word_index = mission >> 5;
+        mission = 1 << (mission & FLAG_BIT_MASK);
         if (on)
-            f->b[k] |= n;
+            bits->b[word_index] |= mission;
         else
-            f->b[k] &= ~n;
+            bits->b[word_index] &= ~mission;
     }
 }
 
-int mission_is_unlocked(Bits *f, int n)
+int mission_is_unlocked(Bits *bits, int mission)
 {
-    int k;
+    int word_index;
 
-    if (n >= 0 && n < 200) {
-        k = n >> 5;
-        n = 1 << (n & 31);
-        k = f->b[k] & n;
+    if (mission >= 0 && mission < MISSION_COUNT) {
+        word_index = mission >> 5;
+        mission = 1 << (mission & FLAG_BIT_MASK);
+        word_index = bits->b[word_index] & mission;
     } else
-        k = 0;
-    return k != 0;
+        word_index = 0;
+    return word_index != 0;
 }
 
 void mission_draw_stage_picture(float x, float y, float z, float scale)
 {
-    float x0, y0, w, ht;
-    unsigned *sq;
-    Header *h;
-    Sprite *p;
+    float left, top, width, height;
+    unsigned *write_place;
+    Header *header;
+    Sprite *sprite;
     register unsigned end;
 
-    w = scale * 256.0f;
-    ht = scale * 96.0f;
-    x0 = x - w / 2.0f;
-    y0 = y - ht / 2.0f;
-    sq = g_vertex_buffer_desc;
-    QACR0 = QACR1 = *sq >> 24;
-    h = (Header *)((*sq & 0x3ffffff) | 0xe0000000);
-    h->pcw = 0xa0840009;
-    h->isp = 0x82400000;
-    h->tsp = 0x2081806d;
-    h->tcw = (g_texture_table[163].addr >> 3 & 0x1fffff) | 0x1c000000;
-    h->color = 0xffe8e8e8;
-    h->offset = 0;
-    prefetch(h);
-    p = (Sprite *)(h + 1);
-    p->pcw = 0xf0000000;
-    p->z0 = p->z1 = p->z2 = z;
-    p->x0 = x0;
-    p->y0 = y0;
-    p->x1 = x0 + w;
-    p->y1 = y0;
-    p->x2 = x0 + w;
-    p->y2 = y0 + ht;
-    p->x3 = x0;
-    p->y3 = y0 + ht;
-    p->uv0 = 0;
-    p->uv1 = 0x3f800000;
-    p->uv2 = render_pack_uv16(1.0f, 0.375f);
-    prefetch(p);
-    prefetch((char *)p + 32);
-    p++;
-    end = 0xfc000000;
-    end &= *sq;
-    end |= (unsigned)p & 0x3ffffff;
-    *sq = end;
-    menu_draw_bevel_box(x0 - 4.0f, y0 - 4.0f, w + 8.0f, ht + 8.0f, z - 10.0f, 0xffe8e8e8);
+    width = scale * STAGE_PICTURE_WIDTH;
+    height = scale * STAGE_PICTURE_HEIGHT;
+    left = x - width / 2.0f;
+    top = y - height / 2.0f;
+    write_place = g_vertex_buffer_desc;
+    QACR0 = QACR1 = *write_place >> 24;
+    header = (Header *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+    header->pcw = SC_PCW_SPRITE_PAIR;
+    header->isp = SC_ISP_SPRITE_GREATER;
+    header->tsp = 0x2081806d;
+    header->tcw = (g_texture_table[163].addr >> 3 & SC_TCW_ADDRESS) | 0x1c000000;
+    header->color = SC_COLOR_WHITE;
+    header->offset = 0;
+    prefetch(header);
+    sprite = (Sprite *)(header + 1);
+    sprite->pcw = SC_TA_VERTEX_END;
+    sprite->z0 = sprite->z1 = sprite->z2 = z;
+    sprite->x0 = left;
+    sprite->y0 = top;
+    sprite->x1 = left + width;
+    sprite->y1 = top;
+    sprite->x2 = left + width;
+    sprite->y2 = top + height;
+    sprite->x3 = left;
+    sprite->y3 = top + height;
+    sprite->uv0 = 0;
+    sprite->uv1 = 0x3f800000;
+    sprite->uv2 = render_pack_uv16(1.0f, 0.375f);
+    prefetch(sprite);
+    prefetch((char *)sprite + SC_CACHE_LINE);
+    sprite++;
+    end = QUEUE_AREA;
+    end &= *write_place;
+    end |= (unsigned)sprite & QUEUE_OFFSET;
+    *write_place = end;
+    menu_draw_bevel_box(left - 4.0f, top - 4.0f, width + 8.0f, height + 8.0f, z - 10.0f,
+                        SC_COLOR_WHITE);
 }
 
-void mission_draw_icon(float x, float y, float z, float w, float ht, int no, int pal, int flip, unsigned color, int mode)
+void mission_draw_icon(float x, float y, float z, float width, float height, int texture_index,
+                       int palette, int flip, unsigned color, int mode)
 {
-    unsigned *sq;
-    Header *h;
-    Sprite *p;
+    unsigned *write_place;
+    Header *header;
+    Sprite *sprite;
     register unsigned end;
 
-    x -= w / 2.0f;
-    y -= ht / 2.0f;
-    sq = g_vertex_buffer_desc;
-    sq += 2;
-    QACR0 = QACR1 = *sq >> 24;
-    h = (Header *)((*sq & 0x3ffffff) | 0xe0000000);
-    h->pcw = 0xa2840009;
-    h->isp = 0x82400000;
-    h->tcw = (g_texture_table[no].addr >> 3 & 0x1fffff) | pal << 21 | 0x28000000;
-    h->color = color;
-    h->offset = 0;
+    x -= width / 2.0f;
+    y -= height / 2.0f;
+    write_place = g_vertex_buffer_desc;
+    write_place += 2;
+    QACR0 = QACR1 = *write_place >> 24;
+    header = (Header *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+    header->pcw = SC_PCW_SPRITE_PAIR_TRANSLUCENT;
+    header->isp = SC_ISP_SPRITE_GREATER;
+    header->tcw = (g_texture_table[texture_index].addr >> 3 & SC_TCW_ADDRESS) | palette << 21 |
+                  SC_TCW_PALETTE_4BIT;
+    header->color = color;
+    header->offset = 0;
     switch (mode) {
-    case 0:
-        h->tsp = 0x949180db;
+    case SC_ICON_ALPHA:
+        header->tsp = 0x949180db;
         break;
-    case 1:
-        h->tsp = 0x0c9180db;
+    case SC_ICON_SHADE:
+        header->tsp = 0x0c9180db;
         break;
-    case 2:
-        h->tsp = 0x849180db;
+    case SC_ICON_ADD:
+        header->tsp = 0x849180db;
         break;
     }
-    prefetch(h);
-    p = (Sprite *)(h + 1);
-    p->pcw = 0xf0000000;
-    p->z0 = p->z1 = p->z2 = z;
-    p->x0 = x;
-    p->y0 = y;
-    p->x1 = x + w - 0.0f;
-    p->y1 = y;
-    p->x2 = x + w - 0.0f;
-    p->y2 = y + ht - 0.0f;
-    p->x3 = x;
-    p->y3 = y + ht - 0.0f;
+    prefetch(header);
+    sprite = (Sprite *)(header + 1);
+    sprite->pcw = SC_TA_VERTEX_END;
+    sprite->z0 = sprite->z1 = sprite->z2 = z;
+    sprite->x0 = x;
+    sprite->y0 = y;
+    sprite->x1 = x + width - 0.0f;
+    sprite->y1 = y;
+    sprite->x2 = x + width - 0.0f;
+    sprite->y2 = y + height - 0.0f;
+    sprite->x3 = x;
+    sprite->y3 = y + height - 0.0f;
     if (flip == 0) {
-        p->uv0 = 0;
-        p->uv1 = render_pack_uv16((w - 0.0f) / 64.0f, 0.0f);
-        p->uv2 = render_pack_uv16((w - 0.0f) / 64.0f, (ht - 0.0f) / 64.0f);
+        sprite->uv0 = 0;
+        sprite->uv1 = render_pack_uv16((width - 0.0f) / ICON_TEXTURE_SIZE, 0.0f);
+        sprite->uv2 = render_pack_uv16((width - 0.0f) / ICON_TEXTURE_SIZE,
+                                       (height - 0.0f) / ICON_TEXTURE_SIZE);
     } else {
-        p->uv0 = render_pack_uv16((w - 0.0f) / 64.0f, 0.0f);
-        p->uv1 = 0;
-        p->uv2 = render_pack_uv16(0.0f, (ht - 0.0f) / 64.0f);
+        sprite->uv0 = render_pack_uv16((width - 0.0f) / ICON_TEXTURE_SIZE, 0.0f);
+        sprite->uv1 = 0;
+        sprite->uv2 = render_pack_uv16(0.0f, (height - 0.0f) / ICON_TEXTURE_SIZE);
     }
-    prefetch(p);
-    prefetch((char *)p + 32);
-    p++;
-    end = 0xfc000000;
-    end &= *sq;
-    end |= (unsigned)p & 0x3ffffff;
-    *sq = end;
+    prefetch(sprite);
+    prefetch((char *)sprite + SC_CACHE_LINE);
+    sprite++;
+    end = QUEUE_AREA;
+    end &= *write_place;
+    end |= (unsigned)sprite & QUEUE_OFFSET;
+    *write_place = end;
 }
 
 void mission_request_data_load(void)
 {
-  int n;
-  g_system.load_done = 0;
-  n = (((int) g_work_ram) + 31) & (~31);
-  g_system.load_request = archive_read_file(9, 0, 0, n, 0, &g_system.load_done);
+    int aligned;
+    g_system.load_done = 0;
+    aligned = (((int)g_work_ram) + SC_ALIGN_32) & ~SC_ALIGN_32;
+    g_system.load_request = archive_read_file(9, 0, 0, aligned, 0, &g_system.load_done);
 }
 
 void mission_notice_init(void)
 {
-  Notice *p = &g_mission_notice;
-  p->reload = 0;
-  p->finished = 0;
-  p->win = -1;
-  p->st.v = 0;
-  p->id = 0;
-  p->lines = text_wrap_lines(g_battle_mode_work->text, p->line, -1, 0);
+    Notice *notice = &g_mission_notice;
+    notice->reload = 0;
+    notice->finished = 0;
+    notice->win = -1;
+    notice->st.v = SC_WINDOW_FREE;
+    notice->id = 0;
+    notice->lines = text_wrap_lines(g_battle_mode_work->text, notice->line, -1, 0);
 }
 
 void mission_notice_close(void)
 {
-  Notice *p = &g_mission_notice;
-  int win = p->win;
-  if (win >= 0)
-    menu_window_free(win);
-  p->win = -1;
-  if ((p->finished == 0) || (p->to_ending == 0))
-    return;
-  strcpy(g_mission_entry_tag, k_str_mission_to_ending_tag);
-  p->to_ending = 0;
+    Notice *notice = &g_mission_notice;
+    int win = notice->win;
+    if (win >= 0)
+        menu_window_free(win);
+    notice->win = -1;
+    if ((notice->finished == 0) || (notice->to_ending == 0))
+        return;
+    strcpy(g_mission_entry_tag, k_str_mission_to_ending_tag);
+    notice->to_ending = 0;
 }
 
+/* Shows the rule of the mission in a window during the fight. The window follows the pause menu while that is
+ * open, and otherwise appears before the round starts and closes when the fight does. */
 void mission_notice_update(void)
 {
-  char text[256];
-  Notice *p = &g_mission_notice;
-  Game *g = &g_match;
-  int old = p->id;
-  Entry *entry = 0;
-  int i;
-  int no;
-  int win;
-  if (g->unk_74 == 24)
-    return;
-  if (p->reload)
-  {
-    p->reload = 0;
-    p->lines = text_wrap_lines(g_battle_mode_work->text, p->line, -1, 0);
-  }
-  no = g_pause_menu_handle;
-  win = p->win;
-  if (no >= 0)
-  {
-    entry = menu_window_get(no);
-    if ((entry->state) != old)
-    {
-      switch (entry->state)
-      {
-        case 1:
-          open:
-        p->panel.title = 0;
-
-          p->panel.count = 0;
-          p->panel.items = 0;
-          p->panel.opened = 0;
-          p->panel.draw = 0;
-          p->panel.color = 0xff202060;
-          p->panel.flags = 0;
-          p->panel.hidden = 0;
-          p->panel.w = 544.0f;
-          p->panel.h = (float) ((p->lines * 18) + 16);
-          p->panel.x = (640.0f - p->panel.w) / 2.0f;
-          p->panel.y = 290.0f;
-          p->win = menu_window_open(&p->panel, 0, -2, g->pad);
-          break;
-
-        case 4:
-          menu_window_close(p->win);
-          break;
-
-      }
-
+    char text[256];
+    Notice *notice = &g_mission_notice;
+    Game *match = &g_match;
+    int old_state = notice->id;
+    Entry *entry = 0;
+    int i;
+    int handle;
+    int win;
+    if (match->unk_74 == 24)
+        return;
+    if (notice->reload) {
+        notice->reload = 0;
+        notice->lines = text_wrap_lines(g_battle_mode_work->text, notice->line, -1, 0);
     }
-    if (entry)
-      p->id = entry->state;
-  }
-  else
-  {
-    no = g->unk_74;
-    if (((no == 0) || (no == 4)) && (g->unk_70 == 1))
-    {
-      if (win < 0)
-        goto open;
-      if (0) { text_set_font(4); p->id = no; } /* SHC regalloc barrier */
-    }
-    else
-      if ((no == 1) && (win >= 0))
-    {
-      if ((p->st.v == 2) || (p->st.v == 1))
-        menu_window_close(win);
-    }
-    else
-      p->id = 0;
-  }
-  win = p->win;
-  if (win >= 0)
-  {
-    p->st = menu_window_update(win, 2100.0f);
-    if (p->st.v == 0)
-      p->win = -1;
-    else
-      if (p->st.v == 2)
-    {
-      text_set_color(0xffe8e8e8);
-      text_set_font(4);
-      text_set_depth(2101.0f);
-      for (i = 0; i < p->lines; i++)
-        text_printf_centered(320.0f, (p->panel.y + ((float) (i * 18))) + 8.0f, text_copy_line(text, p->line[i]));
+    handle = g_pause_menu_handle;
+    win = notice->win;
+    if (handle >= 0) {
+        /* Follow the pause menu. */
+        entry = menu_window_get(handle);
+        if ((entry->state) != old_state) {
+            switch (entry->state) {
+            case SC_WINDOW_OPENING:
+            open:
+                notice->panel.title = 0;
 
+                notice->panel.count = 0;
+                notice->panel.items = 0;
+                notice->panel.opened = 0;
+                notice->panel.draw = 0;
+                notice->panel.color = NOTICE_COLOR;
+                notice->panel.flags = 0;
+                notice->panel.hidden = 0;
+                notice->panel.w = 544.0f;
+                notice->panel.h = (float)((notice->lines * DIALOG_LINE_HEIGHT) + DIALOG_MARGIN);
+                notice->panel.x = (SC_SCREEN_WIDTH_F - notice->panel.w) / 2.0f;
+                notice->panel.y = 290.0f;
+                notice->win = menu_window_open(&notice->panel, 0, -2, match->pad);
+                break;
+
+            case SC_WINDOW_CLOSING:
+                menu_window_close(notice->win);
+                break;
+            }
+        }
+        if (entry)
+            notice->id = entry->state;
+    } else {
+        handle = match->unk_74;
+        if (((handle == 0) || (handle == 4)) && (match->unk_70 == 1)) {
+            if (win < 0)
+                goto open;
+            if (0) {
+                text_set_font(4);
+                notice->id = handle;
+            } /* SHC regalloc barrier */
+        } else if ((handle == 1) && (win >= 0)) {
+            if ((notice->st.v == SC_WINDOW_ACTIVE) || (notice->st.v == SC_WINDOW_OPENING))
+                menu_window_close(win);
+        } else
+            notice->id = 0;
     }
-  }
+    win = notice->win;
+    if (win >= 0) {
+        /* Draw the window and its lines. */
+        notice->st = menu_window_update(win, SC_WINDOW_DEPTH_FRONT);
+        if (notice->st.v == SC_WINDOW_FREE)
+            notice->win = -1;
+        else if (notice->st.v == SC_WINDOW_ACTIVE) {
+            text_set_color(SC_COLOR_WHITE);
+            text_set_font(DIALOG_FONT);
+            text_set_depth(NOTICE_TEXT_DEPTH);
+            for (i = 0; i < notice->lines; i++)
+                text_printf_centered(SC_SCREEN_CENTER_X,
+                                     (notice->panel.y + ((float)(i * DIALOG_LINE_HEIGHT))) +
+                                         DIALOG_TEXT_MARGIN,
+                                     text_copy_line(text, notice->line[i]));
+        }
+    }
 }
 
+/* The result screen of a won mission. Normally it adds the prize to the player's points and says so. When busy is
+ * set, the player is first asked whether to stop with the prize or go on for twice as much. Returns 1 while that
+ * question is open, 2 to go on and 3 to stop.
+ *
+ * notice->reload is the step, one of RESULT_*. */
 int mission_result_update(int busy)
 {
     char text[256];
-    Notice *p;
-    Choice *m;
-    int res;
-    int i, k, n;
+    Notice *notice;
+    Choice *choice;
+    int result;
+    int i, value, extra;
     int state;
-    char *t;
+    char *line_text;
     unsigned short *count;
     unsigned color;
-    Entry *e;
+    Entry *slot;
 
-    if (0) { p = &g_mission_notice; goto draw; } /* SHC regalloc barrier */
-    if (0) n = 0;
-    p = &g_mission_notice;
-    if (busy == 0 && g_match_result != 2) return 0;
-    if (0) n = 0; /* SHC regalloc barrier */
-    if (busy != 0 && g_main_player_side != g_round_winner_side) return 0;
-    m = (Choice *)g_work_ram;
-    if (state = p->reload, busy == 0) {
-        res = 0;
+    if (0) {
+        notice = &g_mission_notice;
+        goto draw;
+    } /* SHC regalloc barrier */
+    if (0)
+        extra = 0; /* SHC regalloc barrier */
+    notice = &g_mission_notice;
+    if (busy == 0 && g_match_result != 2)
+        return 0;
+    if (0)
+        extra = 0; /* SHC regalloc barrier */
+    if (busy != 0 && g_main_player_side != g_round_winner_side)
+        return 0;
+    choice = (Choice *)g_work_ram;
+    if (state = notice->reload, busy == 0) {
+        result = 0;
         if (state == 0) {
-        p->reload = 1;
-open:
-        g_mission_save.plays += p->prize;
-        g_mission_save.at = p->place;
-        g_mission_save.step = p->step;
-        p->finished = 1;
-        if (p->bonus) {
-            n = g_mission_defeat_count - 5;
-            if (n > 0) {
-                n *= p->bonus;
-                g_mission_save.plays += n;
-                p->prize += n;
+            notice->reload = RESULT_READ;
+        open:
+            /* Pay out: the prize, and a bonus for every win after the fifth. */
+            g_mission_save.plays += notice->prize;
+            g_mission_save.at = notice->place;
+            g_mission_save.step = notice->step;
+            notice->finished = 1;
+            if (notice->bonus) {
+                extra = g_mission_defeat_count - 5;
+                if (extra > 0) {
+                    extra *= notice->bonus;
+                    g_mission_save.plays += extra;
+                    notice->prize += extra;
+                }
             }
-        }
-        count = &g_mission_save.count[p->mission];
-        n = *count + 1;
-        if (n > 65535) n = 65535;
-        *count = n;
-        n = g_mission_save.plays;
-        if (0) k = 0; /* SHC regalloc barrier */
-        if (n > 999999) n = 999999;
-        sprintf(p->text, g_mission_result_earned_formats.text[g_system_language - 1], p->prize, n);
-        p->lines = text_wrap_lines(p->text, p->line, -1, 0);
-        p->panel.title = 0;
-        p->panel.count = 0;
-        p->panel.items = 0;
-        p->panel.opened = 0;
-        p->panel.draw = 0;
-        p->panel.color = 0xff202060;
-        p->panel.flags = 0;
-        p->panel.hidden = 0;
-        p->panel.w = 424.0f;
-        p->panel.h = (float)(p->lines * 18 + 16);
-        p->panel.x = (640.0f - p->panel.w) / 2.0f;
-        p->panel.y = 320.0f;
-        p->win = menu_window_open(&p->panel, 0, -2, g_match_pads[0]);
+            /* Count the win. */
+            count = &g_mission_save.count[notice->mission];
+            extra = *count + 1;
+            if (extra > MAX_POINTS_WON)
+                extra = MAX_POINTS_WON;
+            *count = extra;
+            extra = g_mission_save.plays;
+            if (0)
+                value = 0; /* SHC regalloc barrier */
+            if (extra > MAX_POINTS_SHOWN)
+                extra = MAX_POINTS_SHOWN;
+            sprintf(notice->text, g_mission_result_earned_formats.text[g_system_language - 1],
+                    notice->prize, extra);
+            notice->lines = text_wrap_lines(notice->text, notice->line, -1, 0);
+            notice->panel.title = 0;
+            notice->panel.count = 0;
+            notice->panel.items = 0;
+            notice->panel.opened = 0;
+            notice->panel.draw = 0;
+            notice->panel.color = NOTICE_COLOR;
+            notice->panel.flags = 0;
+            notice->panel.hidden = 0;
+            notice->panel.w = 424.0f;
+            notice->panel.h = (float)(notice->lines * DIALOG_LINE_HEIGHT + DIALOG_MARGIN);
+            notice->panel.x = (SC_SCREEN_WIDTH_F - notice->panel.w) / 2.0f;
+            notice->panel.y = 320.0f;
+            notice->win = menu_window_open(&notice->panel, 0, -2, g_match_pads[0]);
         }
     } else {
-    switch (state) {
-    case 0:
-        sprintf(p->text, g_mission_result_prize_formats.text[g_system_language - 1], p->prize, p->prize * 2);
-        p->lines = text_wrap_lines(p->text, p->line, -1, 0);
-        p->panel.title = 0;
-        p->panel.count = 0;
-        p->panel.items = 0;
-        p->panel.opened = 0;
-        p->panel.draw = 0;
-        p->panel.color = 0xff202060;
-        p->panel.flags = 0;
-        p->panel.hidden = 0;
-        p->panel.w = 496.0f;
-        p->panel.h = (float)(p->lines * 18 + 16);
-        p->panel.x = (640.0f - p->panel.w) / 2.0f;
-        p->panel.y = 220.0f;
-        p->win = menu_window_open(&p->panel, 0, -2, g_match_pads[0]);
-        m->box[0].panel.title = 0;
-        m->box[0].panel.count = 0;
-        m->box[0].panel.items = 0;
-        m->box[0].panel.opened = 0;
-        m->box[0].panel.draw = 0;
-        m->box[0].panel.color = 0xff202060;
-        m->box[0].panel.flags = 0;
-        m->box[0].panel.hidden = 0;
-        m->box[0].panel.w = 280.0f;
-        m->box[0].panel.h = 52.0f;
-        m->box[0].panel.x = 310.0f - m->box[0].panel.w;
-        m->box[0].panel.y = 320.0f;
-        m->box[0].handle = -1;
-        m->box[1].panel.title = 0;
-        m->box[1].panel.count = 0;
-        m->box[1].panel.items = 0;
-        m->box[1].panel.opened = 0;
-        m->box[1].panel.draw = 0;
-        m->box[1].panel.color = 0xff202060;
-        m->box[1].panel.flags = 0;
-        m->box[1].panel.hidden = 0;
-        m->box[1].panel.w = 280.0f;
-        m->box[1].panel.h = 52.0f;
-        m->box[1].panel.x = 330.0f;
-        m->box[1].panel.y = 320.0f;
-        m->box[1].handle = -1;
-        t = m->text;
-        sprintf(t, g_mission_result_continue_formats.text[g_system_language - 1], p->prize * 2, p->prize);
-        text_wrap_lines(t, &p->line[p->lines], -1, 0);
-        p->reload = 1;
-        m->sel = 0;
-        m->timer = 0;
-        res = 1;
-        break;
-    case 1:
-        if (m->timer++ == 150) {
-            m->box[0].handle = menu_window_open(&m->box[0].panel, 0, -2, g_match_pads[0]);
-            if (1) ; else goto draw;
-            m->box[1].handle = menu_window_open(&m->box[1].panel, 0, -2, g_match_pads[0]);
-        }
-        if (m->box[0].st.v == 2) p->reload = 2;
-        res = 1;
-        break;
-    case 2:
-        k = g_main_player->pressed;
-        i = m->sel;
-        if (k & 576) {
-            p->reload = 3;
-            menu_window_close(m->box[m->sel == 0].handle);
-            menu_window_close(p->win);
-            m->timer = 0;
-            sound_play_se(3, 37, 0, 5);
-        } else if (k & 2048) m->sel = 0;
-        else if (k & 1024) m->sel = 1;
-        if (i != m->sel) sound_play_se(3, 35, 0, 3);
-        res = 1;
-        break;
-    case 3:
-        if (m->timer++ == 90) {
-            menu_window_close(m->box[m->sel].handle);
-            if (m->sel) p->reload = 4;
-            else p->reload = 5;
-        }
-        res = 1;
-        break;
-    case 4:
-        break;
-    case 5:
-        if (m->box[m->sel].handle < 0) {
-            p->reload = 6;
-            if (m->sel == 0) {
-                p->prize *= 2;
-                p->answer = 2;
-            } else p->answer = 3;
-        }
-        res = 1;
-        break;
-    case 6:
-        res = p->answer;
-        break;
-    }
-    if (p->reload < 6) {
-        for (i = 0; i <= 1; i++) {
-            if (m->box[i].handle < 0) continue;
-            e = menu_window_get(m->box[i].handle);
-            if (e == 0 || e->frame == 0) {
-                m->box[i].handle = -1;
-                m->box[i].st.v = 0;
-                continue;
+        switch (state) {
+        case RESULT_ASK:
+            /* The question... */
+            sprintf(notice->text, g_mission_result_prize_formats.text[g_system_language - 1],
+                    notice->prize, notice->prize * 2);
+            notice->lines = text_wrap_lines(notice->text, notice->line, -1, 0);
+            notice->panel.title = 0;
+            notice->panel.count = 0;
+            notice->panel.items = 0;
+            notice->panel.opened = 0;
+            notice->panel.draw = 0;
+            notice->panel.color = NOTICE_COLOR;
+            notice->panel.flags = 0;
+            notice->panel.hidden = 0;
+            notice->panel.w = 496.0f;
+            notice->panel.h = (float)(notice->lines * DIALOG_LINE_HEIGHT + DIALOG_MARGIN);
+            notice->panel.x = (SC_SCREEN_WIDTH_F - notice->panel.w) / 2.0f;
+            notice->panel.y = 220.0f;
+            notice->win = menu_window_open(&notice->panel, 0, -2, g_match_pads[0]);
+            /* ...and the two answers, side by side. */
+            choice->box[0].panel.title = 0;
+            choice->box[0].panel.count = 0;
+            choice->box[0].panel.items = 0;
+            choice->box[0].panel.opened = 0;
+            choice->box[0].panel.draw = 0;
+            choice->box[0].panel.color = NOTICE_COLOR;
+            choice->box[0].panel.flags = 0;
+            choice->box[0].panel.hidden = 0;
+            choice->box[0].panel.w = CHOICE_WIDTH;
+            choice->box[0].panel.h = CHOICE_HEIGHT;
+            choice->box[0].panel.x = 310.0f - choice->box[0].panel.w;
+            choice->box[0].panel.y = CHOICE_Y;
+            choice->box[0].handle = -1;
+            choice->box[1].panel.title = 0;
+            choice->box[1].panel.count = 0;
+            choice->box[1].panel.items = 0;
+            choice->box[1].panel.opened = 0;
+            choice->box[1].panel.draw = 0;
+            choice->box[1].panel.color = NOTICE_COLOR;
+            choice->box[1].panel.flags = 0;
+            choice->box[1].panel.hidden = 0;
+            choice->box[1].panel.w = CHOICE_WIDTH;
+            choice->box[1].panel.h = CHOICE_HEIGHT;
+            choice->box[1].panel.x = 330.0f;
+            choice->box[1].panel.y = CHOICE_Y;
+            choice->box[1].handle = -1;
+            line_text = choice->text;
+            sprintf(line_text, g_mission_result_continue_formats.text[g_system_language - 1],
+                    notice->prize * 2, notice->prize);
+            text_wrap_lines(line_text, &notice->line[notice->lines], -1, 0);
+            notice->reload = RESULT_READ;
+            choice->sel = 0;
+            choice->timer = 0;
+            result = 1;
+            break;
+        case RESULT_READ:
+            if (choice->timer++ == 150) {
+                choice->box[0].handle =
+                    menu_window_open(&choice->box[0].panel, 0, -2, g_match_pads[0]);
+                if (1)
+                    ;
+                else
+                    goto draw;
+                choice->box[1].handle =
+                    menu_window_open(&choice->box[1].panel, 0, -2, g_match_pads[0]);
             }
-            if (m->sel == i) {
-                n = g_system_game_frame;
-                if (p->reload >= 3) n <<= 1;
-                if (0) p->panel.x = 640.0f; /* SHC regalloc barrier */
-                n = (int)(math_sin_angle16(n * 0xf0000 / 360) * 48.0f + 128.0f);
-                color = 0xffe8e8e8;
-                e->frame->color = (n << 8 | n) | 0xff000000;
-            } else {
-                color = 0xff8b8b8b;
-                e->frame->color = 0xff002020;
+            if (choice->box[0].st.v == SC_WINDOW_ACTIVE)
+                notice->reload = RESULT_CHOOSE;
+            result = 1;
+            break;
+        case RESULT_CHOOSE:
+            value = g_main_player->gamepad_pressed;
+            i = choice->sel;
+            if (value & SC_PAD_DECIDE) {
+                notice->reload = RESULT_CLOSE_CHOICE;
+                menu_window_close(choice->box[choice->sel == 0].handle);
+                menu_window_close(notice->win);
+                choice->timer = 0;
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_1P, 0, SC_SE_VOICE_DECIDE_1P);
+            } else if (value & SC_PAD_LEFT)
+                choice->sel = 0;
+            else if (value & SC_PAD_RIGHT)
+                choice->sel = 1;
+            if (i != choice->sel)
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_CURSOR_1P, 0, SC_SE_VOICE_CURSOR_1P);
+            result = 1;
+            break;
+        case RESULT_CLOSE_CHOICE:
+            if (choice->timer++ == 90) {
+                menu_window_close(choice->box[choice->sel].handle);
+                if (choice->sel)
+                    notice->reload = RESULT_PAY_OUT;
+                else
+                    notice->reload = RESULT_CLOSE_QUESTION;
             }
-            m->box[i].st = menu_window_update(m->box[i].handle, 2200.0f);
-            if (m->box[i].st.v == 0) {
-                m->box[i].handle = -1;
-                continue;
+            result = 1;
+            break;
+        case RESULT_PAY_OUT:
+            break;
+        case RESULT_CLOSE_QUESTION:
+            if (choice->box[choice->sel].handle < 0) {
+                notice->reload = RESULT_DONE;
+                if (choice->sel == 0) {
+                    notice->prize *= 2;
+                    notice->answer = 2;
+                } else
+                    notice->answer = 3;
             }
-            if (m->box[i].st.v == 2) {
-                text_set_font(4);
-                text_set_depth(2201.0f);
-                for (k = 0; k < 2; k++) {
-                    text_set_color(color);
-                    text_printf_centered(m->box[i].panel.x + m->box[i].panel.w / 2.0f, m->box[i].panel.y + (float)(k * 18) + 8.0f, text_copy_line(text, p->line[p->lines + i * 2 + k]));
+            result = 1;
+            break;
+        case RESULT_DONE:
+            result = notice->answer;
+            break;
+        }
+        if (notice->reload < RESULT_DONE) {
+            /* Draw the answers; the chosen one pulses, faster after the choice. */
+            for (i = 0; i <= 1; i++) {
+                if (choice->box[i].handle < 0)
+                    continue;
+                slot = menu_window_get(choice->box[i].handle);
+                if (slot == 0 || slot->frame == 0) {
+                    choice->box[i].handle = -1;
+                    choice->box[i].st.v = SC_WINDOW_FREE;
+                    continue;
+                }
+                if (choice->sel == i) {
+                    extra = g_system_game_frame;
+                    if (notice->reload >= RESULT_CLOSE_CHOICE)
+                        extra <<= 1;
+                    if (0)
+                        notice->panel.x = 640.0f; /* SHC regalloc barrier */
+                    extra = (int)(math_sin_angle16(extra * 0xf0000 / 360) * 48.0f + 128.0f);
+                    color = SC_COLOR_WHITE;
+                    slot->frame->color = (extra << 8 | extra) | SC_COLOR_OPAQUE;
+                } else {
+                    color = 0xff8b8b8b;
+                    slot->frame->color = 0xff002020;
+                }
+                choice->box[i].st = menu_window_update(choice->box[i].handle, 2200.0f);
+                if (choice->box[i].st.v == SC_WINDOW_FREE) {
+                    choice->box[i].handle = -1;
+                    continue;
+                }
+                if (choice->box[i].st.v == SC_WINDOW_ACTIVE) {
+                    text_set_font(DIALOG_FONT);
+                    text_set_depth(CHOICE_TEXT_DEPTH);
+                    for (value = 0; value < 2; value++) {
+                        text_set_color(color);
+                        text_printf_centered(
+                            choice->box[i].panel.x + choice->box[i].panel.w / 2.0f,
+                            choice->box[i].panel.y + (float)(value * DIALOG_LINE_HEIGHT) +
+                                DIALOG_TEXT_MARGIN,
+                            text_copy_line(text, notice->line[notice->lines + i * 2 + value]));
+                    }
                 }
             }
         }
-    }
-    if (p->reload == 4) {
-        p->reload = 5;
-        goto open;
-    }
-    }
-draw:
-    k = p->win;
-    if (k >= 0) {
-        p->st = menu_window_update(k, 2100.0f);
-        if (p->st.v == 0) p->win = -1;
-        else if (p->st.v == 2) {
-            text_set_font(4);
-            text_set_color(0xffe8e8e8);
-            text_set_depth(2101.0f);
-            for (k = 0, t = text; k < p->lines; k++)
-                text_printf_centered(320.0f, p->panel.y + (float)(k * 18) + 8.0f, text_copy_line(t, p->line[k]));
+        if (notice->reload == RESULT_PAY_OUT) {
+            notice->reload = RESULT_CLOSE_QUESTION;
+            goto open;
         }
     }
-    return res;
+draw:
+    value = notice->win;
+    if (value >= 0) {
+        notice->st = menu_window_update(value, SC_WINDOW_DEPTH_FRONT);
+        if (notice->st.v == SC_WINDOW_FREE)
+            notice->win = -1;
+        else if (notice->st.v == SC_WINDOW_ACTIVE) {
+            text_set_font(DIALOG_FONT);
+            text_set_color(SC_COLOR_WHITE);
+            text_set_depth(NOTICE_TEXT_DEPTH);
+            for (value = 0, line_text = text; value < notice->lines; value++)
+                text_printf_centered(SC_SCREEN_CENTER_X,
+                                     notice->panel.y + (float)(value * DIALOG_LINE_HEIGHT) +
+                                         DIALOG_TEXT_MARGIN,
+                                     text_copy_line(line_text, notice->line[value]));
+        }
+    }
+    return result;
 }

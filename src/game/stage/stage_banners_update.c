@@ -1,4 +1,5 @@
 /* @unit 8c086140-8c0861a0 -round=zero -speed */
+/* Per-frame update of the stage with the banners. */
 
 extern void task_run_all(void);
 extern int syTmrGenGetCount(void);

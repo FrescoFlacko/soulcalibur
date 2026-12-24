@@ -1,5 +1,7 @@
 /* @unit 8c0df540-8c0df620 -round=zero -speed */
+/* Opening: a large picture of leaves that crosses the screen in 40 frames. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 void opening_leaf_noop_stub(void)
 {
@@ -7,32 +9,33 @@ void opening_leaf_noop_stub(void)
 
 void opening_slide_leaf_picture_task(void)
 {
-    SceneState *s;
-    Task *t;
+    SceneState *scene;
+    Task *task;
     Quad quad;
-    Quad *q;
-    int f;
+    Quad *picture;
+    int frames;
 
     /* debug print, compiled out */
-    if (0) debug_print_stub(0, quad);
-    t = g_task_current;
-    s = &g_opening_state;
-    q = &quad;
-    f = t->frames;
-    q->x = -(f * 46.0f) + 640.0f;
-    q->y = f * 42.0f + -1200.0f;
-    q->z = 10.001f;
-    q->w = 1200.0f;
-    q->h = 1200.0f;
-    q->u = 256;
-    q->v = 256;
-    q->tex = (float)s->tex[1];
-    q->brightness = 1.0f;
-    q->palette = 16;
-    q->alpha = -2;
-    q->rotation = 0;
-    render_draw_palette_sprite(q);
-    if (TASK_FRAMES(t) > 40)
-        task_destroy(t, 0);
-    t->frames++;
+    if (0)
+        debug_print_stub(0, quad); /* SHC regalloc barrier */
+    task = g_task_current;
+    scene = &g_opening_state;
+    picture = &quad;
+    frames = task->frames;
+    picture->x = -(frames * 46.0f) + SC_SCREEN_WIDTH_F;
+    picture->y = frames * 42.0f + -1200.0f;
+    picture->z = 10.001f;
+    picture->w = 1200.0f;
+    picture->h = 1200.0f;
+    picture->u = 256;
+    picture->v = 256;
+    picture->tex = (float)scene->tex[1];
+    picture->brightness = 1.0f;
+    picture->palette = 16;
+    picture->alpha = -2;
+    picture->rotation = 0;
+    render_draw_palette_sprite(picture);
+    if (TASK_FRAMES(task) > 40)
+        task_destroy(task, SC_TASK_END);
+    task->frames++;
 }

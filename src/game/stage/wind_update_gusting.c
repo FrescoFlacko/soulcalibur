@@ -1,17 +1,31 @@
 /* @unit 8c0605a0-8c0608c0 -round=zero -speed */
-typedef struct { float x, y, z; } Vec3;
+/* Wind that gusts. */
+#include "game/sc_gameplay_defs.h"
+typedef struct {
+    float x, y, z;
+} Vec3;
 typedef struct {
     int kind;
     float angle, dist;
-    float shake;
+    float strength;
     float reach;
     char unk_14[8];
-    union { int start[3]; struct { int pad[2]; Vec3 dir; } d; } u;
+    union {
+        int start[3];
+        struct {
+            int pad[2];
+            Vec3 dir;
+        } d;
+    } u;
     float weight;
     Vec3 speed;
-    int unk_40, phase_x, phase_y, phase_z, unk_50, gust_phase_a, gust_phase_b, unk_5C, unk_60, unk_64, unk_68, unk_6C;
+    int unk_40, phase_x, phase_y, phase_z, unk_50, gust_phase_a, gust_phase_b, unk_5C, unk_60,
+        unk_64, unk_68, unk_6C;
 } Scatter;
-typedef struct { char unk_000[0x2cc]; Vec3 wind; } World;
+typedef struct {
+    char unk_000[0x2cc];
+    Vec3 wind;
+} World;
 
 extern Scatter g_wind_state;
 extern World g_match;
@@ -23,77 +37,109 @@ extern float math_sin_angle16(int);
 /* The definition takes an int second; this caller passes three floats. */
 extern void wind_vector_from_angles(Vec3 *v, float a, float b, float c);
 
-/* Shakes the view: three phases drift at random, with a kick now and then. */
+#define GUST_WAVE_A 11
+#define GUST_WAVE_B 5
+#define GUST_WAVES 16
+#define GUST_MIDDLE 3584
+#define GUST_STEP_LEAST 3
+#define GUST_STEP_BACK 63
+#define SIDE_KEEP 0.75f
+#define SPEED_Y_MIDDLE 5
+#define GUST_PHASE_START 816
+#define GUST_PHASE_END 2048
+#define GUST_PHASE_STEP_LEAST 6
+#define GUST_ANGLE_STEP_LEAST 255
+#define SPEED_Y_STEP_SCALE (1.0f / 4096.0f)
+#define Z_LEAST 11
+#define GUST_SIZE_MIDDLE 8765
+#define GUST_SINE_KEEP 0.001953125f
+#define WIND_X_SCALE 0.00081f
+#define WIND_Y_SCALE 0.00081f
+#define WIND_Z_SCALE 0.00081f
+
+/* Blows gusty wind: the strength wavers, the direction drifts at random, and now and then a strong gust rises and dies. */
 void wind_update_gusting(void)
 {
     int work = (int)&g_wind_state;
-    Scatter *p;
-    World *w;
-    int n, f, x, y, z;
-    float k;
+    Scatter *wind;
+    World *match;
+    int gust, strength, x, y, z;
+    float factor;
 
-    p = (Scatter *)work;
-    wind_vector_from_angles(&p->u.d.dir, p->reach, p->speed.y, p->speed.x);
-    p->speed.y += (1.0f / 4096.0f) * ((15 & rand_lfsr()) - 5);
-    p->dist = math_vec3_length(&p->u.d.dir) * 4096.0f;
+    wind = (Scatter *)work;
+    wind_vector_from_angles(&wind->u.d.dir, wind->reach, wind->speed.y, wind->speed.x);
+    wind->speed.y += (SPEED_Y_STEP_SCALE) * ((15 & rand_lfsr()) - SPEED_Y_MIDDLE);
+    wind->dist = math_vec3_length(&wind->u.d.dir) * SC_FIXED_ONE;
     {
-        int a, b;
+        int phase_a, phase_b;
         if (3 & rand_lfsr()) {
-            a = p->gust_phase_a = ((rand_lfsr() & 511) + (p->gust_phase_a + 3)) & 4095;
-            b = p->gust_phase_b = ((rand_lfsr() & 31) + p->gust_phase_b) & 4095;
+            phase_a = wind->gust_phase_a =
+                ((rand_lfsr() & SC_ROLL_512) + (wind->gust_phase_a + GUST_STEP_LEAST)) &
+                SC_ANGLE_12_MASK;
+            phase_b = wind->gust_phase_b =
+                ((rand_lfsr() & SC_ROLL_32) + wind->gust_phase_b) & SC_ANGLE_12_MASK;
         } else {
-            a = p->gust_phase_a = (p->gust_phase_a + (unsigned char)rand_lfsr() - 63) & 4095;
-            b = p->gust_phase_b = (p->gust_phase_b + (syTmrGenGetCount() & 127)) & 4095;
+            phase_a = wind->gust_phase_a =
+                (wind->gust_phase_a + (unsigned char)rand_lfsr() - GUST_STEP_BACK) &
+                SC_ANGLE_12_MASK;
+            phase_b = wind->gust_phase_b =
+                (wind->gust_phase_b + (syTmrGenGetCount() & SC_ROLL_128)) & SC_ANGLE_12_MASK;
         }
-        p->shake = f = ((math_sin12_fixed(a) * 11 + math_sin12_fixed(b) * 5) / 16 + 3584) / 2;
+        wind->strength = strength =
+            ((math_sin12_fixed(phase_a) * GUST_WAVE_A + math_sin12_fixed(phase_b) * GUST_WAVE_B) /
+                 GUST_WAVES +
+             GUST_MIDDLE) /
+            2;
     }
-    x = p->phase_x = (p->phase_x + (unsigned char)syTmrGenGetCount()) & 4095;
-    y = p->phase_y = ((unsigned char)rand_lfsr() + (p->phase_y + 31)) & 4095;
-    z = p->phase_z = ((p->phase_z + (rand_lfsr() & 127)) + 11) & 4095;
+    x = wind->phase_x = (wind->phase_x + (unsigned char)syTmrGenGetCount()) & SC_ANGLE_12_MASK;
+    y = wind->phase_y = ((unsigned char)rand_lfsr() + (wind->phase_y + 31)) & SC_ANGLE_12_MASK;
+    z = wind->phase_z =
+        ((wind->phase_z + (rand_lfsr() & SC_ROLL_128)) + Z_LEAST) & SC_ANGLE_12_MASK;
     x = math_sin12_fixed(x);
     y = math_sin12_fixed(y);
     z = math_sin12_fixed(z);
-    x = (int)(x * 0.75f);
-    z = (int)(z * 0.75f);
-    y += (int)p->u.d.dir.y;
-    x += (int)p->u.d.dir.x;
-    z += (int)p->u.d.dir.z;
-    n = p->u.start[2];
-    if (n != 0) {
-        float g;
-        register int dy, dx, dz, s;
-        s = 8765 + math_sin12_fixed(n) * 2;
-        g = math_sin_angle16(p->u.start[1] << 4);
-        dz = (int)(g * (float)s);
-        g *= 0.001953125f;
-        dx = (int)((float)x * g);
-        dy = (int)((float)z * g);
+    x = (int)(x * SIDE_KEEP);
+    z = (int)(z * SIDE_KEEP);
+    y += (int)wind->u.d.dir.y;
+    x += (int)wind->u.d.dir.x;
+    z += (int)wind->u.d.dir.z;
+    gust = wind->u.start[2];
+    if (gust != 0) {
+        float gust_sine;
+        register int dy, dx, dz, gust_size;
+        gust_size = GUST_SIZE_MIDDLE + math_sin12_fixed(gust) * 2;
+        gust_sine = math_sin_angle16(wind->u.start[1] << 4);
+        dz = (int)(gust_sine * (float)gust_size);
+        gust_sine *= GUST_SINE_KEEP;
+        dx = (int)((float)x * gust_sine);
+        dy = (int)((float)z * gust_sine);
         x += dx;
         y += dy;
         z += dz;
     }
-    if (n == 0) {
+    if (gust == 0) {
         if ((unsigned char)rand_lfsr() == 0) {
-            p->u.start[1] = 816;
-            p->u.start[2] = 1;
+            wind->u.start[1] = GUST_PHASE_START;
+            wind->u.start[2] = 1;
         }
     } else {
-        p->u.start[2] += (rand_lfsr() & 511) + 255;
-        p->u.start[1] += (rand_lfsr() & 3) + 6;
-        if (p->u.start[1] > 2048) p->u.start[1] = p->u.start[2] = 0;
+        wind->u.start[2] += (rand_lfsr() & SC_ROLL_512) + GUST_ANGLE_STEP_LEAST;
+        wind->u.start[1] += (rand_lfsr() & SC_ROLL_4) + GUST_PHASE_STEP_LEAST;
+        if (wind->u.start[1] > GUST_PHASE_END)
+            wind->u.start[1] = wind->u.start[2] = 0;
     }
-    w = &g_match;
-    k = (float)f;
-    k *= 1.0f / 4096.0f;
-    x = (int)((float)x * k);
-    y = (float)y * k;
-    z = (int)((float)z * k);
-    w->wind.x = x * 0.00081f;
-    w->wind.y = y * 0.00081f;
-    w->wind.z = z * 0.00081f;
+    match = &g_match;
+    factor = (float)strength;
+    factor *= 1.0f / SC_FIXED_ONE;
+    x = (int)((float)x * factor);
+    y = (float)y * factor;
+    z = (int)((float)z * factor);
+    match->wind.x = x * WIND_X_SCALE;
+    match->wind.y = y * WIND_Y_SCALE;
+    match->wind.z = z * WIND_Z_SCALE;
 }
 
-/* Stops the shake. */
+/* Stops the wind. */
 void wind_clear(void)
 {
     g_match.wind.x = 0.0f;

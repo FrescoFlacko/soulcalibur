@@ -1,4 +1,6 @@
 /* @unit 8c0f1fa0-8c0f2400 -round=zero -speed */
+/* A slanted bar, a frame, and the portrait icon of a character. */
+#include "game/sc_ui_defs.h"
 typedef struct {
     float x, y, z, w;
 } Point;
@@ -63,114 +65,120 @@ extern TexEntry g_texture_table[];
 extern BlankColors g_menu_blank_icon_colors;
 extern void render_gradient_box(Box *box, Colors *colors, int mode, int flags);
 extern void render_rect_translucent_textured(TaRect *r);
-extern void render_submit_color_strip(Point *p, unsigned int *color, int n, int list, unsigned int a, unsigned int b, unsigned int c);
+extern void render_submit_color_strip(Point *p, unsigned int *color, int n, int list,
+                                      unsigned int a, unsigned int b, unsigned int c);
 extern void render_fill_box(Box *b, unsigned int *color, int n);
 
-void menu_draw_slanted_bar(Box *p, unsigned int *color, float slant)
+void menu_draw_slanted_bar(Box *box, unsigned int *color, float slant)
 {
     Point v[4];
-    float x2 = p->x + p->w;
-    float y2 = p->y + p->h;
+    float right = box->x + box->w;
+    float bottom = box->y + box->h;
 
-    v[0].z = v[1].z = v[2].z = v[3].z = p->z;
-    v[0].x = p->x;
-    v[0].y = p->y;
-    v[1].x = p->x + slant;
-    v[1].y = y2;
-    v[2].x = x2;
-    v[2].y = p->y;
-    v[3].x = x2 + slant;
-    v[3].y = y2;
-    render_submit_color_strip(v, color, 4, 2, 0x80880002, 0xC8000000, 0x949000C0);
+    v[0].z = v[1].z = v[2].z = v[3].z = box->z;
+    v[0].x = box->x;
+    v[0].y = box->y;
+    v[1].x = box->x + slant;
+    v[1].y = bottom;
+    v[2].x = right;
+    v[2].y = box->y;
+    v[3].x = right + slant;
+    v[3].y = bottom;
+    render_submit_color_strip(v, color, 4, 2, SC_PCW_COLOR_STRIP, SC_ISP_DEPTH_GEQUAL,
+                              SC_TSP_ALPHA_COLOR);
 }
 
-void menu_draw_frame(Panel *p)
+void menu_draw_frame(Panel *panel)
 {
-    Box b;
+    Box box;
 
-    b.x = p->x;
-    b.y = p->y;
-    b.z = p->z;
-    b.w = p->w + 1.0f;
-    b.h = 1.0f;
-    render_fill_box(&b, p->color, 0);
-    b.y = p->y + p->h;
-    render_fill_box(&b, p->color, 0);
-    b.w = 1.0f;
-    b.h = p->h;
-    b.y = p->y;
-    render_fill_box(&b, p->color, 0);
-    b.x = p->x + p->w;
-    render_fill_box(&b, p->color, 0);
+    box.x = panel->x;
+    box.y = panel->y;
+    box.z = panel->z;
+    box.w = panel->w + 1.0f;
+    box.h = 1.0f;
+    render_fill_box(&box, panel->color, SC_LIST_OPAQUE);
+    box.y = panel->y + panel->h;
+    render_fill_box(&box, panel->color, SC_LIST_OPAQUE);
+    box.w = 1.0f;
+    box.h = panel->h;
+    box.y = panel->y;
+    render_fill_box(&box, panel->color, SC_LIST_OPAQUE);
+    box.x = panel->x + panel->w;
+    render_fill_box(&box, panel->color, SC_LIST_OPAQUE);
 }
 
-void menu_draw_character_icon(Portrait *p)
+/* Draws the portrait icon of a character, centred on p->x and p->y, with a two-line frame. A negative texture
+ * number draws one of the blank icons, made of two gradient boxes, instead. */
+void menu_draw_character_icon(Portrait *portrait)
 {
-    TaRect r;
-    unsigned int c[4];
+    TaRect rect;
+    unsigned int colors[4];
     PackedArgb color;
-    Panel b;
-    TexEntry *t = &g_texture_table[p->tex];
+    Panel frame;
+    TexEntry *texture = &g_texture_table[portrait->tex];
     unsigned int i;
 
-    color.b[3] = (int)(p->alpha * 255.0f);
-    color.b[2] = (int)(p->light * 255.0f);
-    color.b[1] = (int)(p->light * 255.0f);
-    color.b[0] = (int)(p->light * 255.0f);
+    color.b[3] = (int)(portrait->alpha * SC_COLOR_MAX_F);
+    color.b[2] = (int)(portrait->light * SC_COLOR_MAX_F);
+    color.b[1] = (int)(portrait->light * SC_COLOR_MAX_F);
+    color.b[0] = (int)(portrait->light * SC_COLOR_MAX_F);
     for (i = 0; i < 4; i++)
-        c[i] = color.argb;
-    r.x = p->x;
-    r.y = p->y;
-    r.z = p->z;
-    r.w = p->w * p->scale;
-    r.h = p->h * p->scale;
-    r.x -= r.w / 2.0f;
-    r.y -= r.h / 2.0f;
-    r.u = 0.0f;
-    r.v = 0.0f;
-    r.du = p->w / 64.0f;
-    r.dv = p->h / 128.0f;
-    r.color = c;
-    r.tsp = 0x94B020DC;
-    r.tcw = TEX_ADDR(t);
-    if (p->tex >= 0) {
-        render_rect_translucent_textured(&r);
+        colors[i] = color.argb;
+    /* The picture. */
+    rect.x = portrait->x;
+    rect.y = portrait->y;
+    rect.z = portrait->z;
+    rect.w = portrait->w * portrait->scale;
+    rect.h = portrait->h * portrait->scale;
+    rect.x -= rect.w / 2.0f;
+    rect.y -= rect.h / 2.0f;
+    rect.u = 0.0f;
+    rect.v = 0.0f;
+    rect.du = portrait->w / 64.0f;
+    rect.dv = portrait->h / 128.0f;
+    rect.color = colors;
+    rect.tsp = 0x94B020DC;
+    rect.tcw = TEX_ADDR(texture);
+    if (portrait->tex >= 0) {
+        render_rect_translucent_textured(&rect);
     } else {
-        Box e;
+        Box half;
         BlankColors blank;
-        int n;
-        unsigned int *q;
+        int blank_id;
+        unsigned int *gradient;
 
         blank = g_menu_blank_icon_colors;
-        n = -p->tex - 1;
-        e.x = r.x;
-        e.y = r.y;
-        e.z = r.z;
-        e.w = r.w;
-        e.h = r.h / 2.0f;
-        render_gradient_box(&e, q = blank.c[n][0].c, 2, 0);
-        e.y = r.y + e.h;
-        render_gradient_box(&e, q + 4, 2, 0);
+        blank_id = -portrait->tex - 1;
+        half.x = rect.x;
+        half.y = rect.y;
+        half.z = rect.z;
+        half.w = rect.w;
+        half.h = rect.h / 2.0f;
+        render_gradient_box(&half, gradient = blank.c[blank_id][0].c, SC_LIST_TRANSLUCENT, 0);
+        half.y = rect.y + half.h;
+        render_gradient_box(&half, gradient + 4, SC_LIST_TRANSLUCENT, 0);
     }
+    /* The frame: a light line outside, a dark one inside it. */
     color.b[3] = 255;
-    color.b[2] = (int)(p->light * 99.0f);
-    color.b[1] = (int)(p->light * 115.0f);
-    color.b[0] = (int)(p->light * 147.0f);
-    b.x = r.x;
-    b.y = r.y;
-    b.z = p->z + 1.0f;
-    b.w = p->w * p->scale;
-    b.h = p->h * p->scale;
-    b.color = (unsigned int *)color.argb;
-    menu_draw_frame(&b);
-    b.x++;
-    b.y++;
-    b.w -= 2.0f;
-    b.h -= 2.0f;
+    color.b[2] = (int)(portrait->light * 99.0f);
+    color.b[1] = (int)(portrait->light * 115.0f);
+    color.b[0] = (int)(portrait->light * 147.0f);
+    frame.x = rect.x;
+    frame.y = rect.y;
+    frame.z = portrait->z + 1.0f;
+    frame.w = portrait->w * portrait->scale;
+    frame.h = portrait->h * portrait->scale;
+    frame.color = (unsigned int *)color.argb;
+    menu_draw_frame(&frame);
+    frame.x++;
+    frame.y++;
+    frame.w -= 2.0f;
+    frame.h -= 2.0f;
     color.b[3] = 255;
-    color.b[2] = (int)(p->light * 16.0f);
-    color.b[1] = (int)(p->light * 16.0f);
-    color.b[0] = (int)(p->light * 32.0f);
-    b.color = (unsigned int *)color.argb;
-    menu_draw_frame(&b);
+    color.b[2] = (int)(portrait->light * 16.0f);
+    color.b[1] = (int)(portrait->light * 16.0f);
+    color.b[0] = (int)(portrait->light * 32.0f);
+    frame.color = (unsigned int *)color.argb;
+    menu_draw_frame(&frame);
 }

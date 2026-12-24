@@ -1,5 +1,7 @@
 /* @unit 8c012aa0-8c013aa0 -round=zero -speed */
+/* A fighter's input and timing: directions seen from its side, command history, attack phase and counter hits. */
 #include "game/battle.h"
+#include "game/sc_gameplay_defs.h"
 
 extern GameState g_match;
 extern Tape g_battle_mode_work;
@@ -19,12 +21,32 @@ extern float math_fixed12_to_float(int angle);
 
 void input_history_clear(Fighter *f, int v);
 
+/* The code of a hit shake: frames above bit 8, the kind above bit 4, the row of the amplitude table below. */
+#define SHAKE_KIND_SHIFT 4
+#define SHAKE_NIBBLE 15
+#define SHAKE_FRAMES_SHIFT 8
+#define SHAKE_TO_SIDE 3
+#define SHAKE_TO_OTHER_SIDE 4
+#define SHAKE_DOWN 5
+#define SHAKE_UP 6
+#define SHAKE_WITH_SWING 7
+#define SHAKE_ACROSS_A 8
+#define SHAKE_ACROSS_B 9
+#define SHAKE_PITCH 0.258f
+#define SHAKE_ACROSS_PITCH 0.004f
+#define SHAKE_FADE 0.9375f
+#define SHAKE_LEAST_LEVEL 0.00078f
+
+/* Starts a hit shake from a packed code: bits 0-3 pick the amplitude, bits 4-7 the direction and bits 8-15 the number
+ * of frames. Directions 1 to 4 are relative to the way the fighter faces, 5 and 6 are up and down, 7 follows the
+ * swing of the attack, and 8 and 9 go across the line between the fighters. "flip" takes the side of the opponent for
+ * those last two. */
 void hit_shake_setup(Fighter *f, Hit *hit, int code, int flip)
 {
-    int kind = (code >> 4) & 15;
-    int lo = 15 & code;
-    register int h = (unsigned char)(code >> 8);
-    float hi = h;
+    int kind = (code >> SHAKE_KIND_SHIFT) & SHAKE_NIBBLE;
+    int amplitude_index = SHAKE_NIBBLE & code;
+    register int frames = (unsigned char)(code >> SHAKE_FRAMES_SHIFT);
+    float frames_f = frames;
     float y = f->angle;
     Fighter *who;
 
@@ -33,9 +55,9 @@ void hit_shake_setup(Fighter *f, Hit *hit, int code, int flip)
     else
         who = f;
     hit->kind = kind;
-    hit->time = hi;
+    hit->time = frames_f;
     hit->level = 1.0f;
-    hit->amplitude = g_hit_shake_amplitude_table[lo];
+    hit->amplitude = g_hit_shake_amplitude_table[amplitude_index];
     switch (kind) {
     case 0:
         break;
@@ -47,39 +69,39 @@ void hit_shake_setup(Fighter *f, Hit *hit, int code, int flip)
         hit->pitch = 0.0f;
         hit->yaw = y + 0.5f;
         break;
-    case 3:
+    case SHAKE_TO_SIDE:
         hit->pitch = 0.0f;
-        hit->yaw = y + 0.25f;
+        hit->yaw = y + SC_QUARTER_TURN;
         break;
-    case 4:
+    case SHAKE_TO_OTHER_SIDE:
         hit->pitch = 0.0f;
-        hit->yaw = y + -0.25f;
+        hit->yaw = y + -SC_QUARTER_TURN;
         break;
-    case 5:
-        hit->pitch = -0.258f;
+    case SHAKE_DOWN:
+        hit->pitch = -SHAKE_PITCH;
         hit->yaw = 0.0f;
         break;
-    case 6:
-        hit->pitch = 0.258f;
+    case SHAKE_UP:
+        hit->pitch = SHAKE_PITCH;
         hit->yaw = 0.0f;
         break;
-    case 7:
+    case SHAKE_WITH_SWING:
         hit->pitch = f->attack_swing_pitch;
         hit->yaw = y + f->attack_swing_yaw;
         break;
-    case 9:
-        hit->pitch = 0.004f;
+    case SHAKE_ACROSS_B:
+        hit->pitch = SHAKE_ACROSS_PITCH;
         if (who->side != 0)
-            hit->yaw = -g_match.fighter_angle + 0.25f;
+            hit->yaw = -g_match.fighter_angle + SC_QUARTER_TURN;
         else
-            hit->yaw = -0.25f + -g_match.fighter_angle;
+            hit->yaw = -SC_QUARTER_TURN + -g_match.fighter_angle;
         break;
-    case 8:
-        hit->pitch = 0.004f;
+    case SHAKE_ACROSS_A:
+        hit->pitch = SHAKE_ACROSS_PITCH;
         if (0 == who->side)
-            hit->yaw = -g_match.fighter_angle + 0.25f;
+            hit->yaw = -g_match.fighter_angle + SC_QUARTER_TURN;
         else
-            hit->yaw = -0.25f + -g_match.fighter_angle;
+            hit->yaw = -SC_QUARTER_TURN + -g_match.fighter_angle;
         break;
     }
 }
@@ -96,8 +118,8 @@ void hit_shake_step(Fighter *f, Hit *hit)
         break;
     }
     if (0.0f > (float)(--hit->time)) {
-        hit->level = hit->level * 0.9375f;
-        if (!(hit->level > 0.00078f))
+        hit->level = hit->level * SHAKE_FADE;
+        if (!(hit->level > SHAKE_LEAST_LEVEL))
             hit->kind = 0;
     }
 }
@@ -121,6 +143,14 @@ void input_clear_fighter(Fighter *f)
     input_history_clear(f, 0);
 }
 
+/* Directions of the stick are numbered like the keys of a number pad. */
+#define STICK_UP 8
+#define DIRECTION_SHIFT 10
+#define STICK_PRESSED_FIRST 10
+#define STICK_DIRECTIONS 9
+#define BUTTON_SHIFT 6
+#define PRESSED_SHIFT 4
+
 void input_decode_direction(Fighter *f)
 {
     int key = f->buttons_held.i_7888;
@@ -130,7 +160,8 @@ void input_decode_direction(Fighter *f)
     int *time;
     int i;
 
-    if (f->control_type == 1 && !(g_match.rule == 6 && g_battle_mode_work.unk_0000 == 2))
+    if (f->control_type == SC_CONTROL_CPU &&
+        !(g_match.rule == SC_RULE_PRACTICE && g_battle_mode_work.unk_0000 == 2))
         f->on_right_side = 0;
     if (f->on_right_side == 0) {
         if (f->back_turned)
@@ -141,45 +172,52 @@ void input_decode_direction(Fighter *f)
     }
     if (!flip) {
         dir = g_input_direction_table;
-        f->vertical_button_a = 0x2000;
-        f->vertical_stick_a = 8;
-        f->vertical_button_b = 0x1000;
+        f->vertical_button_a = SC_PAD_UP;
+        f->vertical_stick_a = STICK_UP;
+        f->vertical_button_b = SC_PAD_DOWN;
         f->vertical_stick_b = 2;
         f->buttons_mirrored.i_788C = key;
     } else {
         dir = g_input_direction_table_mirrored;
-        f->vertical_button_a = 0x1000;
+        f->vertical_button_a = SC_PAD_DOWN;
         f->vertical_stick_a = 2;
-        f->vertical_button_b = 0x2000;
-        f->vertical_stick_b = 8;
-        f->buttons_mirrored.i_788C = key & ~0xc00;
-        if (key & 0x800)
-            f->buttons_mirrored.i_788C |= 0x400;
-        if (key & 0x400)
-            f->buttons_mirrored.i_788C |= 0x800;
+        f->vertical_button_b = SC_PAD_UP;
+        f->vertical_stick_b = STICK_UP;
+        f->buttons_mirrored.i_788C = key & ~SC_PAD_LEFT_RIGHT;
+        if (key & SC_PAD_LEFT)
+            f->buttons_mirrored.i_788C |= SC_PAD_RIGHT;
+        if (key & SC_PAD_RIGHT)
+            f->buttons_mirrored.i_788C |= SC_PAD_LEFT;
     }
-    f->stick.i_7898 = now = dir[(key & 0x3c00) >> 10];
-    f->stick_pressed = dir[(f->buttons_pressed.u_7890 & 0x3c00) >> 10] + 10;
+    f->stick.i_7898 = now = dir[(key & SC_PAD_DIRECTIONS) >> DIRECTION_SHIFT];
+    f->stick_pressed = dir[(f->buttons_pressed.u_7890 & SC_PAD_DIRECTIONS) >> DIRECTION_SHIFT] +
+                       STICK_PRESSED_FIRST;
     time = &f->dir_time[1];
-    for (i = 1; i <= 9; i++, time++) {
+    for (i = 1; i <= STICK_DIRECTIONS; i++, time++) {
         if (i == now)
             (*time)++;
         else
             *time = 0;
     }
-    f->attack_held = (key & 0x3c0) >> 6;
-    f->attack_pressed = ((f->buttons_pressed.u_7890 & 0x3c0) >> 6) << 4;
+    f->attack_held = (key & SC_BTN_ALL) >> BUTTON_SHIFT;
+    f->attack_pressed = ((f->buttons_pressed.u_7890 & SC_BTN_ALL) >> BUTTON_SHIFT) << PRESSED_SHIFT;
 }
 
-void input_history_clear(Fighter *f, int v)
+/* The history of inputs is a ring. A command lists a gap, a key and a time for each step; keys from 0x100 up are directions. */
+#define HISTORY_SIZE 256
+#define HISTORY_LAST 255
+#define COMMAND_END 0xffff
+#define KEY_DIRECTION 0x100
+
+void input_history_clear(Fighter *f, int mark)
 {
     short *p = (short *)f->hist;
     int i;
 
-    for (i = 0; i < 256; i++)
+    for (i = 0; i < HISTORY_SIZE; i++)
         *p++ = 0;
-    if (v) {
-        f->hist[0].dir = v;
+    if (mark) {
+        f->hist[0].dir = mark;
         f->history_index = 1;
     } else
         f->history_index = 0;
@@ -188,16 +226,18 @@ void input_history_clear(Fighter *f, int v)
 void input_history_record(Fighter *f)
 {
     f->hist[f->history_index].dir = f->stick.b_7898;
-    f->hist[f->history_index].button = f->buttons_mirrored.u_788C >> 6;
-    if (++f->history_index >= 256)
+    f->hist[f->history_index].button = f->buttons_mirrored.u_788C >> BUTTON_SHIFT;
+    if (++f->history_index >= HISTORY_SIZE)
         f->history_index = 0;
 }
 
-typedef struct { Hist *first; } Ring;
+typedef struct {
+    Hist *first;
+} Ring;
 
-int input_match_command(register Fighter *f, int n)
+int input_match_command(register Fighter *f, int command)
 {
-    register unsigned short *cmd = g_input_command_table[n];
+    register unsigned short *cmd = g_input_command_table[command];
     register Hist *p = f->hist;
     register Hist *first;
     Ring ring;
@@ -206,23 +246,23 @@ int input_match_command(register Fighter *f, int n)
     ring.first = p;
     p += f->history_index - 1;
     first = ring.first;
-    while ((gap = *cmd++) != 0xffff) {
+    while ((gap = *cmd++) != COMMAND_END) {
         key = *cmd++;
         len = *cmd++;
-        if (key >= 0x100) {
-            key -= 0x100;
+        if (key >= KEY_DIRECTION) {
+            key -= KEY_DIRECTION;
             while (gap--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 if (key == p->dir)
                     goto hit1;
                 p--;
             }
             return 0;
-hit1:
+        hit1:
             while (len--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 if (key != p->dir)
                     return 0;
                 p--;
@@ -230,16 +270,16 @@ hit1:
         } else {
             while (gap--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 if (p->button & key)
                     goto hit2;
                 p--;
             }
             return 0;
-hit2:
+        hit2:
             while (len--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 if (!(p->button & key))
                     return 0;
                 p--;
@@ -249,22 +289,22 @@ hit2:
     return 1;
 }
 
-int input_match_command_strict(register Fighter *f, int n)
+int input_match_command_strict(register Fighter *f, int command)
 {
-    register unsigned short *cmd = g_input_command_table[n];
+    register unsigned short *cmd = g_input_command_table[command];
     Hist *first = f->hist;
     register Hist *p = &first[f->history_index - 1];
     int last = cmd[1];
     int gap, key, len, now;
 
-    while ((gap = *cmd++) != 0xffff) {
+    while ((gap = *cmd++) != COMMAND_END) {
         key = *cmd++;
         len = *cmd++;
-        if (key >= 0x100) {
-            key -= 0x100;
+        if (key >= KEY_DIRECTION) {
+            key -= KEY_DIRECTION;
             while (gap--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 now = p->dir;
                 if (key == now)
                     goto hit1;
@@ -273,11 +313,11 @@ int input_match_command_strict(register Fighter *f, int n)
                     return 0;
             }
             return 0;
-hit1:
+        hit1:
             last = key;
             while (len--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 if (key != p->dir)
                     return 0;
                 p--;
@@ -285,7 +325,7 @@ hit1:
         } else {
             while (gap--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 now = (p--)->button;
                 if (now & key)
                     goto hit2;
@@ -293,11 +333,11 @@ hit1:
                     return 0;
             }
             return 0;
-hit2:
+        hit2:
             last = key;
             while (len--) {
                 if (p < first)
-                    p = &f->hist[255];
+                    p = &f->hist[HISTORY_LAST];
                 if (!(p->button & key))
                     return 0;
                 p--;
@@ -314,44 +354,51 @@ void fighter_check_early_move_end(Fighter *f)
     if (f->tick < f->early_end_frame)
         return;
     if (f->throw_role)
-        f->throw_role = 2;
+        f->throw_role = SC_THROW_ENDED;
     fighter_load_move_header(f, f->follow_header, 0);
 }
+
+/* How fast the speed of a motion follows its target. */
+#define SPEED_EASE_CHARGING 0.5f
+#define SPEED_EASE 0.25f
+#define SPEED_LOSS_KEEP 0.75f
+#define PUSH_MODE_SHIFT 25
+#define PUSH_MODE_MASK 7
 
 int motion_advance_frame(Fighter *f)
 {
     float pos = f->frame;
     float rate;
-    float d;
+    float step;
 
     f->form_time++;
-    rate = f->charge_state != 2 ? 0.25f : 0.5f;
+    rate = f->charge_state != SC_CHARGE_CHARGING ? SPEED_EASE : SPEED_EASE_CHARGING;
     f->speed += (f->target_speed - f->speed) * rate;
-    d = f->speed - (f->speed_loss > 1.0f ? 1.0f : f->speed_loss);
-    d *= f->run_speed_scale;
-    d *= f->unk_7ED4;
-    d *= f->motion_rate;
+    step = f->speed - (f->speed_loss > 1.0f ? 1.0f : f->speed_loss);
+    step *= f->run_speed_scale;
+    step *= f->unk_7ED4;
+    step *= f->motion_rate;
     f->last_frame = f->frame;
-    pos += d;
-    f->frames_played += d < 0.0f ? -d : d;
+    pos += step;
+    f->frames_played += step < 0.0f ? -step : step;
     f->tick = pos;
     f->ticks_played = f->frames_played;
     f->frame = pos;
-    f->speed_loss = f->speed_loss * 0.75f;
+    f->speed_loss = f->speed_loss * SPEED_LOSS_KEEP;
     if (pos < f->end_frame && !(pos < 0.0f)) {
         if (pos > f->end_frame - 1.0f)
             return -1;
         return 0;
     }
-    if (f->reaction == -1 && !(d > 0.0f))
+    if (f->reaction == SC_REACTION_LAUNCHED && !(step > 0.0f))
         return 0;
     return 1;
 }
 
-void fighter_set_airborne(Fighter *f, int n)
+void fighter_set_airborne(Fighter *f, int state)
 {
-    f->airborne = n;
-    switch (n) {
+    f->airborne = state;
+    switch (state) {
     case 1:
         if (f->push_mode == 0)
             f->push_mode = 1;
@@ -374,7 +421,7 @@ void fighter_clear_airborne(Fighter *f)
 
 void fighter_set_push_mode_from_flags(Fighter *f, unsigned int flags)
 {
-    int idx = (flags >> 25) & 7;
+    int idx = (flags >> PUSH_MODE_SHIFT) & PUSH_MODE_MASK;
     f->push_mode = g_push_mode_table[idx];
     fighter_set_airborne(f, f->airborne);
 }
@@ -401,6 +448,27 @@ typedef struct {
     char pad[0x6];
 } Elem6;
 
+/* Hit shapes of an attack, as bits: the weapon, and the feet and knees. */
+#define SHAPE_BITS 0x007FFFFF
+#define WEAPON_SHAPES 0x00780000
+#define WEAPON_SHAPES_A 0x00280000
+#define KICK_SHAPES 0x0006F0C0
+#define MAX_ATTACK_POWER 15
+#define ATTACK_SOUND_WHIP 4
+#define ATTACK_SOUND_KICK 8
+#define ATTACK_SOUND_BODY 7
+
+/* An attack code: the height in the low byte, then two rules. */
+#define CODE_HEIGHT_MASK 0xFF
+#define CODE_LOCK_GUARD 0x100
+#define CODE_STANCE_RULE 0xE00
+#define SHAKE_CODE_ATTACKER 0x3291
+#define SHAKE_CODE_OPPONENT 0x3C71
+#define SHAKE_DAMAGE_SCALE 7.0f
+
+/* Moves an attack from startup to its active frames and on to recovery. While it runs, its power and sound are kept
+ * up to date; on the first active frame its hit data is copied to the fighter: the attack code, the limbs that hit,
+ * the reaction tables and the two hit shakes. */
 void fighter_update_attack_phase(Fighter *f)
 {
     register AttackInfo *atk = (AttackInfo *)f->attack;
@@ -413,71 +481,80 @@ void fighter_update_attack_phase(Fighter *f)
     float amp;
     register int neg1 = -1;
 
-    flags &= 0x007FFFFF;
+    flags &= SHAPE_BITS;
 
+    /* No attack under way. */
     if (f->attack_phase <= 0) {
         f->attack_power = neg1;
         f->unk_7E78 = neg1;
-        if (f->attack_phase == 0) {
+        if (f->attack_phase == SC_ATTACK_IDLE) {
             f->opponent->hit_stance_rule = 0;
             f->attack_stance_rule = 0;
         }
     } else {
-    if (pos > end && f->attack_started) {
-        f->attack_phase = neg1;
-        return;
-    }
-    f->attack_sound_count = 1;
-    if (g_match.rule == 8 && g_mission_max_attack_level[f->side]) {
-        f->attack_power = 15;
-    } else {
-        f->attack_power = (f->charge_power + atk->power) > 15 ? 15 : (f->charge_power + atk->power);
-    }
-    if (f->charge_state == 2)
-        f->trail_power = f->attack_power;
-    if (flags & 0x00780000) {
-        f->swing_kind = 0;
-        if (f->style == 11) {
-            f->attack_sound = 4;
-        } else if (flags & 0x00280000) {
-            f->attack_sound = f->hit_sound_a;
-        } else {
-            f->attack_sound = f->hit_sound_b;
+        /* Past the last active frame: recovery. */
+        if (pos > end && f->attack_started) {
+            f->attack_phase = neg1;
+            return;
         }
-    } else if (flags & 0x0006F0C0) {
-        f->swing_kind = 2;
-        f->attack_sound = 8;
-    } else {
-        f->swing_kind = 1;
-        f->attack_sound = 7;
-    }
-    if (start > pos)
-        return;
-    if (f->attack_started)
-        return;
-    prev = f->attack_phase;
-    f->attack_phase = 2;
-    f->attack_started = 1;
-    if (f->attack_phase == prev)
-        return;
-    code = atk->attack_code;
-    f->attack_mask = flags & ~2;
-    f->attack_code = code & 0xFF;
-    f->attack_height = attack_get_height_class(f->attack_code);
-    f->reaction_moves_standing = (char *)(&((Elem16 *)f->reaction_tables_a[f->move_bank])[atk->push_index]);
-    f->reaction_moves_lying = (char *)(&((Elem16 *)f->reaction_tables_b[f->move_bank])[atk->air_push_index]);
-    f->reaction_moves_guard = (char *)(&((Elem6 *)f->reaction_tables_c[f->move_bank])[atk->reaction_index]);
-    fighter_set_hit_node_mask(f, 0, f->attack_mask);
-    if (code & 0x100)
-        f->lock_guard_height = 1;
-    else
-        f->lock_guard_height = 0;
-    f->attack_stance_rule = code & 0xE00;
-    amp = f->attack_damage;
-    hit_shake_setup(f, (Hit *)&f->first_hit_shake, 0x3291, 0);
-    hit_shake_setup(f, (Hit *)&f->second_hit_shake, 0x3C71, 1);
-    ((Hit *)&f->first_hit_shake)->amplitude = amp * 7.0f;
-    ((Hit *)&f->second_hit_shake)->amplitude = amp * 7.0f;
+        f->attack_sound_count = 1;
+        if (g_match.rule == SC_RULE_MISSION && g_mission_max_attack_level[f->side]) {
+            f->attack_power = MAX_ATTACK_POWER;
+        } else {
+            f->attack_power = (f->charge_power + atk->power) > MAX_ATTACK_POWER
+                                  ? MAX_ATTACK_POWER
+                                  : (f->charge_power + atk->power);
+        }
+        if (f->charge_state == SC_CHARGE_CHARGING)
+            f->trail_power = f->attack_power;
+        /* The limbs that hit decide the kind of swing and the sound. */
+        if (flags & WEAPON_SHAPES) {
+            f->swing_kind = 0;
+            if (f->style == SC_CHAR_IVY) {
+                f->attack_sound = ATTACK_SOUND_WHIP;
+            } else if (flags & WEAPON_SHAPES_A) {
+                f->attack_sound = f->hit_sound_a;
+            } else {
+                f->attack_sound = f->hit_sound_b;
+            }
+        } else if (flags & KICK_SHAPES) {
+            f->swing_kind = 2;
+            f->attack_sound = ATTACK_SOUND_KICK;
+        } else {
+            f->swing_kind = 1;
+            f->attack_sound = ATTACK_SOUND_BODY;
+        }
+        /* The first active frame. */
+        if (start > pos)
+            return;
+        if (f->attack_started)
+            return;
+        prev = f->attack_phase;
+        f->attack_phase = SC_ATTACK_ACTIVE;
+        f->attack_started = 1;
+        if (f->attack_phase == prev)
+            return;
+        code = atk->attack_code;
+        f->attack_mask = flags & ~2;
+        f->attack_code = code & CODE_HEIGHT_MASK;
+        f->attack_height = attack_get_height_class(f->attack_code);
+        f->reaction_moves_standing =
+            (char *)(&((Elem16 *)f->reaction_tables_a[f->move_bank])[atk->push_index]);
+        f->reaction_moves_lying =
+            (char *)(&((Elem16 *)f->reaction_tables_b[f->move_bank])[atk->air_push_index]);
+        f->reaction_moves_guard =
+            (char *)(&((Elem6 *)f->reaction_tables_c[f->move_bank])[atk->reaction_index]);
+        fighter_set_hit_node_mask(f, 0, f->attack_mask);
+        if (code & CODE_LOCK_GUARD)
+            f->lock_guard_height = 1;
+        else
+            f->lock_guard_height = 0;
+        f->attack_stance_rule = code & CODE_STANCE_RULE;
+        amp = f->attack_damage;
+        hit_shake_setup(f, (Hit *)&f->first_hit_shake, SHAKE_CODE_ATTACKER, 0);
+        hit_shake_setup(f, (Hit *)&f->second_hit_shake, SHAKE_CODE_OPPONENT, 1);
+        ((Hit *)&f->first_hit_shake)->amplitude = amp * SHAKE_DAMAGE_SCALE;
+        ((Hit *)&f->second_hit_shake)->amplitude = amp * SHAKE_DAMAGE_SCALE;
     }
 }
 
@@ -487,7 +564,7 @@ int fighter_is_outside_active_frames(Fighter *f)
     AttackInfo *atk;
     int start, end, pos;
 
-    if (f->attack_phase != 0) {
+    if (f->attack_phase != SC_ATTACK_IDLE) {
         atk = (AttackInfo *)f->attack;
         start = atk->start;
         end = atk->end;
@@ -523,67 +600,88 @@ typedef struct {
     char pad_0004[0x10];
 } HitScale;
 
+/* How much harder a hit lands, by what the fighter was doing. */
+#define LAST_AIR_COMBO_ROW 9
+#define SCALE_BACKDASHING 1.1f
+#define SCALE_RUNNING 1.07f
+#define SCALE_AIRBORNE 1.05f
+#define SCALE_LYING_PLUS 0.75f
+#define SCALE_LYING_MINUS 0.8f
+#define SCALE_CROUCHING 1.03f
+#define SCALE_FROM_BEHIND 1.15f
+#define SCALE_FROM_SIDE 1.07f
+#define SCALE_COUNTER 1.2f
+#define RECENT_MOVES 4
+#define NO_MOVE 0xFFFF
+#define COUNTED_MOVES 1000
+
+/* Works out how much harder a hit lands. The damage scale depends on the stance of the fighter who is hit, the side
+ * it comes from and whether it interrupts an attack (counter hit), a run or a backdash. Hits in an air combo use a
+ * falling table instead. The kind of counter then picks the entry that scales push and stun. */
 void fighter_calc_counter_scale(register Fighter *f)
 {
     int kind = -1;
     float scale = 1.0f;
-    int idx;
-    MoveTab *p;
+    int scale_index;
+    MoveTab *attack;
     HitScale *entry;
 
-    if ((g_match.forced_counter_type == -1 || g_match.rule != 8) && f->airborne && f->air_combo_count >= 1) {
+    if ((g_match.forced_counter_type == SC_COUNTER_NONE || g_match.rule != SC_RULE_MISSION) &&
+        f->airborne && f->air_combo_count >= 1) {
         {
-            int c = f->air_combo_count;
-            if (c > 9)
-                c = 9;
-            scale = g_air_combo_damage_table[c] * scale;
+            int combo = f->air_combo_count;
+            if (combo > LAST_AIR_COMBO_ROW)
+                combo = LAST_AIR_COMBO_ROW;
+            scale = g_air_combo_damage_table[combo] * scale;
         }
         scale *= 1.0f;
     } else {
-        if (f->opponent->unk_7E78 == 0 || f->charge_state == 7) {
-            f->attack_phase = 1;
-        } else if (f->is_backdashing || g_match.forced_counter_type == 2) {
+        if (f->opponent->unk_7E78 == 0 || f->charge_state == SC_CHARGE_AURA_FADE) {
+            f->attack_phase = SC_ATTACK_STARTUP;
+        } else if (f->is_backdashing || g_match.forced_counter_type == SC_COUNTER_BACKDASH) {
             kind = 2;
-            scale = 1.1f;
-        } else if (f->is_running || g_match.forced_counter_type == 1) {
+            scale = SCALE_BACKDASHING;
+        } else if (f->is_running || g_match.forced_counter_type == SC_COUNTER_RUN) {
             kind = 1;
-            scale = 1.07f;
+            scale = SCALE_RUNNING;
         } else if (f->airborne) {
-            scale = 1.05f;
+            scale = SCALE_AIRBORNE;
         } else if (f->lying_side == 1) {
-            scale = 0.75f;
+            scale = SCALE_LYING_PLUS;
         } else if (f->lying_side == -1) {
-            scale = 0.8f;
+            scale = SCALE_LYING_MINUS;
         } else if (f->crouching) {
-            scale = 1.03f;
+            scale = SCALE_CROUCHING;
         } else {
             scale = 1.0f;
         }
 
+        /* A hit from behind or from the side does more. */
         switch (f->hit_sector) {
-        case 0:
+        case SC_SECTOR_FRONT:
             scale *= 1.0f;
             break;
-        case 3:
-            scale *= 1.15f;
+        case SC_SECTOR_BACK:
+            scale *= SCALE_FROM_BEHIND;
             break;
-        case 1:
-            scale = scale * 1.07f;
+        case SC_SECTOR_RIGHT:
+            scale = scale * SCALE_FROM_SIDE;
             break;
-        case 2:
-            scale = scale * 1.07f;
+        case SC_SECTOR_LEFT:
+            scale = scale * SCALE_FROM_SIDE;
             break;
         }
 
-        if (g_match.forced_counter_type == 0) {
+        /* Hit during an attack: a counter hit. */
+        if (g_match.forced_counter_type == SC_COUNTER_ATTACK) {
             kind = 0;
-            scale = scale * 1.2f;
+            scale = scale * SCALE_COUNTER;
         } else {
             switch (f->attack_phase) {
-            case 1:
-            case 2:
+            case SC_ATTACK_STARTUP:
+            case SC_ATTACK_ACTIVE:
                 kind = 0;
-                scale = scale * 1.2f;
+                scale = scale * SCALE_COUNTER;
                 break;
             default:
                 scale *= 1.0f;
@@ -592,23 +690,24 @@ void fighter_calc_counter_scale(register Fighter *f)
         }
     }
 
-    p = (MoveTab *)f->incoming_attack;
+    /* Each attack has its own scale entry per kind of counter. */
+    attack = (MoveTab *)f->incoming_attack;
     switch (kind) {
-    case -1:
-        idx = 0;
+    case SC_COUNTER_NONE:
+        scale_index = 0;
         break;
-    case 0:
-        idx = p->counter_scale_index;
+    case SC_COUNTER_ATTACK:
+        scale_index = attack->counter_scale_index;
         break;
-    case 1:
-        idx = p->moving_scale_index;
+    case SC_COUNTER_RUN:
+        scale_index = attack->moving_scale_index;
         break;
-    case 2:
-        idx = p->advancing_scale_index;
+    case SC_COUNTER_BACKDASH:
+        scale_index = attack->advancing_scale_index;
         break;
     }
 
-    entry = &((HitScale *)g_match.counter_scales)[idx];
+    entry = &((HitScale *)g_match.counter_scales)[scale_index];
     f->counter_kind = kind;
     f->counter_entry = entry;
     f->damage_multiplier = scale;
@@ -619,20 +718,20 @@ void fighter_calc_counter_scale(register Fighter *f)
 
 void fighter_clear_move_stats(Fighter *f)
 {
-    unsigned short *p0 = f->unk_806C;
-    unsigned char *p1 = f->unk_8074;
-    unsigned char *p2 = f->unk_8078;
-    unsigned char *p3;
+    unsigned short *recent_moves = f->unk_806C;
+    unsigned char *recent_a = f->unk_8074;
+    unsigned char *recent_b = f->unk_8078;
+    unsigned char *use_count;
     int i;
 
     f->unk_8068 = 0;
     f->unk_8064 = 0;
-    for (i = 0; i < 4; i++) {
-        *p0++ = 0xFFFF;
-        *p1++ = 0;
-        *p2++ = 0;
+    for (i = 0; i < RECENT_MOVES; i++) {
+        *recent_moves++ = NO_MOVE;
+        *recent_a++ = 0;
+        *recent_b++ = 0;
     }
-    p3 = f->use_count;
-    for (i = 0; i < 1000; i++)
-        *p3++ = 0;
+    use_count = f->use_count;
+    for (i = 0; i < COUNTED_MOVES; i++)
+        *use_count++ = 0;
 }

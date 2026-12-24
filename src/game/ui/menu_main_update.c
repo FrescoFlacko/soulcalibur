@@ -1,5 +1,7 @@
 /* @unit 8c035860-8c035a80 -round=zero -speed */
+/* Runs the main menu; the item chosen sets the rules of the fight or the next mode. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
 
 extern System g_system;
 extern GameState g_match;
@@ -17,98 +19,101 @@ extern void input_assign_pads();
 extern void file_queue_abort(void);
 extern int archive_read_file();
 
+/* Runs the main menu for one frame. menu_update_main() returns the number of the item chosen this frame, which
+ * sets the rule of the fight or the mode to go to. It returns SC_MENU_CONFIRMING for a while, then
+ * SC_MENU_CONFIRMED; then the fight is set up and this returns 1. */
 int menu_main_update(void)
 {
     System *sys;
-    GameState *gs;
-    Fighter *f;
-    int r;
+    GameState *match;
+    Fighter *player;
+    int choice;
 
     menu_draw_copyright(1);
     sys = &g_system;
-    r = menu_update_main(sys->mode_time >= 10);
-    f = &g_fighters[g_match.menu_side];
-    input_set_active_pad(f);
-    switch (gs = &g_match, r) {
-    case 0:
-        mode_set_return_mode(14);
+    choice = menu_update_main(sys->mode_time >= 10);
+    player = &g_fighters[g_match.menu_side];
+    input_set_active_pad(player);
+    switch (match = &g_match, choice) {
+    case SC_MENU_NOTHING:
+        mode_set_return_mode(SC_MODE_CHARACTER_SELECT_INIT);
         break;
-    case 18:
+    case SC_MENU_CONFIRMING:
         break;
-    case 19:
-        gs->menu_fighter = f;
-        mode_init_battle(f);
+    case SC_MENU_CONFIRMED:
+        match->menu_fighter = player;
+        mode_init_battle(player);
         fighter_clear_win_streak(&g_fighters[0]);
         fighter_clear_win_streak(&g_fighters[1]);
         return 1;
-    case 1:
-        gs->rule = 1;
-        mode_player_join(f);
+    case SC_MENU_ARCADE:
+        match->rule = SC_RULE_ARCADE;
+        mode_player_join(player);
         break;
-    case 2:
-        gs->rule = 3;
-        mode_player_join(f);
+    case SC_MENU_VERSUS:
+        match->rule = SC_RULE_VERSUS;
+        mode_player_join(player);
         break;
-    case 3:
-        gs->rule = 7;
-        mode_player_join(f);
+    case SC_MENU_TEAM_BATTLE:
+        match->rule = SC_RULE_TEAM_BATTLE;
+        mode_player_join(player);
         break;
-    case 4:
-    case 5:
-        gs->rule = 2;
-        mode_player_join(f);
+    case SC_MENU_TIME_ATTACK:
+    case SC_MENU_TIME_ATTACK_2:
+        match->rule = SC_RULE_TIME_ATTACK;
+        mode_player_join(player);
         break;
-    case 6:
-        gs->rule = 4;
-        mode_player_join(f);
+    case SC_MENU_SURVIVAL:
+        match->rule = SC_RULE_SURVIVAL;
+        mode_player_join(player);
         break;
-    case 7:
-        gs->rule = 5;
-        mode_player_join(f);
+    case SC_MENU_EXTRA_SURVIVAL:
+        match->rule = SC_RULE_EXTRA_SURVIVAL;
+        mode_player_join(player);
         break;
-    case 8:
-        gs->rule = 8;
-        mode_player_join(f);
+    case SC_MENU_MISSION:
+        match->rule = SC_RULE_MISSION;
+        mode_player_join(player);
         break;
-    case 16:
-        mode_player_join(f);
-        gs->rule = 9;
+    case SC_MENU_MOTION_MONITOR:
+        mode_player_join(player);
+        match->rule = SC_RULE_MOTION_MONITOR;
         break;
-    case 15:
-        gs->rule = 6;
-        mode_player_join(f);
+    case SC_MENU_PRACTICE:
+        match->rule = SC_RULE_PRACTICE;
+        mode_player_join(player);
         break;
-    case 10:
-        gs->rule = 12;
-        mode_player_join(f);
+    case SC_MENU_BATTLE_THEATER:
+        match->rule = SC_RULE_BATTLE_THEATER;
+        mode_player_join(player);
         break;
-    case 11:
-        gs->rule = 11;
+    case SC_MENU_EXHIBITION:
+        match->rule = SC_RULE_EXHIBITION_THEATER;
         mode_player_join(&g_fighters[0]);
-        input_assign_pads(f->side);
+        input_assign_pads(player->side);
         break;
-    case 14:
-        gs->rule = 13;
+    case SC_MENU_PROFILES:
+        match->rule = SC_RULE_CHARACTER_PROFILES;
         mode_player_join(&g_fighters[0]);
-        input_assign_pads(f->side);
+        input_assign_pads(player->side);
         break;
-    case 12:
-        gs->rule = 15;
+    case SC_MENU_OPENING:
+        match->rule = SC_RULE_OPENING_DIRECTION;
         mode_player_join(&g_fighters[0]);
-        input_assign_pads(f->side);
+        input_assign_pads(player->side);
         sys->settings_changed = 1;
         break;
-    case 13:
-        gs->rule = 14;
+    case SC_MENU_ENDINGS:
+        match->rule = SC_RULE_ENDING_THEATER;
         mode_player_join(&g_fighters[0]);
-        input_assign_pads(f->side);
+        input_assign_pads(player->side);
         break;
-    case 17:
-        mode_set_return_mode(48);
+    case SC_MENU_OPTIONS:
+        mode_set_return_mode(SC_MODE_OPTION_INIT);
         return 0;
-    case 9:
-        f->control_type = 0;
-        mode_set_return_mode(60);
+    case SC_MENU_GALLERY:
+        player->control_type = SC_CONTROL_HUMAN;
+        mode_set_return_mode(SC_MODE_GALLERY_INIT);
         file_queue_abort();
         sys->busy[0] = 0;
         sys->load_end = archive_read_file(8, 0, 0, ALIGN32(g_work_ram), 0, &sys->busy[0]);

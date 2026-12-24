@@ -1,5 +1,14 @@
 /* @unit 8c03ed00-8c03f0c0 @fill NOP:00 -round=zero -speed */
+/* Draws a frame of the fight: the stage, both fighters, their weapons and their shadows. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
+
+#define DRAW_PLAIN 1 /* body_draw_mode and weapon_draw_mode */
+#define DRAW_SHINE 2
+#define DRAW_PLAIN_2 3 /* drawn like DRAW_PLAIN */
+#define STAGE_LIT 1 /* stage_draw_mode */
+#define STAGE_CLIPPED 2
+#define STAGE_GLOW 3
 
 extern System g_system;
 extern Model g_fighter_models[2];
@@ -21,125 +30,134 @@ extern void stage_draw_ground_objects(Pvr *pvr);
 extern void render_draw_clipped_batch(Pvr *pvr, Mesh *mesh);
 extern void model_reset_look_time(void);
 
+/* Draws one frame of the fight in the order the lists need: the fog colour, both bodies, the weapons, the shadows,
+ * and then the stage. A mode of 0 skips that part of a fighter, 2 is the version for metal and shining surfaces. */
 void render_draw_scene(void)
 {
     int blue;
-    int high;
-    register Pvr *pvr = &g_render_state;
-    Model *a = &g_fighter_models[0];
-    Model *b;
+    int red_green;
+    register Pvr *render_state = &g_render_state;
+    Model *model_1p = &g_fighter_models[0];
+    Model *model_2p;
     Mesh *part;
     Scene *scene;
-    float bright;
+    float brightness;
     int red;
     int green;
     if (g_system.paused)
-        pvr->unk_0474++;
-    if (a->flash_shade.s_01CC > 0)
-        a->skin->unk_0082 = a->flash_shade.b_01CC;
-    b = a + 1;
-    if (0 < b->flash_shade.s_01CC)
-        b->skin->unk_0082 = b->flash_shade.b_01CC;
-    if (pvr->stage_draw_mask) {
-        if (pvr->scene) {
-            scene = pvr->scene;
-            bright = g_system.scene_brightness * g_system.stage_brightness;
-            red = scene->red * bright;
-            green = scene->green * bright;
-            blue = scene->blue * bright;
-            high = (green << 8) | (red << 16);
-            *((int *)0xa05f80b4) = (*((int *)0xa05f80b0) = blue | high);
+        render_state->unk_0474++;
+    if (model_1p->flash_shade.s_01CC > 0)
+        model_1p->skin->unk_0082 = model_1p->flash_shade.b_01CC;
+    model_2p = model_1p + 1;
+    if (0 < model_2p->flash_shade.s_01CC)
+        model_2p->skin->unk_0082 = model_2p->flash_shade.b_01CC;
+    /* The fog has the colour of the stage at its present brightness. */
+    if (render_state->stage_draw_mask) {
+        if (render_state->scene) {
+            scene = render_state->scene;
+            brightness = g_system.scene_brightness * g_system.stage_brightness;
+            red = scene->red * brightness;
+            green = scene->green * brightness;
+            blue = scene->blue * brightness;
+            red_green = (green << 8) | (red << 16);
+            *((int *)0xa05f80b4) = (*((int *)0xa05f80b0) = blue | red_green);
         }
     }
-    switch (a->body_draw_mode.c_0198) {
-    case 1:
-    case 3:
-        model_draw_body(a);
+    /* Bodies. */
+    switch (model_1p->body_draw_mode.c_0198) {
+    case DRAW_PLAIN:
+    case DRAW_PLAIN_2:
+        model_draw_body(model_1p);
         break;
-    case 2:
-        model_draw_body_shine(a);
-        break;
-    }
-    switch (b->body_draw_mode.c_0198) {
-    case 1:
-    case 3:
-        model_draw_body(b);
-        break;
-    case 2:
-        model_draw_body_shine(b);
+    case DRAW_SHINE:
+        model_draw_body_shine(model_1p);
         break;
     }
-    switch (a->weapon_draw_mode.c_019A) {
-    case 1:
-        model_draw_weapon(a);
+    switch (model_2p->body_draw_mode.c_0198) {
+    case DRAW_PLAIN:
+    case DRAW_PLAIN_2:
+        model_draw_body(model_2p);
         break;
-    case 2:
-        model_draw_weapon_shine(a);
-        break;
-    }
-    switch (b->weapon_draw_mode.c_019A) {
-    case 1:
-        model_draw_weapon(b);
-        break;
-    case 2:
-        model_draw_weapon_shine(b);
+    case DRAW_SHINE:
+        model_draw_body_shine(model_2p);
         break;
     }
-    switch (a->body_shadow_mode.c_0199) {
-    case 1:
-        model_draw_shadow(a, a->unk_0008, a->cur->mtx, -1);
+    /* Weapons. */
+    switch (model_1p->weapon_draw_mode.c_019A) {
+    case DRAW_PLAIN:
+        model_draw_weapon(model_1p);
         break;
-    case 2:
-        model_draw_shadow(a, a->unk_0000, a->cur->mtx, -1);
-        break;
-    }
-    switch (b->body_shadow_mode.c_0199) {
-    case 1:
-        model_draw_shadow(b, b->unk_0008, b->cur->mtx, -1);
-        break;
-    case 2:
-        model_draw_shadow(b, b->unk_0000, b->cur->mtx, -1);
+    case DRAW_SHINE:
+        model_draw_weapon_shine(model_1p);
         break;
     }
-    if (a->weapon_shadow_mode.c_019B)
-        model_draw_shadow(a, a->unk_0004, a->cur->shadow, a->weapon_part_mask);
-    if (0 != b->weapon_shadow_mode.c_019B)
-        model_draw_shadow(b, b->unk_0004, b->cur->shadow, b->weapon_part_mask);
-    if (pvr->scene) {
-        scene = pvr->scene;
+    switch (model_2p->weapon_draw_mode.c_019A) {
+    case DRAW_PLAIN:
+        model_draw_weapon(model_2p);
+        break;
+    case DRAW_SHINE:
+        model_draw_weapon_shine(model_2p);
+        break;
+    }
+    /* Shadows of the bodies, then of the weapons. */
+    switch (model_1p->body_shadow_mode.c_0199) {
+    case 1:
+        model_draw_shadow(model_1p, model_1p->unk_0008, model_1p->cur->mtx, -1);
+        break;
+    case 2:
+        model_draw_shadow(model_1p, model_1p->unk_0000, model_1p->cur->mtx, -1);
+        break;
+    }
+    switch (model_2p->body_shadow_mode.c_0199) {
+    case 1:
+        model_draw_shadow(model_2p, model_2p->unk_0008, model_2p->cur->mtx, -1);
+        break;
+    case 2:
+        model_draw_shadow(model_2p, model_2p->unk_0000, model_2p->cur->mtx, -1);
+        break;
+    }
+    if (model_1p->weapon_shadow_mode.c_019B)
+        model_draw_shadow(model_1p, model_1p->unk_0004, model_1p->cur->shadow,
+                          model_1p->weapon_part_mask);
+    if (0 != model_2p->weapon_shadow_mode.c_019B)
+        model_draw_shadow(model_2p, model_2p->unk_0004, model_2p->cur->shadow,
+                          model_2p->weapon_part_mask);
+    /* The stage: scenery, ground and the objects on it. */
+    if (render_state->scene) {
+        scene = render_state->scene;
         part = &scene->layer[2];
-        if (pvr->stage_draw_mode && g_stage_id == 14)
-            render_draw_lit_group_glow(pvr, part);
+        if (render_state->stage_draw_mode && g_stage_id == SC_STAGE_CHAOS)
+            render_draw_lit_group_glow(render_state, part);
         else {
-            switch (pvr->stage_draw_mode) {
-            case 1:
-                render_draw_lit_group(pvr, part);
+            switch (render_state->stage_draw_mode) {
+            case STAGE_LIT:
+                render_draw_lit_group(render_state, part);
                 break;
-            case 2:
-                render_draw_clipped_group(pvr, part);
+            case STAGE_CLIPPED:
+                render_draw_clipped_group(render_state, part);
                 break;
-            case 3:
-                render_draw_lit_group_glow(pvr, part);
+            case STAGE_GLOW:
+                render_draw_lit_group_glow(render_state, part);
                 break;
             }
         }
-        if (pvr->stage_draw_mask) {
-            scene = pvr->scene;
+        if (render_state->stage_draw_mask) {
+            scene = render_state->scene;
             if (scene->version > 4096) {
-                stage_drift_draw_scenery(pvr, scene);
+                stage_drift_draw_scenery(render_state, scene);
             } else {
                 part = &scene->layer[0];
                 if (part->kind) {
-                    if (stage_light_ground_group(pvr, part))
-                        stage_draw_ground_strips(part->unk_0000[0], &pvr->light[2]);
+                    if (stage_light_ground_group(render_state, part))
+                        stage_draw_ground_strips(part->unk_0000[0], &render_state->light[2]);
                 }
-                stage_draw_ground_groups(pvr, &scene->layer[4]);
+                stage_draw_ground_groups(render_state, &scene->layer[4]);
             }
-            if (pvr->model_list)
-                stage_draw_ground_objects(pvr);
+            if (render_state->model_list)
+                stage_draw_ground_objects(render_state);
             part = &scene->layer[1];
             if (part->kind)
-                render_draw_clipped_batch(pvr, part);
+                render_draw_clipped_batch(render_state, part);
         }
     }
     model_reset_look_time();

@@ -1,9 +1,41 @@
 /* @unit 8c0421c0-8c042a00 -round=zero -speed */
-typedef struct { int word[4]; } Block;
-typedef struct { char *strips; char *data; short *tex; unsigned short count; short unk_0E; int unk_10; short unk_14; short has_tex; char pad_18[8]; } Node;
-typedef struct { int unk_00[2]; int ofs[2]; int tex_id; int unk_14; char *mtx; unsigned short count; unsigned short kind; Node node[1]; } Head;
-typedef struct { int count; int ofs[1]; } Pack;
-typedef struct { char b[64]; } Tex;
+/* Unpacks the models of a fighter: body, weapon, shadow and other shapes. */
+#include "game/sc_ui_defs.h"
+
+#define WEAPON_FLEX_1 0x200 /* weapon kinds that bend; they differ in length and softness */
+#define WEAPON_FLEX_2 0x300
+
+typedef struct {
+    int word[4];
+} Block;
+typedef struct {
+    char *strips;
+    char *data;
+    short *tex;
+    unsigned short count;
+    short unk_0E;
+    int unk_10;
+    short unk_14;
+    short has_tex;
+    char pad_18[8];
+} Node;
+typedef struct {
+    int unk_00[2];
+    int ofs[2];
+    int tex_id;
+    int unk_14;
+    char *mtx;
+    unsigned short count;
+    unsigned short kind;
+    Node node[1];
+} Head;
+typedef struct {
+    int count;
+    int ofs[1];
+} Pack;
+typedef struct {
+    char b[64];
+} Tex;
 
 typedef struct Actor Actor;
 typedef struct Look Look;
@@ -61,7 +93,8 @@ struct Actor {
     int weapon_flex;
     char pad_02DC[0x40];
     Block block[1];
-    char pad_032C[0x10dc-0x32c]; char pose[0x45d8-0x10dc];
+    char pad_032C[0x10dc - 0x32c];
+    char pose[0x45d8 - 0x10dc];
     int unk_45D8;
 };
 
@@ -89,41 +122,53 @@ extern int lz_decompress(char *src, char *dst);
 extern void kmLoadTexture(Tex *tex, char *data, int a, int b);
 extern void math_mtx_set_scale(float *mtx, float scale);
 extern void texture_replace_from_image(Tex *tex, char *name, char *data);
-typedef struct {int on;} Slot; typedef struct {int slot[2];} Slots; typedef struct {short a,b;} Two;
+typedef struct {
+    int on;
+} Slot;
+typedef struct {
+    int slot[2];
+} Slots;
+typedef struct {
+    short a, b;
+} Two;
 extern void *memset(void *p, int c, unsigned int n);
 
 extern void model_set_weapon_color(int, float, float, float);
 extern void model_setup_weapon_flex(int, float, float, float, float, float);
 
-static void Move(int *ofs, Head *head)
+static void Move(int *offset, Head *head)
 {
     int i;
-    for (i = 0; ofs + i < head->ofs + 2 && ofs[i] > 0; i++) ofs[i] += (int)head;
+    for (i = 0; offset + i < head->ofs + 2 && offset[i] > 0; i++)
+        offset[i] += (int)head;
 }
-static void Move2(int *ofs, Head *head)
+static void Move2(int *offset, Head *head)
 {
-    int *p;
-    for (p = ofs; p < head->ofs + 2 && *p > 0; p++) *ofs++ += (int)head;
+    int *link;
+    for (link = offset; link < head->ofs + 2 && *link > 0; link++)
+        *offset++ += (int)head;
 }
-static void Move3(int *ofs, Head *head)
+static void Move3(int *offset, Head *head)
 {
-    int *p, *q;
-    for (p = ofs, q = ofs; p < head->ofs + 2 && *p > 0; p++) *q++ += (int)head;
+    int *link, *out;
+    for (link = offset, out = offset; link < head->ofs + 2 && *link > 0; link++)
+        *out++ += (int)head;
 }
 static char *Pose(Actor *actor, int which);
 /* Unpacks the body of a model and moves its parts into place. */
-char *model_unpack_weapon(int who, int unused, char *buffer, Pack *pack) {
+char *model_unpack_weapon(int who, int unused, char *buffer, Pack *pack)
+{
     Actor *actor;
     Node *node;
     Head *head;
     Block *to;
     Block *from;
-    int *ofs;
-    int tex;
+    int *offset;
+    int texture;
     int i;
     int size;
     actor = &g_fighter_models[who];
-    model_set_weapon_color(who, 224.0f, 224.0f, 255.0f);
+    model_set_weapon_color(who, 224.0f, 224.0f, SC_COLOR_MAX_F);
     actor->body = 0;
     actor->body_node = 0;
     (*(g_fighter_models + who)).weapon_draw_mode = 0;
@@ -131,57 +176,59 @@ char *model_unpack_weapon(int who, int unused, char *buffer, Pack *pack) {
     actor->blink = 0;
     actor->mood = 0;
     actor->sway_side = actor->sway_front = 0.0f;
-    head = (Head *) buffer;
-    size = lz_decompress(((char *) pack) + pack->ofs[0], buffer);
+    head = (Head *)buffer;
+    size = lz_decompress(((char *)pack) + pack->ofs[0], buffer);
     buffer = buffer + size;
-    g_fighter_models[who].skin = (((unsigned char *) g_model_lights) + (who * 0x90)) + 0x90;
+    g_fighter_models[who].skin = (((unsigned char *)g_model_lights) + (who * 0x90)) + 0x90;
     actor->body = head;
     node = head->node;
     g_fighter_models[who].body_node = node;
     g_fighter_models[who].weapon_part_count = head->count;
     actor->weapon_part_mask = -1;
-    head->mtx += (int) head;
+    head->mtx += (int)head;
     for (i = 0; i < head->count; i++, node++) {
-        node->data += (int) head;
+        node->data += (int)head;
         if (node->has_tex) {
-            node->tex = (short *) (((char *) node->tex) + ((int) head));
-            if ((tex = *node->tex) != 0) head->tex_id = tex;
+            node->tex = (short *)(((char *)node->tex) + ((int)head));
+            if ((texture = *node->tex) != 0)
+                head->tex_id = texture;
         }
     }
     if (head->tex_id) {
-        float b = 0.09f;
+        float softness = 0.09f;
         switch (head->tex_id) {
-            case 0x200:
-                model_setup_weapon_flex(who, 29.0f, b, -1.0f, 0.08f, 0.08f);
-                break;
-            case 0x300:
-                model_setup_weapon_flex(who, 15.0f, 0.05f, b, 0.15f, 0.0f);
-                break;
+        case WEAPON_FLEX_1:
+            model_setup_weapon_flex(who, 29.0f, softness, -1.0f, 0.08f, 0.08f);
+            break;
+        case WEAPON_FLEX_2:
+            model_setup_weapon_flex(who, 15.0f, 0.05f, softness, 0.15f, 0.0f);
+            break;
         }
         node = head->node;
         to = actor->block;
-        from = (Block *) node->data;
+        from = (Block *)node->data;
         for (i = 0; i < node->count; i++)
             *(to++) = *(from++);
     }
     {
         int *at;
         int *all;
-        int *p;
+        int *link;
         all = head->ofs;
-        for (p = all, at = all; p < (head->ofs + 2); p++, at++) {
-            if ((*p) <= 0)
+        for (link = all, at = all; link < (head->ofs + 2); link++, at++) {
+            if ((*link) <= 0)
                 break;
-            *at += (int) head;
+            *at += (int)head;
         }
     }
     if (pack->count > 1)
-        kmLoadTexture(&(*(g_fighter_weapon_textures + who)), ((char *) pack) + pack->ofs[1], 0, 0);
+        kmLoadTexture(&(*(g_fighter_weapon_textures + who)), ((char *)pack) + pack->ofs[1], 0, 0);
     return buffer;
 }
 
 /* Unpacks the head of a model. The face picture can come from a player's own card. */
-char *model_unpack_body(int who, char *buffer, Pack *pack, int mode) {
+char *model_unpack_body(int who, char *buffer, Pack *pack, int mode)
+{
     Actor *actor = &g_fighter_models[who];
     Look *motion;
     Head *head;
@@ -191,12 +238,12 @@ char *model_unpack_body(int who, char *buffer, Pack *pack, int mode) {
     int low;
     int high;
     int *to;
-    int *ofs = pack->ofs;
+    int *offset = pack->ofs;
     int size;
     if (mode != 2) {
         actor->look = 0;
         actor->flash_shade = 0;
-        actor->flash_alpha = 0xff;
+        actor->flash_alpha = SC_COLOR_MAX;
         actor->head = 0;
         actor->head_node = 0;
         actor->body_part_count = 0;
@@ -206,18 +253,18 @@ char *model_unpack_body(int who, char *buffer, Pack *pack, int mode) {
         g_fighter_models[who].shine_u = 0.0f;
         g_fighter_models[who].shine_v = 0.0f;
         actor->shine_color = -1;
-        buffer = (char *) (((int) (buffer + 31)) & (-32));
-        head = (Head *) buffer;
-        size = lz_decompress(((char *) pack) + (*ofs), buffer);
+        buffer = (char *)(((int)(buffer + SC_ALIGN_32)) & ~SC_ALIGN_32);
+        head = (Head *)buffer;
+        size = lz_decompress(((char *)pack) + (*offset), buffer);
         buffer = buffer + size;
         node = head->node;
         actor->head = head;
         actor->head_node = node;
         actor->body_part_count = head->count;
-        actor->skin = (((unsigned char *) g_model_lights) + (who * 0x90)) + 0x90;
+        actor->skin = (((unsigned char *)g_model_lights) + (who * 0x90)) + 0x90;
         actor->skin[131] = 0xff;
         actor->skin[130] = 0;
-        motion = (Look *) (&actor->look);
+        motion = (Look *)(&actor->look);
         motion->most = 0x1800;
         motion->least = -0x1800;
         motion->lift = 0;
@@ -228,26 +275,25 @@ char *model_unpack_body(int who, char *buffer, Pack *pack, int mode) {
         math_mtx_set_scale(motion->mtx, 1.0f);
         actor->joints = actor->pose;
         actor->other_joints = &actor->pose[0x1a80];
-        head->mtx += (int) head;
+        head->mtx += (int)head;
         for (i = 0; i < head->count; i++, node++) {
-            node->data += (int) head;
+            node->data += (int)head;
             if (node->has_tex)
-                *(int *)&node->tex += (int) head;
+                *(int *)&node->tex += (int)head;
         }
     }
     {
         Head *face = actor->head;
         if (((face != 0) && (mode != 1)) && (pack->count > 1)) {
-            image = ((char *) pack) + pack->ofs[1];
+            image = ((char *)pack) + pack->ofs[1];
             if (*(short **)&g_system_skin_override[who]) {
-                texture_replace_from_image(&g_fighter_body_textures[who], g_skin_override_face_jpeg, ((char *) pack) + (*ofs));
+                texture_replace_from_image(&g_fighter_body_textures[who], g_skin_override_face_jpeg,
+                                           ((char *)pack) + (*offset));
                 if (0) /* SHC regalloc barrier */
                     *image = 1;
-            }
-            else
-            {
+            } else {
                 if (face->tex_id & 0x1000000) {
-                    to = (int *) (image + 0x1ff80);
+                    to = (int *)(image + 0x1ff80);
                     high = actor->tint_u;
                     low = actor->tint_v;
                     high = high | (high << 16);
@@ -265,35 +311,45 @@ char *model_unpack_body(int who, char *buffer, Pack *pack, int mode) {
     return buffer;
 }
 
-char *model_unpack_shadow(int id, char *buf, Pack *pack)
+char *model_unpack_shadow(int id, char *buffer, Pack *pack)
 {
-    Actor *a = &g_fighter_models[id];
+    Actor *actor = &g_fighter_models[id];
     Head *head;
     Node *node;
     int i, size;
-    char *src;
-    int *ofs;
+    char *source;
+    int *offset;
 
-    a->extra = 0;
-    a->extra_node = 0;
-    a->shadow_part_count = 0;
+    actor->extra = 0;
+    actor->extra_node = 0;
+    actor->shadow_part_count = 0;
     pack = (Pack *)((char *)pack + pack->ofs[0]);
-    size = lz_decompress((char *)pack, buf);
-    head = (Head *)buf;
-    a->extra = (Head *)buf;
+    size = lz_decompress((char *)pack, buffer);
+    head = (Head *)buffer;
+    actor->extra = (Head *)buffer;
     node = head->node;
-    a->extra_node = node;
-    a->shadow_part_count = head->count;
+    actor->extra_node = node;
+    actor->shadow_part_count = head->count;
     head->mtx += (int)head;
     for (i = 0; i < head->count; i++, node++)
         node->data += (int)head;
-    if (0) head->count = pack->count; /* SHC regalloc barrier */
-    return buf + size;
+    if (0)
+        head->count = pack->count; /* SHC regalloc barrier */
+    return buffer + size;
 }
 
-typedef struct { int unk_00[3]; char *end; Tex *tex; int unk_14; char *mtx; short count; short kind; Node node[1]; } Set;
+typedef struct {
+    int unk_00[3];
+    char *end;
+    Tex *tex;
+    int unk_14;
+    char *mtx;
+    short count;
+    short kind;
+    Node node[1];
+} Set;
 
-char *model_unpack_shape(Set **out, char *buf, Pack *pack, Tex *tex)
+char *model_unpack_shape(Set **out, char *buffer, Pack *pack, Tex *texture)
 {
     Set *set;
     Node *node;
@@ -301,8 +357,8 @@ char *model_unpack_shape(Set **out, char *buf, Pack *pack, Tex *tex)
     int i, size;
 
     *out = 0;
-    set = (Set *)buf;
-    size = lz_decompress((char *)pack + pack->ofs[0], buf);
+    set = (Set *)buffer;
+    size = lz_decompress((char *)pack + pack->ofs[0], buffer);
     if (set->kind == 0x606) {
         node = set->node;
         for (i = 0; i < set->count; i++, node++) {
@@ -319,85 +375,86 @@ char *model_unpack_shape(Set **out, char *buf, Pack *pack, Tex *tex)
                 node->tex = (short *)((char *)node->tex + (int)set);
         }
     }
-    buf += size;
-    set->tex = tex;
-    set->end = buf;
+    buffer += size;
+    set->tex = texture;
+    set->end = buffer;
     end = set->end + set->count * 64;
     *out = set;
-    for (i = 1; i < pack->count; i++, tex++)
-        kmLoadTexture(tex, (char *)pack + *(int *)((char *)pack + (i + 1) * 4), 0, 0);
+    for (i = 1; i < pack->count; i++, texture++)
+        kmLoadTexture(texture, (char *)pack + *(int *)((char *)pack + (i + 1) * 4), 0, 0);
     return end;
 }
 
-void model_set_weapon_part_mask(int id, int n)
+void model_set_weapon_part_mask(int id, int mask)
 {
-    n <<= 1;
-    g_fighter_models[id].weapon_part_mask = n |= 1;
+    mask <<= 1;
+    g_fighter_models[id].weapon_part_mask = mask |= 1;
 }
 
-void model_set_weapon_flex_enabled(int id, int n)
+void model_set_weapon_flex_enabled(int id, int enabled)
 {
-    g_fighter_models[id].weapon_flex = n;
+    g_fighter_models[id].weapon_flex = enabled;
 }
 
-void model_set_weapon_color(int id, float r, float g, float b)
+void model_set_weapon_color(int id, float red, float green, float blue)
 {
-    Actor *a = &g_fighter_models[id];
-    int hr, hg, hb;
+    Actor *actor = &g_fighter_models[id];
+    int extra_red, extra_green, extra_blue;
 
-    hr = hg = hb = 0;
+    extra_red = extra_green = extra_blue = 0;
 
-    r *= 2.0f;
-    if (r > 255.0f) {
-        hr = (int)(r - 255.0f);
-        hr /= 4;
-        r = 255.0f;
+    red *= 2.0f;
+    if (red > SC_COLOR_MAX_F) {
+        extra_red = (int)(red - SC_COLOR_MAX_F);
+        extra_red /= 4;
+        red = SC_COLOR_MAX_F;
     }
-    g *= 2.0f;
-    if (g > 255.0f) {
-        hg = (int)(g - 255.0f);
-        hg /= 4;
-        g = 255.0f;
+    green *= 2.0f;
+    if (green > SC_COLOR_MAX_F) {
+        extra_green = (int)(green - SC_COLOR_MAX_F);
+        extra_green /= 4;
+        green = SC_COLOR_MAX_F;
     }
-    b *= 2.0f;
-    if (b > 255.0f) {
-        hb = (int)(b - 255.0f);
-        hb /= 4;
-        b = 255.0f;
+    blue *= 2.0f;
+    if (blue > SC_COLOR_MAX_F) {
+        extra_blue = (int)(blue - SC_COLOR_MAX_F);
+        extra_blue /= 4;
+        blue = SC_COLOR_MAX_F;
     }
-    a->weapon_red = (int)r;
-    a->weapon_green = (int)g;
-    a->weapon_blue = (int)b;
-    a->weapon_extra_red = hr;
-    a->weapon_extra_green = hg;
-    a->weapon_extra_blue = hb;
+    actor->weapon_red = (int)red;
+    actor->weapon_green = (int)green;
+    actor->weapon_blue = (int)blue;
+    actor->weapon_extra_red = extra_red;
+    actor->weapon_extra_green = extra_green;
+    actor->weapon_extra_blue = extra_blue;
 }
 
-void model_setup_weapon_flex(int id, float a, float b, float c, float d, float e)
+void model_setup_weapon_flex(int id, float speed, float param7, float param9, float param12,
+                             float param15)
 {
-    int *p = &g_fighter_models[id].weapon_flex;
+    int *flex = &g_fighter_models[id].weapon_flex;
 
-    memset(p, 0, 0xe04);
-    p[0] = 1;
-    p[1] = a * 65536.0f / 60.0f;
-    ((float *)p)[7] = b;
-    ((float *)p)[8] = 0.025f;
-    ((float *)p)[9] = c;
-    ((float *)p)[12] = d;
-    ((float *)p)[15] = e;
+    memset(flex, 0, 0xe04);
+    flex[0] = 1;
+    flex[1] = speed * SC_ANGLE_UNITS / 60.0f;
+    ((float *)flex)[7] = param7;
+    ((float *)flex)[8] = 0.025f;
+    ((float *)flex)[9] = param9;
+    ((float *)flex)[12] = param12;
+    ((float *)flex)[15] = param15;
 }
 
 void model_set_look_limits(int id, int unused1, int unused2, short x, short y, short z, float scale)
 {
-    Actor *a = &g_fighter_models[id];
-    Look *m = (Look *)&a->look;
+    Actor *actor = &g_fighter_models[id];
+    Look *look = (Look *)&actor->look;
 
-    m->most = x;
-    m->least = y;
-    m->lift = z;
-    m->turn_rate = scale;
-    m->tilt_rate = 0.25f;
-    math_mtx_set_scale(m->mtx, 1.0f);
+    look->most = x;
+    look->least = y;
+    look->lift = z;
+    look->turn_rate = scale;
+    look->tilt_rate = 0.25f;
+    math_mtx_set_scale(look->mtx, 1.0f);
 }
 
 static char *Pose(Actor *actor, int which)

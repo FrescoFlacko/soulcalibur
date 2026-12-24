@@ -1,5 +1,11 @@
 /* @unit 8c0e5a60-8c0e5de0 -round=zero -speed */
+/* Character select: an arrow, and the gauge of the handicap. */
 #include "game/raw_access.h"
+#include "game/sc_ui_defs.h"
+
+#define GAUGE_OFF 0 /* gauge->mode */
+#define GAUGE_BLINKS 1
+#define GAUGE_LIT 2
 
 typedef struct {
     float x, y;
@@ -36,82 +42,83 @@ extern void text_printf(char *fmt, ...);
 extern void text_set_position(float x, float y);
 extern float text_measure(char *fmt, ...);
 
-void select_draw_arrow(Vec4 *p, unsigned int color, int right, float w, float h)
+void select_draw_arrow(Vec4 *place, unsigned int color, int right, float width, float half_height)
 {
     Vec4 v[3];
-    unsigned int c[3];
-    Color d;
+    unsigned int colors[3];
+    Color dim_color;
 
-    d.w = color;
-    d.b[3] /= 10;
-    c[2] = color;
-    c[0] = c[1] = 0;
-    v[0].z = v[1].z = v[2].z = p->z;
-    v[0].x = v[1].x = p->x;
+    dim_color.w = color;
+    dim_color.b[3] /= 10;
+    colors[2] = color;
+    colors[0] = colors[1] = 0;
+    v[0].z = v[1].z = v[2].z = place->z;
+    v[0].x = v[1].x = place->x;
     if (right)
-        v[2].x = p->x + w;
+        v[2].x = place->x + width;
     else
-        v[2].x = p->x - w;
-    v[0].y = p->y - h;
-    v[1].y = p->y + h;
-    v[2].y = p->y;
-    render_fill_polygon(3, v, c, 2, 0x84000000);
+        v[2].x = place->x - width;
+    v[0].y = place->y - half_height;
+    v[1].y = place->y + half_height;
+    v[2].y = place->y;
+    render_fill_polygon(3, v, colors, SC_LIST_TRANSLUCENT, SC_BLEND_ADD);
 }
 
-void select_draw_handicap_gauge(Gauge *g, int side)
+void select_draw_handicap_gauge(Gauge *gauge, int side)
 {
-    Box b;
-    GaugeColors c;
-    float n;
+    Box box;
+    GaugeColors colors;
+    float margin;
     float w;
-    unsigned int *q;
+    unsigned int *side_colors;
 
-    c = g_select_handicap_gauge_colors;
-    b.x = g->x - g->w / 2.0f;
-    b.y = g->y - g->h / 2.0f;
-    b.z = g->z;
-    b.w = g->w;
-    b.h = g->h;
-    switch (g->mode) {
-    case 0:
-        render_fill_box(&b, 0xD0000000, 2);
+    colors = g_select_handicap_gauge_colors;
+    box.x = gauge->x - gauge->w / 2.0f;
+    box.y = gauge->y - gauge->h / 2.0f;
+    box.z = gauge->z;
+    box.w = gauge->w;
+    box.h = gauge->h;
+    switch (gauge->mode) {
+    case GAUGE_OFF:
+        render_fill_box(&box, 0xD0000000, SC_LIST_TRANSLUCENT);
         break;
-    case 1:
+    case GAUGE_BLINKS:
         if (g_select_frame_count % 20 < 10)
-            render_fill_box(&b, 0xD0000000, 2);
+            render_fill_box(&box, 0xD0000000, SC_LIST_TRANSLUCENT);
         else
-            render_fill_box(&b, 0xD0A0A000, 2);
+            render_fill_box(&box, 0xD0A0A000, SC_LIST_TRANSLUCENT);
         break;
-    case 2:
-        render_fill_box(&b, 0xD0A0A000, 2);
+    case GAUGE_LIT:
+        render_fill_box(&box, 0xD0A0A000, SC_LIST_TRANSLUCENT);
         break;
     }
-    b.x += 3.0f;
-    b.y += 3.0f;
-    b.w -= 6.0f;
-    b.h -= 6.0f;
-    b.z += 1.0f;
-    render_fill_box(&b, 0xD0A00000, 2);
-    b.z += 1.0f;
-    w = b.w;
-    b.w = b.w / g->max * g->cur;
+    box.x += 3.0f;
+    box.y += 3.0f;
+    box.w -= 6.0f;
+    box.h -= 6.0f;
+    box.z += 1.0f;
+    render_fill_box(&box, 0xD0A00000, SC_LIST_TRANSLUCENT);
+    box.z += 1.0f;
+    w = box.w;
+    box.w = box.w / gauge->max * gauge->cur;
     if (side == 0) {
-        float d = w - b.w;
+        float empty_width = w - box.w;
 
-        b.x += d;
+        box.x += empty_width;
     }
-    b.h /= 2.0f;
-    render_gradient_box(&b, q = c.c, 2, 0);
-    b.y += b.h;
-    render_gradient_box(&b, q + 4, 2, 0);
+    box.h /= 2.0f;
+    render_gradient_box(&box, side_colors = colors.c, SC_LIST_TRANSLUCENT, 0);
+    box.y += box.h;
+    render_gradient_box(&box, side_colors + 4, SC_LIST_TRANSLUCENT, 0);
     w = 3.0f;
-    text_printf(g_select_small_text_style, 0, 255, g->z + 5.0f);
-    text_set_position(w + g->x - g->w / 2.0f, g->y - g->h / 2.0f + w);
-    w = text_measure(g_select_handicap_percent_fmt, g->cur);
-    n = 3.0f;
+    text_printf(g_select_small_text_style, 0, 255, gauge->z + 5.0f);
+    text_set_position(w + gauge->x - gauge->w / 2.0f, gauge->y - gauge->h / 2.0f + w);
+    w = text_measure(g_select_handicap_percent_fmt, gauge->cur);
+    margin = 3.0f;
     if (side == 0)
-        text_set_position(g->x + g->w / 2.0f - w - n, g->y - g->h / 2.0f + n);
+        text_set_position(gauge->x + gauge->w / 2.0f - w - margin,
+                          gauge->y - gauge->h / 2.0f + margin);
     else
-        text_set_position(g->x - g->w / 2.0f + n, g->y - g->h / 2.0f + n);
-    text_printf(g_select_handicap_percent_fmt, g->cur);
+        text_set_position(gauge->x - gauge->w / 2.0f + margin, gauge->y - gauge->h / 2.0f + margin);
+    text_printf(g_select_handicap_percent_fmt, gauge->cur);
 }

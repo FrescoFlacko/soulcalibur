@@ -1,7 +1,12 @@
 /* @unit 8c100558-8c100648 @fill 00 @shc 5.1r08 -noextra -speed */
 #define FLOAT_SIGN 0x80000000
 #define FLOAT_EXPONENT 0x7f800000
-enum { CLASS_NAN = 1, CLASS_INFINITE = 2, CLASS_ZERO = 4, CLASS_NEGATIVE = 8 };
+enum {
+    CLASS_NAN = 1,
+    CLASS_INFINITE = 2,
+    CLASS_ZERO = 4,
+    CLASS_NEGATIVE = 8
+};
 extern const float _IFNANS;
 extern const float _QUOPAIS;
 extern const float _NQUOPAIS;

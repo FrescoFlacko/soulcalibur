@@ -2,11 +2,11 @@
 extern void _mult(unsigned char *left, const unsigned char *right, unsigned char *product);
 extern int _lsft(unsigned char *mantissa, int length);
 extern void _setsbit(unsigned char *mantissa, int length, int position);
-extern void *mem_copy_aligned(void *destination, const void *source, unsigned int length); /* memcpy */
+extern void *mem_copy_aligned(void *destination, const void *source,
+                              unsigned int length); /* memcpy */
 
 /* manual: multiply mantissas, normalize and round the product, then copy it back. */
-int _mult64(short *exponent, unsigned char *left, int right_exponent,
-            const unsigned char *right)
+int _mult64(short *exponent, unsigned char *left, int right_exponent, const unsigned char *right)
 {
     unsigned char storage[16];
     unsigned char *result;

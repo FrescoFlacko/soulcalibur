@@ -257,9 +257,9 @@ struct kmi_device_extension {
 #define ALLOC_SHIFT(list) (4 * (list))
 #define ALLOC_DOWNWARD_SHIFT_CORE6 20
 #define ALLOC_DOWNWARD_SHIFT 16
-#define OPB_CODE(options, list)                                                 (((options) & (3UL << OPB_SHIFT(list))) >> OPB_SHIFT(list))
-#define REGION_X(x) (((x) & 63) << 2)
-#define REGION_Y(y) (((y) & 63) << 8)
+#define OPB_CODE(options, list) (((options) & (3UL << OPB_SHIFT(list))) >> OPB_SHIFT(list))
+#define REGION_X(x) (((x)&63) << 2)
+#define REGION_Y(y) (((y)&63) << 8)
 #define REGION_LAST_TILE_SHIFT 31
 #define REGION_LAST_TILE (1UL << REGION_LAST_TILE_SHIFT)
 #define REGION_KEEP_Z 0x40000000
@@ -300,10 +300,12 @@ extern KMBOOLEAN gkmCopyTransToPunchthrough;
 extern KMINT32 kmiWriteRegister(KMDWORD reg, KMDWORD value);
 extern KMINT32 kmiCopyToPVRMemory(void *dst, void *src, KMDWORD size);
 extern void kmiInitializeDMA(void);
-void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index, KMINT32 unused, KMINT32 bank, KMDWORD order);
+void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index, KMINT32 unused,
+                          KMINT32 bank, KMDWORD order);
 void kmiInitializeTA(void);
 void kmiResetTA(void);
-void kmiSetTAEnvironment(KMDWORD region_array, KMDWORD object_list, KMDWORD isp_params, KMDWORD tsp_params, KMDWORD options, KMDWORD unused);
+void kmiSetTAEnvironment(KMDWORD region_array, KMDWORD object_list, KMDWORD isp_params,
+                         KMDWORD tsp_params, KMDWORD options, KMDWORD unused);
 KMDWORD kmi_get_opb_size(KMDWORD tiles);
 void kmi_set_ta_registers(KMDWORD width, KMDWORD height, KMDWORD bank);
 KMDWORD kmiCreateDummyTranslucentObject(KMDWORD offset, KMDWORD base);
@@ -333,20 +335,14 @@ void kmi_set_ta_registers(KMDWORD width, KMDWORD height, KMDWORD bank)
     kmiWriteRegister(TA_ISP_BASE, kmiDeviceExtension.ta_bank[bank].isp_base);
     kmiWriteRegister(TA_ISP_LIMIT, kmiDeviceExtension.ta_bank[bank].isp_limit);
     kmiWriteRegister(TA_GLOB_TILE_CLIP, ((height - 1) << 16) + width - 1);
-    sizes = ((kmiDeviceExtension.opaque_opb & 3)
-             << ALLOC_SHIFT(KM_OPAQUE_POLYGON)) |
-            ((kmiDeviceExtension.opaque_modifier_opb & 3)
-             << ALLOC_SHIFT(KM_OPAQUE_MODIFIER)) |
-            ((kmiDeviceExtension.translucent_opb & 3)
-             << ALLOC_SHIFT(KM_TRANS_POLYGON)) |
-            ((kmiDeviceExtension.translucent_modifier_opb & 3)
-             << ALLOC_SHIFT(KM_TRANS_MODIFIER));
+    sizes = ((kmiDeviceExtension.opaque_opb & 3) << ALLOC_SHIFT(KM_OPAQUE_POLYGON)) |
+            ((kmiDeviceExtension.opaque_modifier_opb & 3) << ALLOC_SHIFT(KM_OPAQUE_MODIFIER)) |
+            ((kmiDeviceExtension.translucent_opb & 3) << ALLOC_SHIFT(KM_TRANS_POLYGON)) |
+            ((kmiDeviceExtension.translucent_modifier_opb & 3) << ALLOC_SHIFT(KM_TRANS_MODIFIER));
 
     if (kmiDeviceExtension.core == 6) {
-        sizes |= (kmiDeviceExtension.opb_downward & 1)
-                 << ALLOC_DOWNWARD_SHIFT_CORE6;
-        sizes |= (kmiDeviceExtension.punchthrough_opb & 3)
-                 << ALLOC_SHIFT(KM_PUNCHTHROUGH_POLYGON);
+        sizes |= (kmiDeviceExtension.opb_downward & 1) << ALLOC_DOWNWARD_SHIFT_CORE6;
+        sizes |= (kmiDeviceExtension.punchthrough_opb & 3) << ALLOC_SHIFT(KM_PUNCHTHROUGH_POLYGON);
     } else {
         sizes |= (kmiDeviceExtension.opb_downward & 1) << ALLOC_DOWNWARD_SHIFT;
     }
@@ -383,8 +379,8 @@ KMDWORD kmiCreateDummyTranslucentObject(KMDWORD offset, KMDWORD base)
     return offset;
 }
 
-void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index,
-                          KMINT32 unused, KMINT32 bank, KMDWORD order)
+void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index, KMINT32 unused,
+                          KMINT32 bank, KMDWORD order)
 {
     struct region_tile first;
     struct region_tile second;
@@ -431,15 +427,13 @@ void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index,
     }
     tiles = width * height;
     array_bytes = tiles * sizeof(struct region_tile);
-    destination = (char *)kmiDeviceExtension.ta_bank[bank].region_base +
-                  (index * array_bytes);
+    destination = (char *)kmiDeviceExtension.ta_bank[bank].region_base + (index * array_bytes);
 
     if (1) { /* SHC regalloc barrier */
         if ((kmiDeviceExtension.capabilities & KMI_CAP_TWO_ENTRIES) &&
             kmiDeviceExtension.dummy_translucent) {
             dummy_list = kmiCreateDummyTranslucentObject(
-                kmiDeviceExtension.ta_bank[bank].region_base +
-                    (array_bytes * 4),
+                kmiDeviceExtension.ta_bank[bank].region_base + (array_bytes * 4),
                 kmiDeviceExtension.ta_bank[bank].start);
             opaque_dummy = kmiDeviceExtension.opaque_opb == 0 &&
                            kmiDeviceExtension.translucent_opb != 0 && presort;
@@ -471,25 +465,20 @@ void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index,
         punchthrough_empty = 0;
     }
     opaque_stride = k_kmi_opb_sizes[kmiDeviceExtension.opaque_opb] * 4;
-    opaque_modifier_stride =
-        k_kmi_opb_sizes[kmiDeviceExtension.opaque_modifier_opb] * 4;
+    opaque_modifier_stride = k_kmi_opb_sizes[kmiDeviceExtension.opaque_modifier_opb] * 4;
     translucent_stride = k_kmi_opb_sizes[kmiDeviceExtension.translucent_opb] * 4;
-    translucent_modifier_stride =
-        k_kmi_opb_sizes[kmiDeviceExtension.translucent_modifier_opb] * 4;
+    translucent_modifier_stride = k_kmi_opb_sizes[kmiDeviceExtension.translucent_modifier_opb] * 4;
     punchthrough_stride = k_kmi_opb_sizes[kmiDeviceExtension.punchthrough_opb] * 4;
 
     opaque_start = kmiDeviceExtension.ta_bank[bank].ol_base;
     opaque_modifier_start =
         opaque_start + (k_kmi_opb_sizes[kmiDeviceExtension.opaque_opb] * tiles * 4);
-    translucent_start =
-        opaque_modifier_start +
-        (k_kmi_opb_sizes[kmiDeviceExtension.opaque_modifier_opb] * tiles * 4);
+    translucent_start = opaque_modifier_start +
+                        (k_kmi_opb_sizes[kmiDeviceExtension.opaque_modifier_opb] * tiles * 4);
     translucent_modifier_start =
-        translucent_start +
-        (k_kmi_opb_sizes[kmiDeviceExtension.translucent_opb] * tiles * 4);
-    punchthrough_start =
-        translucent_modifier_start +
-        (k_kmi_opb_sizes[kmiDeviceExtension.translucent_modifier_opb] * tiles * 4);
+        translucent_start + (k_kmi_opb_sizes[kmiDeviceExtension.translucent_opb] * tiles * 4);
+    punchthrough_start = translucent_modifier_start +
+                         (k_kmi_opb_sizes[kmiDeviceExtension.translucent_modifier_opb] * tiles * 4);
     i = 0;
     last = tiles - 1;
     presort_bit = (presort & 1) << REGION_PRESORT_SHIFT;
@@ -515,24 +504,21 @@ void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index,
             clipped = LIST_EMPTY;
         }
         tile = (y * kmiDeviceExtension.tiles_x) + x;
-        first.control = ((KMDWORD)(i == last) << REGION_LAST_TILE_SHIFT) |
-                        REGION_Y(y) | REGION_X(x) | presort_bit;
-        first.opaque =
-            ((opaque_stride * tile) + opaque_start) | opaque_empty | clipped;
-        first.opaque_modifier =
-            ((opaque_modifier_stride * tile) + opaque_modifier_start) |
-            opaque_modifier_empty | clipped;
-        first.translucent = ((translucent_stride * tile) + translucent_start) |
-                            translucent_empty | clipped;
-        first.translucent_modifier = ((translucent_modifier_stride * tile) +
-                                      translucent_modifier_start) |
-                                     translucent_modifier_empty | clipped;
+        first.control = ((KMDWORD)(i == last) << REGION_LAST_TILE_SHIFT) | REGION_Y(y) |
+                        REGION_X(x) | presort_bit;
+        first.opaque = ((opaque_stride * tile) + opaque_start) | opaque_empty | clipped;
+        first.opaque_modifier = ((opaque_modifier_stride * tile) + opaque_modifier_start) |
+                                opaque_modifier_empty | clipped;
+        first.translucent =
+            ((translucent_stride * tile) + translucent_start) | translucent_empty | clipped;
+        first.translucent_modifier =
+            ((translucent_modifier_stride * tile) + translucent_modifier_start) |
+            translucent_modifier_empty | clipped;
         if (gkmCopyTransToPunchthrough) {
             first.punchthrough = first.translucent;
         } else {
             first.punchthrough =
-                ((punchthrough_stride * tile) + punchthrough_start) |
-                punchthrough_empty | clipped;
+                ((punchthrough_stride * tile) + punchthrough_start) | punchthrough_empty | clipped;
         }
         if (kmiDeviceExtension.another_modifier) {
             if (kmiDeviceExtension.another_modifier_list == 1) {
@@ -579,12 +565,9 @@ void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index,
                 fourth.punchthrough = LIST_EMPTY;
                 cursor = destination + (i * sizeof(struct region_tile) * 4);
                 kmiCopyToPVRMemory(cursor, &first, sizeof first);
-                kmiCopyToPVRMemory(cursor + sizeof first, &second,
-                                   sizeof second);
-                kmiCopyToPVRMemory(cursor + (sizeof first * 2), &third,
-                                   sizeof third);
-                kmiCopyToPVRMemory(cursor + (sizeof first * 3), &fourth,
-                                   sizeof fourth);
+                kmiCopyToPVRMemory(cursor + sizeof first, &second, sizeof second);
+                kmiCopyToPVRMemory(cursor + (sizeof first * 2), &third, sizeof third);
+                kmiCopyToPVRMemory(cursor + (sizeof first * 3), &fourth, sizeof fourth);
             } else {
 
                 second.control = first.control;
@@ -600,8 +583,7 @@ void kmiCreateRegionArray(KMDWORD width, KMDWORD height, KMDWORD index,
                 second.punchthrough = LIST_EMPTY;
                 cursor = destination + (i * sizeof(struct region_tile) * 2);
                 kmiCopyToPVRMemory(cursor, &first, sizeof first);
-                kmiCopyToPVRMemory(cursor + sizeof first, &second,
-                                   sizeof second);
+                kmiCopyToPVRMemory(cursor + sizeof first, &second, sizeof second);
             }
         } else {
             cursor = destination + (i * sizeof(struct region_tile));
@@ -628,9 +610,8 @@ void kmiInitializeTA(void)
     kmiDeviceExtension.opb_downward = 1;
 }
 
-void kmiSetTAEnvironment(KMDWORD region_array, KMDWORD object_list,
-                         KMDWORD isp_params, KMDWORD tsp_params,
-                         KMDWORD options, KMDWORD unused)
+void kmiSetTAEnvironment(KMDWORD region_array, KMDWORD object_list, KMDWORD isp_params,
+                         KMDWORD tsp_params, KMDWORD options, KMDWORD unused)
 {
     KMDWORD order;
     KMDWORD bytes;
@@ -642,46 +623,38 @@ void kmiSetTAEnvironment(KMDWORD region_array, KMDWORD object_list,
     } else {
         order = BY_ROWS;
     }
-    kmiDeviceExtension.opb_downward =
-        (options & OPB_DOWNWARD) >> OPB_DOWNWARD_SHIFT;
+    kmiDeviceExtension.opb_downward = (options & OPB_DOWNWARD) >> OPB_DOWNWARD_SHIFT;
     kmiDeviceExtension.opaque_opb = OPB_CODE(options, KM_OPAQUE_POLYGON);
-    kmiDeviceExtension.opaque_modifier_opb =
-        OPB_CODE(options, KM_OPAQUE_MODIFIER);
+    kmiDeviceExtension.opaque_modifier_opb = OPB_CODE(options, KM_OPAQUE_MODIFIER);
     kmiDeviceExtension.translucent_opb = OPB_CODE(options, KM_TRANS_POLYGON);
-    kmiDeviceExtension.translucent_modifier_opb =
-        OPB_CODE(options, KM_TRANS_MODIFIER);
-    kmiDeviceExtension.punchthrough_opb =
-        OPB_CODE(options, KM_PUNCHTHROUGH_POLYGON);
+    kmiDeviceExtension.translucent_modifier_opb = OPB_CODE(options, KM_TRANS_MODIFIER);
+    kmiDeviceExtension.punchthrough_opb = OPB_CODE(options, KM_PUNCHTHROUGH_POLYGON);
     kmiDeviceExtension.isp_bytes = (kmiDeviceExtension.ta_buffer_size >> 2) * 3;
     bytes = kmi_get_opb_size(kmiDeviceExtension.tiles_x * kmiDeviceExtension.tiles_y);
     for (bank = 0; bank < 2; bank++) {
 
         kmiDeviceExtension.ta_bank[bank].region_base =
-            kmiDeviceExtension.ta_bank[bank].start +
-            kmiDeviceExtension.ta_buffer_size;
+            kmiDeviceExtension.ta_bank[bank].start + kmiDeviceExtension.ta_buffer_size;
         if (kmiDeviceExtension.capabilities & KMI_CAP_TWO_ENTRIES) {
             if (kmiDeviceExtension.dummy_translucent) {
-                kmiDeviceExtension.ta_bank[bank].region_base -=
-                    sizeof(struct dummy_object);
-                kmiDeviceExtension.ta_bank[bank].region_base -=
-                    kmiDeviceExtension.tiles_x * kmiDeviceExtension.tiles_y *
-                    sizeof(struct region_tile) * 4;
+                kmiDeviceExtension.ta_bank[bank].region_base -= sizeof(struct dummy_object);
+                kmiDeviceExtension.ta_bank[bank].region_base -= kmiDeviceExtension.tiles_x *
+                                                                kmiDeviceExtension.tiles_y *
+                                                                sizeof(struct region_tile) * 4;
             } else {
-                kmiDeviceExtension.ta_bank[bank].region_base -=
-                    kmiDeviceExtension.tiles_x * kmiDeviceExtension.tiles_y *
-                    sizeof(struct region_tile) * 2;
+                kmiDeviceExtension.ta_bank[bank].region_base -= kmiDeviceExtension.tiles_x *
+                                                                kmiDeviceExtension.tiles_y *
+                                                                sizeof(struct region_tile) * 2;
             }
         } else {
-            kmiDeviceExtension.ta_bank[bank].region_base -=
-                kmiDeviceExtension.tiles_x * kmiDeviceExtension.tiles_y *
-                sizeof(struct region_tile);
+            kmiDeviceExtension.ta_bank[bank].region_base -= kmiDeviceExtension.tiles_x *
+                                                            kmiDeviceExtension.tiles_y *
+                                                            sizeof(struct region_tile);
         }
 
         if (!kmiDeviceExtension.opb_downward) {
             kmiDeviceExtension.ta_bank[bank].ol_base =
-                (kmiDeviceExtension.ta_bank[bank].start +
-                 kmiDeviceExtension.isp_bytes) &
-                ~31UL;
+                (kmiDeviceExtension.ta_bank[bank].start + kmiDeviceExtension.isp_bytes) & ~31UL;
             kmiDeviceExtension.ta_bank[bank].ol_limit =
                 (kmiDeviceExtension.ta_bank[bank].region_base - bytes) & ~127UL;
             kmiDeviceExtension.ta_bank[bank].next_opb_init =
@@ -690,22 +663,16 @@ void kmiSetTAEnvironment(KMDWORD region_array, KMDWORD object_list,
             kmiDeviceExtension.ta_bank[bank].ol_base =
                 (kmiDeviceExtension.ta_bank[bank].region_base - bytes) & ~127UL;
             kmiDeviceExtension.ta_bank[bank].ol_limit =
-                (kmiDeviceExtension.ta_bank[bank].start +
-                 kmiDeviceExtension.isp_bytes) &
-                ~31UL;
+                (kmiDeviceExtension.ta_bank[bank].start + kmiDeviceExtension.isp_bytes) & ~31UL;
             kmiDeviceExtension.ta_bank[bank].next_opb_init =
                 kmiDeviceExtension.ta_bank[bank].ol_base;
         }
-        kmiDeviceExtension.ta_bank[bank].isp_base =
-            kmiDeviceExtension.ta_bank[bank].start;
+        kmiDeviceExtension.ta_bank[bank].isp_base = kmiDeviceExtension.ta_bank[bank].start;
         kmiDeviceExtension.ta_bank[bank].isp_limit =
-            kmiDeviceExtension.ta_bank[bank].start +
-            kmiDeviceExtension.isp_bytes - 256;
+            kmiDeviceExtension.ta_bank[bank].start + kmiDeviceExtension.isp_bytes - 256;
     }
-    kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y,
-                         0, 1, 0, order);
-    kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y,
-                         0, 1, 1, order);
+    kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y, 0, 1, 0, order);
+    kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y, 0, 1, 1, order);
 }
 
 void kmiResetTA(void)

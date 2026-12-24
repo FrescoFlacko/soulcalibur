@@ -178,7 +178,10 @@ int ovLibGetLibIf(int a4)
     return *(int *)(a4 + 0x0);
 }
 
-typedef struct { char pad[4]; signed char first, second; } Header;
+typedef struct {
+    char pad[4];
+    signed char first, second;
+} Header;
 
 /* ov_lib_get_version_bytes */
 void ovLibGetVersion(Header *p, signed char *first, signed char *second)
@@ -211,7 +214,7 @@ int ov_lib_register_list(OvLibList *list)
     if (memcmp(list->ent[0].uuid, start, 16) != 0) {
         return -1;
     }
-    for (i = 1; ; i++) {
+    for (i = 1;; i++) {
         ent = &list->ent[i];
         if (memcmp(ent->uuid, end, 16) == 0) {
             break;
@@ -231,7 +234,7 @@ int ovMdlDeleteTbl(OvLibList *list)
     if (memcmp(list->ent[0].uuid, start, 16) != 0) {
         return -1;
     }
-    for (i = 1; ; i++) {
+    for (i = 1;; i++) {
         ent = &list->ent[i];
         if (memcmp(ent->uuid, end, 16) == 0) {
             break;

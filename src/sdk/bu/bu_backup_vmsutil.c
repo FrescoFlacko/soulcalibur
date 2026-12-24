@@ -37,8 +37,7 @@ struct image_header {
 extern Uint32 vms_icon_sizes[3 + 1];
 extern Uint32 vms_visual_sizes[3 + 1];
 int buMakeBackupFileImage(void *buffer, const BUS_BACKUPFILEHEADER *header);
-int buCalcBackupFileSize(unsigned int icon_num, unsigned int visual_type,
-                            unsigned int save_size);
+int buCalcBackupFileSize(unsigned int icon_num, unsigned int visual_type, unsigned int save_size);
 int buAnalyzeBackupFileImage(BUS_BACKUPFILEHEADER *header, void *buffer);
 unsigned short buCalcCRC(const void *buffer, unsigned int size);
 
@@ -70,8 +69,7 @@ int buMakeBackupFileImage(void *buffer, const BUS_BACKUPFILEHEADER *header)
     if (header->icon_data == ((void *)0)) {
         return ((Sint32)0xffffff00);
     }
-    if (header->visual_type != 0 &&
-        header->visual_data == ((void *)0)) {
+    if (header->visual_type != 0 && header->visual_data == ((void *)0)) {
         return ((Sint32)0xffffff00);
     }
     image = buffer;
@@ -105,14 +103,12 @@ int buMakeBackupFileImage(void *buffer, const BUS_BACKUPFILEHEADER *header)
     }
     icon_bytes = vms_icon_sizes[header->icon_num & 3];
     visual_bytes = vms_visual_sizes[header->visual_type & 3];
-    size = icon_bytes + visual_bytes + header->save_size +
-           sizeof(struct image_header);
+    size = icon_bytes + visual_bytes + header->save_size + sizeof(struct image_header);
     image->icon_speed = header->icon_speed;
     image->icon_num = header->icon_num;
     palette_offset = 96;
     icon_offset = sizeof(struct image_header);
-    if (header->visual_type == 0 ||
-        header->visual_data == ((void *)0)) {
+    if (header->visual_type == 0 || header->visual_data == ((void *)0)) {
         image->visual_type = 0;
         visual_offset = 0;
     } else {
@@ -128,27 +124,23 @@ int buMakeBackupFileImage(void *buffer, const BUS_BACKUPFILEHEADER *header)
     }
     if (icon_bytes) {
         mem_copy_aligned((char *)buffer + palette_offset, header->icon_palette,
-               sizeof(image->palette));
+                         sizeof(image->palette));
         mem_copy_aligned((char *)buffer + icon_offset, header->icon_data, icon_bytes);
     }
     if (visual_bytes) {
-        mem_copy_aligned((char *)buffer + visual_offset, header->visual_data,
-               visual_bytes);
+        mem_copy_aligned((char *)buffer + visual_offset, header->visual_data, visual_bytes);
     }
     if (header->save_size) {
-        mem_copy_aligned((char *)buffer + save_offset, header->save_data,
-               header->save_size);
+        mem_copy_aligned((char *)buffer + save_offset, header->save_data, header->save_size);
     }
     if (size % 512) {
-        memset((char *)buffer + size, 0,
-               512 - (size % 512));
+        memset((char *)buffer + size, 0, 512 - (size % 512));
     }
     image->crc = buCalcCRC(buffer, size);
     return (size / 512) + ((size % 512) ? 1 : 0);
 }
 
-int buCalcBackupFileSize(unsigned int icon_num, unsigned int visual_type,
-                            unsigned int save_size)
+int buCalcBackupFileSize(unsigned int icon_num, unsigned int visual_type, unsigned int save_size)
 {
     Uint32 size;
     if (icon_num == 0) {
@@ -191,8 +183,7 @@ int buAnalyzeBackupFileImage(BUS_BACKUPFILEHEADER *header, void *buffer)
     }
     icon_bytes = vms_icon_sizes[image->icon_num];
     visual_bytes = vms_visual_sizes[image->visual_type];
-    size = icon_bytes + visual_bytes + image->save_size +
-           sizeof(struct image_header);
+    size = icon_bytes + visual_bytes + image->save_size + sizeof(struct image_header);
     if (size > 0xe1000) {
         return ((Sint32)0xffffff21);
     }

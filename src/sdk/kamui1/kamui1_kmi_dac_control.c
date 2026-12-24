@@ -80,8 +80,9 @@ extern volatile struct kmi_device_extension kmiDeviceExtension;
 #define KM_PIXEL_DOUBLE 0x10
 #define KM_HEIGHT_480 0x20
 #define KMI_FIELD_MODES 0x2c
-#define KMI_TWO_FIELDS ((DEVICE.display_mode & KM_VGA) == KM_VGA ? 0 : (DEVICE.display_mode & KMI_FIELD_MODES) ? 1 : 0)
-#define PACK_PAIR(low, high) (((low) & 0x7ff) | (((high) & 0x7ff) << 16))
+#define KMI_TWO_FIELDS \
+    ((DEVICE.display_mode & KM_VGA) == KM_VGA ? 0 : (DEVICE.display_mode & KMI_FIELD_MODES) ? 1 : 0)
+#define PACK_PAIR(low, high) (((low)&0x7ff) | (((high)&0x7ff) << 16))
 extern KMDWORD kmiReadRegister(int reg);
 extern int kmiVerifyWriteRegister(int reg, KMDWORD value);
 
@@ -90,32 +91,28 @@ void kmiDACControl(struct display_setup display)
     DEVICE.origin_x = display.origin_x;
     DEVICE.origin_y1 = display.origin_y1;
     DEVICE.origin_y2 = display.origin_y2;
-    DEVICE.sync_control =
-        display.scan.master_hsync | (display.scan.master_vsync << 1) |
-        (display.scan.master_csync << 2) | (display.scan.sync_lock << 3) |
-        (display.scan.interlace << 4) | (display.scan.second_field_only << 5) |
-        (display.scan.ntsc << 6) | (display.scan.pal << 7) |
-        (display.scan.drive_sync << 8) | (display.scan.composite_on_hsync << 9);
+    DEVICE.sync_control = display.scan.master_hsync | (display.scan.master_vsync << 1) |
+                          (display.scan.master_csync << 2) | (display.scan.sync_lock << 3) |
+                          (display.scan.interlace << 4) | (display.scan.second_field_only << 5) |
+                          (display.scan.ntsc << 6) | (display.scan.pal << 7) |
+                          (display.scan.drive_sync << 8) | (display.scan.composite_on_hsync << 9);
     DEVICE.hblank = PACK_PAIR(display.scan.hblank_start, display.scan.hblank_end);
     DEVICE.hblank_interrupt = (display.scan.hblank_start & 0x7ff) << 16;
     DEVICE.sync_load = PACK_PAIR(display.scan.line_clocks, display.scan.lines);
     DEVICE.vblank = PACK_PAIR(display.scan.vblank_start, display.scan.vblank_end);
-    DEVICE.vblank_interrupt = PACK_PAIR(display.scan.vblank_start_interrupt,
-                                        display.scan.vblank_end_interrupt);
-    DEVICE.sync_width = (display.scan.hsync_width & 127) |
-                        ((display.scan.vsync_width & 15) << 8) |
+    DEVICE.vblank_interrupt =
+        PACK_PAIR(display.scan.vblank_start_interrupt, display.scan.vblank_end_interrupt);
+    DEVICE.sync_width = (display.scan.hsync_width & 127) | ((display.scan.vsync_width & 15) << 8) |
                         ((display.scan.broad_width & 0x3ff) << 12) |
                         ((display.scan.equalize_width & 127) << 22);
-    DEVICE.video_control = (display.scan.hsync_polarity & 1) |
-                           ((display.scan.vsync_polarity & 1) << 1) |
-                           ((display.scan.blank_polarity & 1) << 2) |
-                           ((display.scan.blank_output & 1) << 3) |
-                           ((display.scan.field_source & 15) << 4) |
-                           ((display.scan.repeat_pixels & 1) << 8) |
-                           ((display.scan.pixel_delay & 63) << 16);
+    DEVICE.video_control =
+        (display.scan.hsync_polarity & 1) | ((display.scan.vsync_polarity & 1) << 1) |
+        ((display.scan.blank_polarity & 1) << 2) | ((display.scan.blank_output & 1) << 3) |
+        ((display.scan.field_source & 15) << 4) | ((display.scan.repeat_pixels & 1) << 8) |
+        ((display.scan.pixel_delay & 63) << 16);
     DEVICE.video_start_x = DEVICE.origin_x + DEVICE.offset_x;
-    DEVICE.video_start_y = (DEVICE.origin_y1 + DEVICE.offset_y) |
-                           ((DEVICE.origin_y2 + DEVICE.offset_y) << 16);
+    DEVICE.video_start_y =
+        (DEVICE.origin_y1 + DEVICE.offset_y) | ((DEVICE.origin_y2 + DEVICE.offset_y) << 16);
     if (DEVICE.capabilities & KMI_CAP_SYNC_STATUS) {
         while (!(kmiReadRegister(0x10c) & 0x3ff)) {
         }

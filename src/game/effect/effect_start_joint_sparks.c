@@ -1,26 +1,35 @@
 /* @unit 8c0b3ce0-8c0b3ea0 -round=zero -speed */
+/* Starts sparks that leave a joint along one of its axes. */
+#include "game/sc_ui_defs.h"
 
-typedef struct { float x, y, z; } Vec3;
-typedef struct { float m[3][4]; float x, y, z, w; } Mtx;
+typedef struct {
+    float x, y, z;
+} Vec3;
+typedef struct {
+    float m[3][4];
+    float x, y, z, w;
+} Mtx;
 
 typedef struct Node {
     struct Node *prev, *next;
     int unk_08[8];
-} Node;                             /* 0x28 bytes */
+} Node; /* 0x28 bytes */
 
-typedef struct { int unk_00[4]; } Style;
+typedef struct {
+    int unk_00[4];
+} Style;
 
 typedef struct {
     Node *free;
     Node *used;
     Node *tail;
     Node node[64];
-    char *fighter;                  /* 0xA0C */
+    char *fighter; /* 0xA0C */
     Mtx matrix;
-    Style *style;                   /* 0xA50 */
+    Style *style; /* 0xA50 */
     int count;
     int active;
-    int kind;                       /* 0xA5C */
+    int kind; /* 0xA5C */
     int time;
     int flags;
     int ground;
@@ -60,7 +69,7 @@ void effect_start_joint_sparks(char *fighter, int packed)
         one = 1;
         list->count = ((one & (flags >> 11)) + one) * 16;
         list->time = (one + (flags & 31)) * 4;
-        list->ground = AT(float, fighter, 31420) / 4096.0f;
+        list->ground = AT(float, fighter, 31420) / SC_FIXED_ONE;
         list->flags = 7 & (flags >> 8);
         kind = 7 & (flags >> 5);
         list->kind = g_joint_spark_bones[kind];

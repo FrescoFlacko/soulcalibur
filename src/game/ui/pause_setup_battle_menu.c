@@ -1,5 +1,7 @@
 /* @unit 8c032640-8c032700 -round=zero -speed */
+/* Picks the pause menu for the rules of a fight; survival and time attack cannot pause. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
 
 void pause_setup_noop_stub(void)
 {
@@ -16,24 +18,24 @@ void pause_setup_battle_menu(void)
     sys->pause_menu_type = 0;
     g_pause_menu_type = 0;
     switch (g_match.rule) {
-    case 4:
-    case 5:
-    case 2:
+    case SC_RULE_SURVIVAL:
+    case SC_RULE_EXTRA_SURVIVAL:
+    case SC_RULE_TIME_ATTACK:
         sys->pause_allowed = 0;
         break;
-    case 6:
+    case SC_RULE_PRACTICE:
         sys->pause_menu_type = 1;
         break;
-    case 12:
+    case SC_RULE_BATTLE_THEATER:
         sys->pause_menu_type = 4;
         break;
-    case 8:
+    case SC_RULE_MISSION:
         sys->pause_menu_type = 3;
         break;
-    case 11:
+    case SC_RULE_EXHIBITION_THEATER:
         sys->pause_menu_type = 2;
         break;
-    case 13:
+    case SC_RULE_CHARACTER_PROFILES:
         sys->pause_allowed = 0;
         break;
     }

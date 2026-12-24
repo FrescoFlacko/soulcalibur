@@ -1,4 +1,6 @@
 /* @unit 8c0e0000-8c0e01e0 -round=zero -speed */
+/* Opening: the camera that follows a fighter and the one that circles a head; the others are
+   empty. */
 #include "game/opening_scene.h"
 
 int opening_fade_in_camera_step_stub(void)
@@ -31,51 +33,51 @@ int opening_head_orbit_camera_init(void)
     return 0;
 }
 
-int opening_head_orbit_camera_step(Fighter *p, SceneState *s, float frame)
+int opening_head_orbit_camera_step(Fighter *fighter, SceneState *scene, float frame)
 {
-    CameraState *c = &g_camera_state;
-    Mtx *m = (Mtx *)p->model->pose_matrices + 4;
-    float k, d;
+    CameraState *camera = &g_camera_state;
+    Mtx *chest = (Mtx *)fighter->model->pose_matrices + 4;
+    float k, distance;
 
-    d = 0.05f;
+    distance = 0.05f;
     if (frame < 1.0f) {
-        c->mode = 16;
-        c->target_x = 0.0f;
-        c->target_y = 0.0f;
-        c->target_z = 1.0f;
-        c->yaw = 0.0f;
-        c->pitch = 0.0f;
-        c->distance = d;
+        camera->mode = 16;
+        camera->target_x = 0.0f;
+        camera->target_y = 0.0f;
+        camera->target_z = 1.0f;
+        camera->yaw = 0.0f;
+        camera->pitch = 0.0f;
+        camera->distance = distance;
         return 0;
     }
     if (frame < 5.0f) {
-        Mtx *h = (Mtx *)(p->model->pose_matrices + 0x1840);
-        c->mode = 16;
-        c->target_x = h->m30;
-        c->target_y = h->m31;
-        c->target_z = h->m32;
-        c->yaw = 0.0f;
-        c->pitch = 0.0f;
-        c->distance = d;
+        Mtx *head = (Mtx *)(fighter->model->pose_matrices + 0x1840);
+        camera->mode = 16;
+        camera->target_x = head->m30;
+        camera->target_y = head->m31;
+        camera->target_z = head->m32;
+        camera->yaw = 0.0f;
+        camera->pitch = 0.0f;
+        camera->distance = distance;
         return 0;
     }
     if (frame < 19.0f) {
-        c->mode = 16;
-        c->distance += 0.1f;
+        camera->mode = 16;
+        camera->distance += 0.1f;
     }
     if (!(frame < 39.0f) && frame < 159.0f) {
-        c->mode = 16;
-        c->distance += 0.02f;
-        c->roll = 0.0f;
-        c->pitch += 0.000278f;
-        c->yaw += 0.008333333f;
+        camera->mode = 16;
+        camera->distance += 0.02f;
+        camera->roll = 0.0f;
+        camera->pitch += 0.000278f;
+        camera->yaw += 0.008333333f;
     }
     if (!(frame < 159.0f) && frame < 355.0f) {
         k = (frame - 159.0f) / 200.0f;
-        c->target_x = m->m30 * k + c->target_x * (1.0f - k);
-        c->target_y = m->m31 * k + c->target_y * (1.0f - k);
-        c->target_z = m->m32 * k + c->target_z * (1.0f - k);
-        c->distance -= 0.018f;
+        camera->target_x = chest->m30 * k + camera->target_x * (1.0f - k);
+        camera->target_y = chest->m31 * k + camera->target_y * (1.0f - k);
+        camera->target_z = chest->m32 * k + camera->target_z * (1.0f - k);
+        camera->distance -= 0.018f;
     }
     if (!(frame < 355.0f))
         return 1;

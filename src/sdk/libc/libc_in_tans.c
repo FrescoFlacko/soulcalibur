@@ -3,7 +3,12 @@
 #define FLOAT_EXPONENT 0x7f800000
 #define FLOAT_FRACTION_BITS 23
 #define FLOAT_BIAS 127
-enum { CLASS_NAN = 1, CLASS_INFINITE = 2, CLASS_ZERO = 4, CLASS_NEGATIVE = 8 };
+enum {
+    CLASS_NAN = 1,
+    CLASS_INFINITE = 2,
+    CLASS_ZERO = 4,
+    CLASS_NEGATIVE = 8
+};
 extern const float _IFNANS;
 extern const float _IFONES;
 extern const float _IFZEROS;
@@ -50,10 +55,9 @@ static float polynomial(float x, const float *coefficient, int degree)
    the remainder's square, highest power first. */
 float _in_tans(float x)
 {
-    static const float sine_terms[] = {
-        -36.206127F, 6942.333F, -270371.7F, 2027025.0F};
-    static const float cosine_terms[] = {
-        1.0098523F, -632.05743F, 52021.23F, -946046.7F, 2027025.0F};
+    static const float sine_terms[] = {-36.206127F, 6942.333F, -270371.7F, 2027025.0F};
+    static const float cosine_terms[] = {1.0098523F, -632.05743F, 52021.23F, -946046.7F,
+                                         2027025.0F};
     float result;
     unsigned int octant;
     float reduced;
@@ -70,8 +74,8 @@ float _in_tans(float x)
     }
     reduced = _in_fmods(x, _QUOPAIS, &octant);
     octant &= 3;
-    if ((((*(int *)&reduced & FLOAT_EXPONENT) >> FLOAT_FRACTION_BITS) -
-         FLOAT_BIAS) <= -FLOAT_BIAS) {
+    if ((((*(int *)&reduced & FLOAT_EXPONENT) >> FLOAT_FRACTION_BITS) - FLOAT_BIAS) <=
+        -FLOAT_BIAS) {
         switch (octant) {
         case 0:
             result = _IFZEROS;

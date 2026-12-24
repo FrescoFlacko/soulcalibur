@@ -1,5 +1,7 @@
 /* @unit 8c01cc60-8c01cd20 -round=zero -speed */
+/* Shows or hides the screen, stops all sound, and counts the active fighters. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
 
 extern Fighter g_fighters[2];
 extern System g_system;
@@ -12,7 +14,7 @@ extern void kmSetPixelClipping(int x0, int y0, int x1, int y1);
 void screen_set_visible(int on)
 {
     if (on)
-        kmSetPixelClipping(0, 0, 640, 480);
+        kmSetPixelClipping(0, 0, SC_SCREEN_WIDTH, SC_SCREEN_HEIGHT);
     else
         kmSetPixelClipping(0, 0, 0, 0);
 }
@@ -27,13 +29,13 @@ void sound_stop_everything(void)
 
 void fighter_count_active(void)
 {
-    Fighter *p;
+    Fighter *fighter;
     int size = sizeof(Fighter);
 
     g_system.active_fighters = 0;
-    for (p = g_fighters; p < &g_fighters[2];) {
-        if (p->active)
+    for (fighter = g_fighters; fighter < &g_fighters[2];) {
+        if (fighter->active)
             g_system.active_fighters++;
-        p = (Fighter *)((char *)p + size);
+        fighter = (Fighter *)((char *)fighter + size);
     }
 }

@@ -1,25 +1,27 @@
 /* @unit 8c0df620-8c0df6e0 -round=zero -speed */
+/* Opening: puts a fighter at the place of a scene, and runs the camera between scenes. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 extern void opening_transition_camera_step(void);
 
-void opening_place_fighter(Fighter *p, SceneState *s)
+void opening_place_fighter(Fighter *fighter, SceneState *scene)
 {
-    p->px = s->fighter_pos.x;
-    p->py = s->fighter_pos.y;
-    p->pz = s->fighter_pos.z;
-    p->waist_turn = p->heading = 0.0f;
-    p->rx = s->fighter_rot.x;
-    p->ry = s->fighter_rot.y;
-    p->rz = s->fighter_rot.z;
+    fighter->px = scene->fighter_pos.x;
+    fighter->py = scene->fighter_pos.y;
+    fighter->pz = scene->fighter_pos.z;
+    fighter->waist_turn = fighter->heading = 0.0f;
+    fighter->rx = scene->fighter_rot.x;
+    fighter->ry = scene->fighter_rot.y;
+    fighter->rz = scene->fighter_rot.z;
 }
 
 void opening_update_transition_camera_task(void)
 {
-    Task *t = g_task_current;
-    SceneState *s = &g_opening_state;
+    Task *task = g_task_current;
+    SceneState *scene = &g_opening_state;
 
     opening_transition_camera_step();
-    if (t->param != s->cur)
-        task_destroy(t, 0);
+    if (task->param != scene->cur)
+        task_destroy(task, SC_TASK_END);
 }

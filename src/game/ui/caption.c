@@ -1,5 +1,12 @@
 /* @unit 8c01df60-8c01e340 -round=zero -speed */
+/* Captions: text at a place on the screen for a set time.  Also gets both fighters ready for a
+   round. */
 #include "game/battle.h"
+#include "game/sc_ui_defs.h"
+
+#define CAPTION_FREE 0 /* slot->state */
+#define CAPTION_FADES_OUT 1
+#define CAPTION_FADES_IN 2
 
 extern Slot g_caption_slots[32];
 extern Font g_text_layout;
@@ -22,92 +29,92 @@ extern void pose_overlay_clear();
 
 void caption_clear_all(void)
 {
-    Slot *p = g_caption_slots;
+    Slot *slot = g_caption_slots;
     int i;
 
-    for (i = 0; i < 32; i++, p++) {
-        p->state = 0;
-        p->alpha = 0.0f;
+    for (i = 0; i < 32; i++, slot++) {
+        slot->state = CAPTION_FREE;
+        slot->alpha = 0.0f;
     }
 }
 
-void caption_clear_from(int n)
+void caption_clear_from(int first)
 {
     int i;
-    Slot *p = &g_caption_slots[n];
+    Slot *slot = &g_caption_slots[first];
 
-    for (i = n; i < 32; i++, p++) {
-        p->state = 0;
-        p->alpha = 0.0f;
+    for (i = first; i < 32; i++, slot++) {
+        slot->state = CAPTION_FREE;
+        slot->alpha = 0.0f;
     }
 }
 
-void caption_set(char *text, int n, int color, float alpha)
+void caption_set(char *text, int index, int color, float alpha)
 {
-    Slot *p = &g_caption_slots[n];
+    Slot *slot = &g_caption_slots[index];
 
-    p->state = 1;
-    p->alpha = 0.0f;
-    p->color = color & 0xffffff;
-    p->target_alpha = alpha;
-    strcpy(p->text, text);
+    slot->state = CAPTION_FADES_OUT;
+    slot->alpha = 0.0f;
+    slot->color = color & 0xffffff;
+    slot->target_alpha = alpha;
+    strcpy(slot->text, text);
 }
 
-void caption_set_color(int n, int color)
+void caption_set_color(int index, int color)
 {
-    Slot *v0;
-    v0 = g_caption_slots + n;
-    (*v0).color = color & 0xffffff;
+    Slot *slot;
+    slot = g_caption_slots + index;
+    (*slot).color = color & 0xffffff;
 }
 
-void caption_show_at(int n, float x, float y)
+void caption_show_at(int index, float x, float y)
 {
-    Slot *p = &g_caption_slots[n];
+    Slot *slot = &g_caption_slots[index];
 
-    p->state = 2;
-    p->x = x;
-    p->y = y;
+    slot->state = CAPTION_FADES_IN;
+    slot->x = x;
+    slot->y = y;
 }
 
 void caption_update_all(void)
 {
-    float v0;
-    Slot *p = &g_caption_slots[1];
+    float no_alpha;
+    Slot *slot = &g_caption_slots[1];
     int i;
-    for (i = 1; i < 32; i++, p++) {
+    for (i = 1; i < 32; i++, slot++) {
         float step = 0.05f;
-        switch (p->state) {
-            case 0:
-                goto next;
-            case 2:
-                p->alpha += step;
-                p->alpha = (p->alpha > 1.0f) ? (1.0f) : (p->alpha);
-                p->state = 1;
-                break;
-            case 1:
-                p->alpha -= step;
-                if (p->alpha < 0.0f) {
-                v0 = 0.0f;
-                p->alpha = v0;
-                p->state = 0;
+        switch (slot->state) {
+        case CAPTION_FREE:
+            goto next;
+        case CAPTION_FADES_IN:
+            slot->alpha += step;
+            slot->alpha = (slot->alpha > 1.0f) ? (1.0f) : (slot->alpha);
+            slot->state = CAPTION_FADES_OUT;
+            break;
+        case CAPTION_FADES_OUT:
+            slot->alpha -= step;
+            if (slot->alpha < 0.0f) {
+                no_alpha = 0.0f;
+                slot->alpha = no_alpha;
+                slot->state = CAPTION_FREE;
             }
-                break;
+            break;
         }
-        if (p->alpha > 0.0f)
-            text_printf(k_fmt_caption_text, 1, 2000.00013f, p->x, p->y, p->color | (((int) (p->alpha * 255.0f)) << 24), p->text, 0);
-        next:
-        ;
+        if (slot->alpha > 0.0f)
+            text_printf(k_fmt_caption_text, 1, 2000.00013f, slot->x, slot->y,
+                        slot->color | (((int)(slot->alpha * SC_COLOR_MAX_F)) << 24), slot->text, 0);
+    next:;
     }
 }
 
-float font_get_centered_x(int n, float x)
+float font_get_centered_x(int glyph, float x)
 {
     Font *font = &g_text_layout;
 
-    return x - (float)font->glyph[n - 1].right_edge * font->scale * 0.5f;
+    return x - (float)font->glyph[glyph - 1].right_edge * font->scale * 0.5f;
 }
 
-void reward_set_play_points(int n)
+void reward_set_play_points(int points)
 {
     int k;
 
@@ -125,42 +132,46 @@ void reward_set_play_points(int n)
             k = 0;
         break;
     }
-    g_system_play_points = n * k;
+    g_system_play_points = points * k;
 }
 
 #pragma inline(reset)
-static void reset(Fighter *f)
+static void reset(Fighter *fighter)
 {
-    fighter_reset_run_buildup(f);
-    f->pending_damage = f->damage = f->down_time = f->pending_down_time = f->down_power = f->stun_time = f->unk_7E44 = f->stun_power = f->contact_blend = f->contact_blend_step = f->contact_decay_time = f->last_pos.w = f->continue_motion = f->turn_pending = f->landed = f->hold_distance_on = f->script_counter = 0;
-    f->track_scale = f->trackability = 1.0f;
-    f->reaction_move = -1;
-    f->guard_impact_move = -1;
-    f->form = 0;
-    f->eight_way_run_state = 0;
-    f->input_enabled = 1;
-    f->whip_extended = 0;
-    f->attack_phase = 0;
-    f->throw_role = 0;
-    f->guard = 0;
-    f->reaction = 0;
-    f->weapon_morph = 0.0f;
-    fighter_reset_action_state(f);
-    weapon_reset_form(f);
-    input_history_clear(f, 0);
-    fighter_clear_velocity(f);
-    pose_overlay_clear(f);
+    fighter_reset_run_buildup(fighter);
+    fighter->pending_damage = fighter->damage = fighter->down_time = fighter->pending_down_time =
+        fighter->down_power = fighter->stun_time = fighter->unk_7E44 = fighter->stun_power =
+            fighter->contact_blend = fighter->contact_blend_step = fighter->contact_decay_time =
+                fighter->last_pos.w = fighter->continue_motion = fighter->turn_pending =
+                    fighter->landed = fighter->hold_distance_on = fighter->script_counter = 0;
+    fighter->track_scale = fighter->trackability = 1.0f;
+    fighter->reaction_move = -1;
+    fighter->guard_impact_move = -1;
+    fighter->form = 0;
+    fighter->eight_way_run_state = 0;
+    fighter->input_enabled = 1;
+    fighter->whip_extended = 0;
+    fighter->attack_phase = SC_ATTACK_IDLE;
+    fighter->throw_role = SC_THROW_NONE;
+    fighter->guard = 0;
+    fighter->reaction = SC_REACTION_NONE;
+    fighter->weapon_morph = 0.0f;
+    fighter_reset_action_state(fighter);
+    weapon_reset_form(fighter);
+    input_history_clear(fighter, 0);
+    fighter_clear_velocity(fighter);
+    pose_overlay_clear(fighter);
 }
 
 void battle_reset_fighters(void)
 {
     int i;
-    GameState *gs;
+    GameState *game;
 
     face_reset_all();
-    gs = &g_match;
-    g_fighters[0].defeat_kind = g_fighters[1].defeat_kind = 0;
-    gs->inferno_forced = gs->round_result = 0;
+    game = &g_match;
+    g_fighters[0].defeat_kind = g_fighters[1].defeat_kind = SC_DEFEAT_NONE;
+    game->inferno_forced = game->round_result = SC_RESULT_NONE;
     replay_reset();
     for (i = 0; i < 2; i++)
         reset(&g_fighters[i]);

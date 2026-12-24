@@ -1,4 +1,6 @@
 /* @unit 8c043400-8c0447e0 -round=zero -speed */
+/* Unpacks poses, aims limbs at a goal and bends two-bone limbs. */
+#include "game/sc_gameplay_defs.h"
 #define fsca(a, s, c) _builtin_fsca(a, s, c)
 #define ftrv(s, d) _builtin_ftrv(s, d)
 #define ld_ext(m) _builtin_ld_ext(m)
@@ -20,7 +22,7 @@ typedef struct {
 } Rig;
 typedef struct {
     char pad_0000[0x7904];
-    float heading;                      /* 0x7904 */
+    float waist_turn;                      /* 0x7904 */
     char pad_7908[0xDD4];
 } Fighter;
 extern Rig g_pose_rig;
@@ -45,6 +47,23 @@ static float length_sq(float x, float y, float z)
     FMOV FR7,FR0
 }
 
+#define BODY_NODES   20
+#define WITH_LOOK    8
+#define HEAD_PARENT  3
+#define SHOULDER_1   7
+#define SHOULDER_2   11
+#define KNEE_1       15
+#define KNEE_2       18
+#define FOOT_NODE_1  16
+#define FOOT_NODE_2  19
+#define ELBOW_NODE_1 8
+#define ELBOW_NODE_2 12
+#define SHIN_NODE_1  15
+#define SHIN_NODE_2  18
+#define CHEST_NODE   4
+#define LIMBS        4
+#define LAST_LIMB    3
+
 /* Unpacks a pose, then lets the hands and feet reach for their goals. */
 short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, int id)
 {
@@ -52,62 +71,64 @@ short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, 
     float look[4];
     Vec4 spare;
     Matrix flat, base, turn, part;
-    Vec4 v, up, side;
-    float s, c;
+    Vec4 local, up, side;
+    float sin_heading, cos_heading;
     Matrix *to = body;
     short *keep;
-    Matrix *m, *root;
+    Matrix *node, *root;
     Vec4 *p, *goal;
     signed char *list, *links;
-    int i, n, active;
+    int i, number, active;
     float yaw;
     Matrix *pose;
 
     keep = kept;
-    for (i = 0; i < 20; i++, body++) {
-        int a, b, d;
+    /* Unpack the angles into a matrix for each bone. */
+    for (i = 0; i < BODY_NODES; i++, body++) {
+        int turn_x, turn_y, turn_z;
         float x, y, scale;
         switch (i) {
         case 0:
             scale = g_pose_rig.large;
-            fsca(g_pose_rig.heading + *from++, &s, &c);
+            fsca(g_pose_rig.heading + *from++, &sin_heading, &cos_heading);
             y = *from++ * scale;
             x = *from++ * scale;
-            body[1].x = (s * x) / 1000.0f;
-            body[1].z = (c * x) / 1000.0f;
-            body[1].y = y / 1000.0f;
+            body[1].x = (sin_heading * x) / SC_MILLI;
+            body[1].z = (cos_heading * x) / SC_MILLI;
+            body[1].y = y / SC_MILLI;
             continue;
         case 1:
-            g_pose_rig.turn = *from++ / 65536.0f;
+            g_pose_rig.turn = *from++ / SC_ANGLE_UNITS;
             continue;
-        case 7:
-        case 11:
-        case 15:
-        case 18:
-            a = 0;
-            b = 0;
-            d = *from++;
+        case SHOULDER_1:
+        case SHOULDER_2:
+        case KNEE_1:
+        case KNEE_2:
+            turn_x = 0;
+            turn_y = 0;
+            turn_z = *from++;
             break;
-        case 8:
-        case 12:
-            *keep++ = a = *from++;
-            *keep++ = b = *from++;
-            *keep++ = d = *from++;
+        case ELBOW_NODE_1:
+        case ELBOW_NODE_2:
+            *keep++ = turn_x = *from++;
+            *keep++ = turn_y = *from++;
+            *keep++ = turn_z = *from++;
             break;
-        case 4:
+        case CHEST_NODE:
         default:
-            a = *from++;
-            b = *from++;
-            d = *from++;
+            turn_x = *from++;
+            turn_y = *from++;
+            turn_z = *from++;
             break;
         }
-        math_mtx_rot_zyx_bams(body, a, b, d);
+        math_mtx_rot_zyx_bams(body, turn_x, turn_y, turn_z);
         p = &place[i - 2];
         body->x = p->x;
         body->y = p->y;
         body->z = p->z;
     }
-    g_pose_rig.looking = pose_turn_neck(id, to, look, flags & 8);
+    /* Turn the neck; with no limb aimed and no turn the rest is not needed. */
+    g_pose_rig.looking = pose_turn_neck(id, to, look, flags & WITH_LOOK);
     if (g_pose_rig.looking == 0)
         look[0] = yaw = 0.0f;
     else
@@ -123,44 +144,55 @@ short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, 
             i++;
             goal++;
             if (0) active = i; /* SHC regalloc barrier */
-        } while (i < 4);
+        } while (i < LIMBS);
     } else {
     on:
         active = 1;
     }
+    /* Bring the arms and legs into place to aim them at their goals. */
     if (active) {
         list = g_pose_link_parents;
         links = list;
-        list[2] = g_pose_rig.looking > 0 ? -1 : 3;
+        list[2] = g_pose_rig.looking > 0 ? -1 : HEAD_PARENT;
         while (0) ; /* SHC regalloc barrier */
-        m = to + 2;
-        while ((n = *links++) != -2) {
-            if (n >= 0) math_mtx_mul(m, to + n, m);
-            m++;
+        node = to + 2;
+        while ((number = *links++) != -2) {
+            if (number >= 0) math_mtx_mul(node, to + number, node);
+            node++;
         }
-        math_mtx_rot_y(&turn, yaw + g_fighters[id].heading);
+        math_mtx_rot_y(&turn, yaw + g_fighters[id].waist_turn);
         turn.x = to[1].x;
         turn.y = to[1].y;
         turn.z = to[1].z;
         math_mtx_rot_y(&part, -yaw);
         part.x = part.y = part.z = 0.0f;
         ld_ext(&part);
-        m = to + 16;
-        v.x = m->x; v.y = m->y; v.z = m->z; v.w = 0.0f;
-        ftrv(&v, &v);
-        m->x = v.x; m->y = v.y; m->z = v.z;
-        m = to + 19;
-        v.x = m->x; v.y = m->y; v.z = m->z; v.w = 0.0f;
-        ftrv(&v, &v);
-        m->x = v.x; m->y = v.y; m->z = v.z;
-        m = g_pose_rig.root;
-        if (m) {
-            m->x = to[1].x;
-            m->y = to[1].y;
-            m->z = to[1].z;
-            m->w0 = m->w1 = m->w2 = 0.0f;
-            m->w = 1.0f;
-            math_mtx_mul(&base, to, m);
+        node = to + FOOT_NODE_1;
+        local.x = node->x;
+        local.y = node->y;
+        local.z = node->z;
+        local.w = 0.0f;
+        ftrv(&local, &local);
+        node->x = local.x;
+        node->y = local.y;
+        node->z = local.z;
+        node = to + FOOT_NODE_2;
+        local.x = node->x;
+        local.y = node->y;
+        local.z = node->z;
+        local.w = 0.0f;
+        ftrv(&local, &local);
+        node->x = local.x;
+        node->y = local.y;
+        node->z = local.z;
+        node = g_pose_rig.root;
+        if (node) {
+            node->x = to[1].x;
+            node->y = to[1].y;
+            node->z = to[1].z;
+            node->w0 = node->w1 = node->w2 = 0.0f;
+            node->w = 1.0f;
+            math_mtx_mul(&base, to, node);
             math_mtx_transpose_rot(&base);
             flat = base;
         } else {
@@ -170,13 +202,13 @@ short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, 
         }
         goal = g_pose_rig.goals;
         list = k_limb_middle_joints;
-        for (i = 3; i >= 0; i--, goal++) {
+        for (i = LAST_LIMB; i >= 0; i--, goal++) {
             int left = i <= 1;
             float w = goal->w;
             Matrix *mid = to + *list;
             Matrix *next = mid + 1;
             Matrix *prev = mid - 1;
-            float dx, dy, dz, x, y, z;
+            float delta_x, delta_y, delta_z, x, y, z;
 
             x = mid->zx;
             y = mid->zy;
@@ -189,11 +221,11 @@ short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, 
             side.x = x;
             side.y = y;
             side.z = z;
-            v.x = next->x - prev->x;
-            v.y = next->y - prev->y;
-            v.z = next->z - prev->z;
-            math_vec3_normalize(&v);
-            math_vec3_cross(&up, &side, &v);
+            local.x = next->x - prev->x;
+            local.y = next->y - prev->y;
+            local.z = next->z - prev->z;
+            math_vec3_normalize(&local);
+            math_vec3_cross(&up, &side, &local);
             part.yx = up.x;
             part.yy = up.y;
             part.yz = up.z;
@@ -206,22 +238,22 @@ short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, 
                 ld_ext(k);
                 ftrv(&g_pose_rig.goal, &g_pose_rig.goal);
                 g_pose_rig.goal.w = w;
-                dx = next->x - prev->x;
-                dy = next->y - prev->y;
-                dz = next->z - prev->z;
-                pose_aim_limb(&part, prev, &g_pose_rig.goal, &v, w, dx, dy, dz);
-                x = v.x;
-                y = v.y;
-                z = v.z;
+                delta_x = next->x - prev->x;
+                delta_y = next->y - prev->y;
+                delta_z = next->z - prev->z;
+                pose_aim_limb(&part, prev, &g_pose_rig.goal, &local, w, delta_x, delta_y, delta_z);
+                x = local.x;
+                y = local.y;
+                z = local.z;
             } else {
                 g_pose_rig.goal.x = next->x;
                 g_pose_rig.goal.y = next->y;
                 g_pose_rig.goal.z = next->z;
                 g_pose_rig.goal.w = 0.0f;
-                dx = next->x - prev->x;
-                dy = next->y - prev->y;
-                dz = next->z - prev->z;
-                pose_aim_limb(&part, prev, &g_pose_rig.goal, &v, 0.0f, dx, dy, dz);
+                delta_x = next->x - prev->x;
+                delta_y = next->y - prev->y;
+                delta_z = next->z - prev->z;
+                pose_aim_limb(&part, prev, &g_pose_rig.goal, &local, 0.0f, delta_x, delta_y, delta_z);
                 x = next->x;
                 y = next->y;
                 z = next->z;
@@ -236,39 +268,39 @@ short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, 
         pose = to;
         keep = kept;
         {
-            int a, b, d;
-            m = pose + 8;
-            a = *keep++;
-            b = *keep++;
-            d = *keep++;
-            math_mtx_rot_zyx_bams(m, a, b, d);
+            int turn_x, turn_y, turn_z;
+            node = pose + ELBOW_NODE_1;
+            turn_x = *keep++;
+            turn_y = *keep++;
+            turn_z = *keep++;
+            math_mtx_rot_zyx_bams(node, turn_x, turn_y, turn_z);
             p = &place[6];
-            m->x = p->x;
-            m->y = p->y;
-            m->z = p->z;
-            a = *keep++;
-            b = *keep++;
-            d = *keep++;
-            m = pose + 12;
-            math_mtx_rot_zyx_bams(m, a, b, d);
+            node->x = p->x;
+            node->y = p->y;
+            node->z = p->z;
+            turn_x = *keep++;
+            turn_y = *keep++;
+            turn_z = *keep++;
+            node = pose + ELBOW_NODE_2;
+            math_mtx_rot_zyx_bams(node, turn_x, turn_y, turn_z);
             p = &place[10];
-            m->x = p->x;
-            m->y = p->y;
-            m->z = p->z;
+            node->x = p->x;
+            node->y = p->y;
+            node->z = p->z;
         }
         p = &place[14];
         part.x = p->x;
         part.y = p->y;
         part.z = p->z;
         part.w = 1.0f;
-        ld_ext(pose + 15);
+        ld_ext(pose + SHIN_NODE_1);
         ftrv((Vec4 *)&part.x, (Vec4 *)&pose[16].x);
         p = &place[17];
         part.x = p->x;
         part.y = p->y;
         part.z = p->z;
         part.w = 1.0f;
-        ld_ext(pose + 18);
+        ld_ext(pose + SHIN_NODE_2);
         ftrv((Vec4 *)&part.x, (Vec4 *)&pose[19].x);
         g_pose_rig.hands = g_pose_joint_parents_limb_goals;
     } else
@@ -276,8 +308,8 @@ short *pose_unpack_rotations(short *from, Matrix *body, Vec4 *place, int flags, 
     return from;
 }
 
-/* Turns a matrix so that its x axis points at a goal, blended by t from the direction (dx, dy, dz). */
-void pose_aim_limb(Matrix *to, Matrix *from, Vec4 *goal, Vec4 *at, float t, float dx, float dy, float dz)
+/* Turns a matrix so that its x axis points at a goal, blended by t from the direction (now_x, now_y, now_z). */
+void pose_aim_limb(Matrix *to, Matrix *from, Vec4 *goal, Vec4 *at, float share, float now_x, float now_y, float now_z)
 {
     Vec4 v, w;
     float gx, gy, gz, x, y, z;
@@ -285,10 +317,10 @@ void pose_aim_limb(Matrix *to, Matrix *from, Vec4 *goal, Vec4 *at, float t, floa
     x = (gx = goal->x) - from->x;
     y = (gy = goal->y) - from->y;
     z = (gz = goal->z) - from->z;
-    if (t < 1.0f) {
-        gx = dx + t * (x - dx);
-        gy = dy + t * (y - dy);
-        gz = dz + t * (z - dz);
+    if (share < 1.0f) {
+        gx = now_x + share * (x - now_x);
+        gy = now_y + share * (y - now_y);
+        gz = now_z + share * (z - now_z);
         v.x = gx;
         v.y = gy;
         v.z = gz;
@@ -321,69 +353,69 @@ void pose_aim_limb(Matrix *to, Matrix *from, Vec4 *goal, Vec4 *at, float t, floa
     to->yz = w.z;
 }
 
-/* Bends a two-bone limb of lengths a and b so that its end reaches (x, y, z). */
-void pose_solve_two_bone_ik(Matrix *to, Matrix *model, Matrix *from, Matrix *m, float a, float b, float x, float y, float z, int mode)
+/* Bends a two-bone limb of lengths upper_len and lower_len so that its end reaches (x, y, z). */
+void pose_solve_two_bone_ik(Matrix *goal, Matrix *model, Matrix *from, Matrix *frame, float upper_len, float lower_len, float x, float y, float z, int mode)
 {
-    Vec4 v, w;
-    float dd, d, sx, sy, sz, aa, bb;
+    Vec4 axis, normal;
+    float dist_sq, dist, normal_x, normal_y, normal_z, upper_sq, lower_sq;
 
-    d = sqrtf(dd = length_sq(x - from->x, y - from->y, z - from->z));
-    if (d > a + b) {
-        dd = d = a + b;
-        dd *= d;
-    } else if (d < a - b) {
-        dd = d = a - b;
-        dd *= d;
+    dist = sqrtf(dist_sq = length_sq(x - from->x, y - from->y, z - from->z));
+    if (dist > upper_len + lower_len) {
+        dist_sq = dist = upper_len + lower_len;
+        dist_sq *= dist;
+    } else if (dist < upper_len - lower_len) {
+        dist_sq = dist = upper_len - lower_len;
+        dist_sq *= dist;
     }
-    aa = a * a;
-    dd += aa;
-    bb = b * b;
-    d = (dd - bb) / (d * 2.0f);
-    dd = sqrtf(aa - d * d);
-    v.x = d;
-    v.y = dd;
-    v.z = 0.0f;
-    v.w = 0.0f;
-    ld_ext(m);
-    ftrv(&v, &v);
-    model->x = v.x + from->x;
-    model->y = v.y + from->y;
-    model->z = v.z + from->z;
-    sx = m->zx;
-    sy = m->zy;
-    sz = m->zz;
+    upper_sq = upper_len * upper_len;
+    dist_sq += upper_sq;
+    lower_sq = lower_len * lower_len;
+    dist = (dist_sq - lower_sq) / (dist * 2.0f);
+    dist_sq = sqrtf(upper_sq - dist * dist);
+    axis.x = dist;
+    axis.y = dist_sq;
+    axis.z = 0.0f;
+    axis.w = 0.0f;
+    ld_ext(frame);
+    ftrv(&axis, &axis);
+    model->x = axis.x + from->x;
+    model->y = axis.y + from->y;
+    model->z = axis.z + from->z;
+    normal_x = frame->zx;
+    normal_y = frame->zy;
+    normal_z = frame->zz;
     if (mode) {
-        sx = -sx;
-        sy = -sy;
-        sz = -sz;
+        normal_x = -normal_x;
+        normal_y = -normal_y;
+        normal_z = -normal_z;
     }
-    from->zx = w.x = sx;
-    from->zy = w.y = sy;
-    from->zz = w.z = sz;
-    math_vec3_normalize(&v);
-    from->xx = v.x;
-    from->xy = v.y;
-    from->xz = v.z;
-    math_vec3_cross(&v, &w, &v);
-    from->yx = v.x;
-    from->yy = v.y;
-    from->yz = v.z;
+    from->zx = normal.x = normal_x;
+    from->zy = normal.y = normal_y;
+    from->zz = normal.z = normal_z;
+    math_vec3_normalize(&axis);
+    from->xx = axis.x;
+    from->xy = axis.y;
+    from->xz = axis.z;
+    math_vec3_cross(&axis, &normal, &axis);
+    from->yx = axis.x;
+    from->yy = axis.y;
+    from->yz = axis.z;
     from->w0 = from->w1 = from->w2 = 0.0f;
     from->w = 1.0f;
-    model->zx = w.x;
-    model->zy = w.y;
-    model->zz = w.z;
-    v.x = x - model->x;
-    v.y = y - model->y;
-    v.z = z - model->z;
-    math_vec3_normalize(&v);
-    model->xx = v.x;
-    model->xy = v.y;
-    model->xz = v.z;
-    math_vec3_cross(&v, &w, &v);
-    model->yx = v.x;
-    model->yy = v.y;
-    model->yz = v.z;
+    model->zx = normal.x;
+    model->zy = normal.y;
+    model->zz = normal.z;
+    axis.x = x - model->x;
+    axis.y = y - model->y;
+    axis.z = z - model->z;
+    math_vec3_normalize(&axis);
+    model->xx = axis.x;
+    model->xy = axis.y;
+    model->xz = axis.z;
+    math_vec3_cross(&axis, &normal, &axis);
+    model->yx = axis.x;
+    model->yy = axis.y;
+    model->yz = axis.z;
     model->w0 = model->w1 = model->w2 = 0.0f;
     model->w = 1.0f;
 }

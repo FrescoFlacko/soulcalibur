@@ -77,7 +77,10 @@ typedef struct tagKMVERTEX1 {
     KMFLOAT fBaseGreen;
     KMFLOAT fBaseBlue;
 } KMVERTEX1, *PKMVERTEX1;
-typedef enum { KM_LATENCYMODEL_3V = 0, KM_LATENCYMODEL_2V = 1 } KMLATENCYMODEL;
+typedef enum {
+    KM_LATENCYMODEL_3V = 0,
+    KM_LATENCYMODEL_2V = 1
+} KMLATENCYMODEL;
 typedef enum {
     KM_VERTEXBUFMODEL_NORMAL = 0x00,
     KM_VERTEXBUFMODEL_NOBUF_OPAQUE = 0x20,
@@ -378,7 +381,9 @@ struct kmi_device_extension {
     KMDWORD punch_through_opb;
     KMUINT32 list_limit[5];
 };
-#define RUN_WAIT_VSYNC()                                                        kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].function(                  kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].argument)
+#define RUN_WAIT_VSYNC()                                       \
+    kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].function( \
+        kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].argument)
 #define DMA_QUEUE_FULL 0x100
 #define DMA_SOURCE_UP 0x10
 #define KMI_CONFIG_VERTEX_BUFFER 0x100
@@ -485,7 +490,7 @@ struct kmi_system_config {
     KMINT32 width;
     KMINT32 height;
     KMINT32 bytes_per_pixel;
-    
+
     KMINT32 mode;
 #define KMI_NO_BUFFER 0
 #define KMI_VERTEX_BUFFER 1
@@ -509,7 +514,7 @@ struct kmi_list_bases {
 #define SQ_AREA 0xe0000000UL
 #define SQ_OFFSET 0x03ffffff
 #define SQ_BYTES 32
-#define SQ_ADDRESS(address) (((KMUINT32)(address) & SQ_OFFSET) | SQ_AREA)
+#define SQ_ADDRESS(address) (((KMUINT32)(address)&SQ_OFFSET) | SQ_AREA)
 #define TCNT0 (*(volatile KMUINT32 *)0xffd8000c)
 
 #define START_RENDER 0x014
@@ -599,12 +604,13 @@ void kmiReqRestOfDMA(KMUINT32 skip);
 void kmiStartRenderTextureEntry(struct texture_target *target);
 KMSTATUS kmi_set_texture_render_format(PKMSURFACEDESC surface);
 KMSTATUS kmSetPixelClipping(KMINT32 x0, KMINT32 y0, KMINT32 x1, KMINT32 y1);
-#define EMPTY_POLYGON                                                          \
-    {PARA_POLYGON_WORD,                                                        \
-     0,                                                                        \
-     0x00800400,                                                               \
-     0,                                                                        \
-     {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff}}
+#define EMPTY_POLYGON                                      \
+    {                                                      \
+        PARA_POLYGON_WORD, 0, 0x00800400, 0,               \
+        {                                                  \
+            0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff \
+        }                                                  \
+    }
 void kmiSetOpaqueDummy(void)
 {
     KMUINT32 address = (KMUINT32)kmiCurrentVertexBuff[KM_OPAQUE_POLYGON];
@@ -614,19 +620,17 @@ void kmiSetOpaqueDummy(void)
     QACR0 = address >> QACR_AREA_SHIFT;
     QACR1 = address >> QACR_AREA_SHIFT;
     queue = SQ_ADDRESS(address);
-    for (line = 0; line < (KMINT32)(sizeof(kmiDummyOpaque) / SQ_BYTES);
-         line++) {
+    for (line = 0; line < (KMINT32)(sizeof(kmiDummyOpaque) / SQ_BYTES); line++) {
         kmiMemCopy8((KMDWORD *)queue, (const KMDWORD *)source, SQ_BYTES);
         prefetch((void *)queue);
         queue += SQ_BYTES;
         source += SQ_BYTES;
     }
-    kmiCurrentVertexBuff[KM_OPAQUE_POLYGON] +=
-        sizeof(struct dummy_polygon) / sizeof(KMDWORD);
+    kmiCurrentVertexBuff[KM_OPAQUE_POLYGON] += sizeof(struct dummy_polygon) / sizeof(KMDWORD);
 }
 
-KMSTATUS kmActivateFrameBuffer(PKMSURFACEDESC front, PKMSURFACEDESC back,
-                               KMBOOLEAN strip_buffer, KMBOOLEAN vsync)
+KMSTATUS kmActivateFrameBuffer(PKMSURFACEDESC front, PKMSURFACEDESC back, KMBOOLEAN strip_buffer,
+                               KMBOOLEAN vsync)
 {
     KMSTATUS result = KMSTATUS_SUCCESS;
     if (front == NULL || back == NULL) {
@@ -672,40 +676,34 @@ KMSTATUS kmActivateFrameBuffer(PKMSURFACEDESC front, PKMSURFACEDESC back,
     return result;
 }
 
-#define WAIT_CALLBACK()                                                        \
-    kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].function(                 \
+#define WAIT_CALLBACK()                                        \
+    kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].function( \
         kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].argument)
-#define WAIT_FOR(field, limit)                                                 \
-    while (kmiDeviceExtension.field != 0) {                                    \
-        WAIT_CALLBACK();                                                       \
-        if (kmiDeviceExtension.vsync_count > (KMUINT32)(limit)) {              \
-            timeout = 1;                                                       \
-            break;                                                             \
-        }                                                                      \
+#define WAIT_FOR(field, limit)                                    \
+    while (kmiDeviceExtension.field != 0) {                       \
+        WAIT_CALLBACK();                                          \
+        if (kmiDeviceExtension.vsync_count > (KMUINT32)(limit)) { \
+            timeout = 1;                                          \
+            break;                                                \
+        }                                                         \
     }
-#define SEND_DMA(source, size)                                                 \
-    while (kmiDMAtoTARequest(TA_INPUT, (source), (size), KMI_DMA_SOURCE_UP,    \
-                             &handle) == KMI_DMA_QUEUE_FULL) {                 \
+#define SEND_DMA(source, size)                                                          \
+    while (kmiDMAtoTARequest(TA_INPUT, (source), (size), KMI_DMA_SOURCE_UP, &handle) == \
+           KMI_DMA_QUEUE_FULL) {                                                        \
     }
-#define PROGRAM_TA(bank)                                                       \
-    {                                                                          \
-        kmiWriteRegister(KMI_SOFT_RESET, RESET_TA);                            \
-        kmiWriteRegister(KMI_SOFT_RESET, 0);                                   \
-        kmiWriteRegister(KMI_TA_OL_BASE,                                       \
-                         kmiDeviceExtension.ta_bank[bank].ol_base);            \
-        kmiWriteRegister(KMI_TA_OL_LIMIT,                                      \
-                         kmiDeviceExtension.ta_bank[bank].ol_limit);           \
-        kmiWriteRegister(KMI_TA_ISP_BASE,                                      \
-                         kmiDeviceExtension.ta_bank[bank].isp_base);           \
-        kmiWriteRegister(KMI_TA_ISP_LIMIT,                                     \
-                         kmiDeviceExtension.ta_bank[bank].isp_limit);          \
-        kmiWriteRegister(KMI_TA_NEXT_OPB_INIT,                                 \
-                         kmiDeviceExtension.ta_bank[bank].next_opb_init);      \
-        kmiWriteRegister(KMI_TA_LIST_INIT, LIST_INIT_START);                   \
-        kmiReadRegister(KMI_TA_LIST_INIT);                                     \
+#define PROGRAM_TA(bank)                                                                        \
+    {                                                                                           \
+        kmiWriteRegister(KMI_SOFT_RESET, RESET_TA);                                             \
+        kmiWriteRegister(KMI_SOFT_RESET, 0);                                                    \
+        kmiWriteRegister(KMI_TA_OL_BASE, kmiDeviceExtension.ta_bank[bank].ol_base);             \
+        kmiWriteRegister(KMI_TA_OL_LIMIT, kmiDeviceExtension.ta_bank[bank].ol_limit);           \
+        kmiWriteRegister(KMI_TA_ISP_BASE, kmiDeviceExtension.ta_bank[bank].isp_base);           \
+        kmiWriteRegister(KMI_TA_ISP_LIMIT, kmiDeviceExtension.ta_bank[bank].isp_limit);         \
+        kmiWriteRegister(KMI_TA_NEXT_OPB_INIT, kmiDeviceExtension.ta_bank[bank].next_opb_init); \
+        kmiWriteRegister(KMI_TA_LIST_INIT, LIST_INIT_START);                                    \
+        kmiReadRegister(KMI_TA_LIST_INIT);                                                      \
     }
-#define STARTS_AT(slot)                                                        \
-    ((KMDWORD **)&kmiDeviceExtension.list_start.word[(slot)])
+#define STARTS_AT(slot) ((KMDWORD **)&kmiDeviceExtension.list_start.word[(slot)])
 #define SIZES_AT(slot) ((KMUINT32 *)&kmiDeviceExtension.list_size.word[(slot)])
 
 void kmiReqRestOfDMA(KMUINT32 skip)
@@ -722,12 +720,10 @@ void kmiReqRestOfDMA(KMUINT32 skip)
             if (kmiDeviceExtension.common_modifier == TRUE &&
                 (list == KM_OPAQUE_MODIFIER || list == KM_TRANS_MODIFIER)) {
                 *kmiDeviceExtension.common_modifier_data =
-                    (*kmiDeviceExtension.common_modifier_data &
-                     ~LIST_TYPE_MASK) |
+                    (*kmiDeviceExtension.common_modifier_data & ~LIST_TYPE_MASK) |
                     (list << LIST_TYPE_SHIFT);
-                SEND_DMA(
-                    (const KMDWORD *)kmiDeviceExtension.common_modifier_data,
-                    kmiDeviceExtension.common_modifier_size);
+                SEND_DMA((const KMDWORD *)kmiDeviceExtension.common_modifier_data,
+                         kmiDeviceExtension.common_modifier_size);
             }
             SEND_DMA(*start, *size + END_OF_LIST);
         }
@@ -746,8 +742,7 @@ KMSTATUS kmFlipFrameBuffer(void)
     KMUINT32 bank;
     if (!g_kamui_direct_render_pending) {
         if (kmiDeviceExtension.latency_model == KM_LATENCYMODEL_3V) {
-            kmiDeviceExtension.slot_state[kmiDeviceExtension.write_slot] =
-                KMI_FRAME_QUEUED;
+            kmiDeviceExtension.slot_state[kmiDeviceExtension.write_slot] = KMI_FRAME_QUEUED;
             kmiDeviceExtension.flip_pending = 1;
         } else {
             kmiIntStatisticData.ta_start = TCNT0;
@@ -770,8 +765,7 @@ KMSTATUS kmFlipFrameBuffer(void)
                 start = STARTS_AT(kmiDeviceExtension.write_slot);
                 size = SIZES_AT(kmiDeviceExtension.write_slot);
                 size += kmiDeviceExtension.vertex_buffer_list * KMI_FRAME_SLOTS;
-                start +=
-                    kmiDeviceExtension.vertex_buffer_list * KMI_FRAME_SLOTS;
+                start += kmiDeviceExtension.vertex_buffer_list * KMI_FRAME_SLOTS;
                 SEND_DMA(*start, *size + END_OF_LIST);
                 kmiReqRestOfDMA(kmiDeviceExtension.vertex_buffer_list);
             }
@@ -779,8 +773,8 @@ KMSTATUS kmFlipFrameBuffer(void)
     }
     kmiDeviceExtension.vsync_count = 0;
     timeout = 0;
-    WAIT_FOR(flip_pending, kmiDeviceExtension.vertex_timeout +
-                               kmiDeviceExtension.render_timeout + 1);
+    WAIT_FOR(flip_pending,
+             kmiDeviceExtension.vertex_timeout + kmiDeviceExtension.render_timeout + 1);
     if (timeout) {
         kmiDeviceExtension.render_busy = 0;
         kmiDeviceExtension.vsync_count = 0;
@@ -800,8 +794,7 @@ KMSTATUS kmFlipFrameBuffer(void)
     }
     kmiDeviceExtension.write_slot++;
     kmiDeviceExtension.write_slot &= KMI_FRAME_SLOTS - 1;
-    kmiDeviceExtension.slot_state[kmiDeviceExtension.write_slot] =
-        KMI_FRAME_WRITING;
+    kmiDeviceExtension.slot_state[kmiDeviceExtension.write_slot] = KMI_FRAME_WRITING;
     if (kmiDeviceExtension.latency_model == KM_LATENCYMODEL_2V ||
         g_kamui_direct_render_pending == 1) {
         bank = kmiDeviceExtension.write_slot & 1;
@@ -810,8 +803,7 @@ KMSTATUS kmFlipFrameBuffer(void)
         kmiDeviceExtension.lists_sent = kmiDeviceExtension.lists_used;
         if (g_kamui_direct_render_pending != 0) {
             kmiDeviceExtension.ta_slot = kmiDeviceExtension.write_slot;
-            kmiDeviceExtension.slot_state[kmiDeviceExtension.write_slot] =
-                KMI_FRAME_TA;
+            kmiDeviceExtension.slot_state[kmiDeviceExtension.write_slot] = KMI_FRAME_TA;
             kmiDeviceExtension.ta_busy = 1;
             kmiDeviceExtension.slots_held = 1;
         }
@@ -831,8 +823,7 @@ void kmiStartRenderTextureEntry(struct texture_target *target)
         kmiWriteRegister(KMI_SOFT_RESET, 0);
     }
     index = bank;
-    kmiWriteRegister(REGION_BASE,
-                     kmiDeviceExtension.ta_bank[index].region_base);
+    kmiWriteRegister(REGION_BASE, kmiDeviceExtension.ta_bank[index].region_base);
     kmiWriteRegister(PARAM_BASE, kmiDeviceExtension.ta_bank[index].isp_base);
     kmiWriteRegister(FB_WRITE_START1, target->address);
     kmiWriteRegister(KMI_FB_WRITE_CONTROL, target->control);
@@ -843,10 +834,8 @@ void kmiStartRenderTextureEntry(struct texture_target *target)
     timeout = 0;
     WAIT_FOR(ta_busy, kmiDeviceExtension.vertex_timeout);
     if (timeout) {
-        kmiWriteRegister(KMI_FB_WRITE_CONTROL,
-                         kmiDeviceExtension.fb_write_control);
-        kmiWriteRegister(KMI_FB_WRITE_STRIDE,
-                         kmiDeviceExtension.fb_write_stride);
+        kmiWriteRegister(KMI_FB_WRITE_CONTROL, kmiDeviceExtension.fb_write_control);
+        kmiWriteRegister(KMI_FB_WRITE_STRIDE, kmiDeviceExtension.fb_write_stride);
         kmiWriteRegister(KMI_FB_CLIP_X, kmiDeviceExtension.fb_clip_x);
         kmiWriteRegister(KMI_FB_CLIP_Y, kmiDeviceExtension.fb_clip_y);
         kmiDeviceExtension.ta_busy = 0;
@@ -855,8 +844,7 @@ void kmiStartRenderTextureEntry(struct texture_target *target)
         return;
     }
     kmiWriteRegister(KMI_BACKGROUND_TAG, kmiDeviceExtension.background_tag);
-    kmiWriteRegister(KMI_BACKGROUND_DEPTH,
-                     kmiDeviceExtension.background_depth & ~DEPTH_LOW_BITS);
+    kmiWriteRegister(KMI_BACKGROUND_DEPTH, kmiDeviceExtension.background_depth & ~DEPTH_LOW_BITS);
     kmiWriteRegister(START_RENDER, START_VALUE);
 }
 
@@ -885,24 +873,23 @@ void kmiInitRenderer(void)
 {
 }
 
-#define CLOSE_LIST(list)                                                       \
-    {                                                                          \
-        *size[list] =                                                          \
-            (kmiCurrentVertexBuff[list] - *start[list]) * WORD_BYTES;          \
-        kmiMemCopy4(kmiCurrentVertexBuff[list], k_kmi_ta_end_of_list,                      \
-                    sizeof(k_kmi_ta_end_of_list[0]));                                      \
-        kmiCurrentVertexBuff[list] += END_OF_LIST_WORDS;                       \
+#define CLOSE_LIST(list)                                                        \
+    {                                                                           \
+        *size[list] = (kmiCurrentVertexBuff[list] - *start[list]) * WORD_BYTES; \
+        kmiMemCopy4(kmiCurrentVertexBuff[list], k_kmi_ta_end_of_list,           \
+                    sizeof(k_kmi_ta_end_of_list[0]));                           \
+        kmiCurrentVertexBuff[list] += END_OF_LIST_WORDS;                        \
     }
-#define UPDATE_LIST_MAX(list)                                                  \
-    if (*size[list] > kmiIntStatisticData.list_max[list]) {                    \
-        kmiIntStatisticData.list_max[list] = *size[list];                      \
+#define UPDATE_LIST_MAX(list)                               \
+    if (*size[list] > kmiIntStatisticData.list_max[list]) { \
+        kmiIntStatisticData.list_max[list] = *size[list];   \
     }
-#define EMPTY_LIST(list)                                                       \
-    {                                                                          \
-        kmiMemCopy4(*start[list], &header, sizeof(header));                    \
-        kmiMemCopy4(*start[list] + (sizeof(header) / sizeof(KMDWORD)),         \
-                    k_kmi_ta_end_of_list, sizeof(k_kmi_ta_end_of_list[0]));                            \
-        *size[list] = sizeof(header);                                          \
+#define EMPTY_LIST(list)                                                                     \
+    {                                                                                        \
+        kmiMemCopy4(*start[list], &header, sizeof(header));                                  \
+        kmiMemCopy4(*start[list] + (sizeof(header) / sizeof(KMDWORD)), k_kmi_ta_end_of_list, \
+                    sizeof(k_kmi_ta_end_of_list[0]));                                        \
+        *size[list] = sizeof(header);                                                        \
     }
 
 KMSTATUS kmRender(void)
@@ -917,31 +904,27 @@ KMSTATUS kmRender(void)
     KMDWORD ***translucent_modifier;
     KMINT32 list;
     KMINT32 replacement;
-    if ((kmiDeviceExtension.capabilities & KMI_DUMMY_OPAQUE) &&
-        kmiDeviceExtension.opaque_opb && kmiDeviceExtension.translucent_opb &&
-        kmiDeviceExtension.presort) {
+    if ((kmiDeviceExtension.capabilities & KMI_DUMMY_OPAQUE) && kmiDeviceExtension.opaque_opb &&
+        kmiDeviceExtension.translucent_opb && kmiDeviceExtension.presort) {
         kmiSetOpaqueDummy();
     }
     slot = kmiDeviceExtension.write_slot;
-    start[KM_OPAQUE_POLYGON] =
-        (KMDWORD **)&kmiDeviceExtension.list_start.list.opaque.slot[slot];
+    start[KM_OPAQUE_POLYGON] = (KMDWORD **)&kmiDeviceExtension.list_start.list.opaque.slot[slot];
     opaque = &start[KM_OPAQUE_POLYGON];
-    start[KM_OPAQUE_MODIFIER] = (KMDWORD **)&kmiDeviceExtension.list_start.list
-                                    .opaque_modifier.slot[slot];
+    start[KM_OPAQUE_MODIFIER] =
+        (KMDWORD **)&kmiDeviceExtension.list_start.list.opaque_modifier.slot[slot];
     start[KM_TRANS_POLYGON] =
         (KMDWORD **)&kmiDeviceExtension.list_start.list.translucent.slot[slot];
-    start[KM_TRANS_MODIFIER] = (KMDWORD **)&kmiDeviceExtension.list_start.list
-                                   .translucent_modifier.slot[slot];
-    start[KM_PUNCHTHROUGH_POLYGON] = (KMDWORD **)&kmiDeviceExtension.list_start
-                                         .list.punch_through.slot[slot];
-    size[KM_OPAQUE_POLYGON] =
-        (KMUINT32 *)&kmiDeviceExtension.list_size.list.opaque.slot[slot];
-    size[KM_OPAQUE_MODIFIER] = (KMUINT32 *)&kmiDeviceExtension.list_size.list
-                                   .opaque_modifier.slot[slot];
-    size[KM_TRANS_POLYGON] =
-        (KMUINT32 *)&kmiDeviceExtension.list_size.list.translucent.slot[slot];
-    size[KM_TRANS_MODIFIER] = (KMUINT32 *)&kmiDeviceExtension.list_size.list
-                                  .translucent_modifier.slot[slot];
+    start[KM_TRANS_MODIFIER] =
+        (KMDWORD **)&kmiDeviceExtension.list_start.list.translucent_modifier.slot[slot];
+    start[KM_PUNCHTHROUGH_POLYGON] =
+        (KMDWORD **)&kmiDeviceExtension.list_start.list.punch_through.slot[slot];
+    size[KM_OPAQUE_POLYGON] = (KMUINT32 *)&kmiDeviceExtension.list_size.list.opaque.slot[slot];
+    size[KM_OPAQUE_MODIFIER] =
+        (KMUINT32 *)&kmiDeviceExtension.list_size.list.opaque_modifier.slot[slot];
+    size[KM_TRANS_POLYGON] = (KMUINT32 *)&kmiDeviceExtension.list_size.list.translucent.slot[slot];
+    size[KM_TRANS_MODIFIER] =
+        (KMUINT32 *)&kmiDeviceExtension.list_size.list.translucent_modifier.slot[slot];
     size[KM_PUNCHTHROUGH_POLYGON] =
         (KMUINT32 *)&kmiDeviceExtension.list_size.list.punch_through.slot[slot];
     **opaque = kmiVertexBuff->opaque;
@@ -965,11 +948,10 @@ KMSTATUS kmRender(void)
             if (LIST_USED(list)) {
                 UPDATE_LIST_MAX(list);
                 if (*size[list] > kmiDeviceExtension.list_limit[list]) {
-                    for (replacement = 0; replacement < KMI_LISTS;
-                         replacement++) {
+                    for (replacement = 0; replacement < KMI_LISTS; replacement++) {
                         if (LIST_USED(replacement)) {
-                            *control = (*control & ~LIST_TYPE_MASK) |
-                                       (replacement << LIST_TYPE_SHIFT);
+                            *control =
+                                (*control & ~LIST_TYPE_MASK) | (replacement << LIST_TYPE_SHIFT);
                             if (0) { /* SHC regalloc barrier */
                                 header.control = ~LIST_TYPE_MASK;
                             }
@@ -988,13 +970,11 @@ KMSTATUS kmRender(void)
                     CLOSE_LIST(list);
                     UPDATE_LIST_MAX(list);
                     if (*size[list] > kmiDeviceExtension.list_limit[list]) {
-                        for (replacement = 0; replacement < KMI_LISTS;
-                             replacement++) {
-                            if ((KMDWORD)replacement !=
-                                    kmiDeviceExtension.vertex_buffer_list &&
+                        for (replacement = 0; replacement < KMI_LISTS; replacement++) {
+                            if ((KMDWORD)replacement != kmiDeviceExtension.vertex_buffer_list &&
                                 LIST_USED(replacement)) {
-                                *control = (*control & ~LIST_TYPE_MASK) |
-                                           (replacement << LIST_TYPE_SHIFT);
+                                *control =
+                                    (*control & ~LIST_TYPE_MASK) | (replacement << LIST_TYPE_SHIFT);
                                 EMPTY_LIST(replacement);
                             } else {
                                 *size[replacement] = 0;
@@ -1018,10 +998,9 @@ KMSTATUS kmRender(void)
             control = &header.control;
             *control =
                 (*control & ~LIST_TYPE_MASK) |
-                ((kmiDeviceExtension.vertex_buffer_list & LIST_TYPE_VALUE)
-                 << LIST_TYPE_SHIFT);
-            queue = (KMUINT32 *)SQ_ADDRESS(
-                kmiCurrentVertexBuff[kmiDeviceExtension.vertex_buffer_list]);
+                ((kmiDeviceExtension.vertex_buffer_list & LIST_TYPE_VALUE) << LIST_TYPE_SHIFT);
+            queue =
+                (KMUINT32 *)SQ_ADDRESS(kmiCurrentVertexBuff[kmiDeviceExtension.vertex_buffer_list]);
             kmiMemCopy4(queue, &header, sizeof(header));
             prefetch(queue);
         }
@@ -1035,11 +1014,10 @@ KMSTATUS kmRender(void)
             if (LIST_USED(list)) {
                 UPDATE_LIST_MAX(list);
                 if (*size[list] > kmiDeviceExtension.list_limit[list]) {
-                    for (replacement = 0; replacement < KMI_LISTS;
-                         replacement++) {
+                    for (replacement = 0; replacement < KMI_LISTS; replacement++) {
                         if (LIST_USED(replacement)) {
-                            *control = (*control & ~LIST_TYPE_MASK) |
-                                       (replacement << LIST_TYPE_SHIFT);
+                            *control =
+                                (*control & ~LIST_TYPE_MASK) | (replacement << LIST_TYPE_SHIFT);
                             EMPTY_LIST(replacement);
                         } else {
                             *size[replacement] = 0;
@@ -1081,7 +1059,7 @@ KMSTATUS kmRenderTexture(PKMSURFACEDESC surface)
     KMUINT32 list;
     KMSTATUS result;
     KMBOOLEAN timeout;
-    
+
     void *stack;
     result = kmi_set_texture_render_format(surface);
     if (result != KMSTATUS_SUCCESS) {
@@ -1089,25 +1067,30 @@ KMSTATUS kmRenderTexture(PKMSURFACEDESC surface)
         return result;
     }
     if (surface->fSurfaceFlags & KM_SURFACEFLAGS_STRIDE) {
-        kmiTextureRenderParam.stride = WRITE_STRIDE(
-            (kmiReadRegister(KMI_TEXTURE_CONTROL) & STRIDE) << STRIDE_SHIFT);
+        kmiTextureRenderParam.stride =
+            WRITE_STRIDE((kmiReadRegister(KMI_TEXTURE_CONTROL) & STRIDE) << STRIDE_SHIFT);
     } else {
         kmiTextureRenderParam.stride = WRITE_STRIDE(surface->u0.Width);
     }
     kmiTextureRenderParam.address = (KMUINT32)surface->pSurface | TEXTURE_WRITE;
     slot = kmiDeviceExtension.write_slot;
     bank = slot & 1;
-    start = (volatile KMBYTE *)&kmiDeviceExtension + ((volatile KMBYTE *)&kmiDeviceExtension.list_start - (volatile KMBYTE *)&kmiDeviceExtension) + slot * 4;
-    size = (volatile KMBYTE *)&kmiDeviceExtension + ((volatile KMBYTE *)&kmiDeviceExtension.list_size - (volatile KMBYTE *)&kmiDeviceExtension) + slot * 4;
+    start = (volatile KMBYTE *)&kmiDeviceExtension +
+            ((volatile KMBYTE *)&kmiDeviceExtension.list_start -
+             (volatile KMBYTE *)&kmiDeviceExtension) +
+            slot * 4;
+    size = (volatile KMBYTE *)&kmiDeviceExtension +
+           ((volatile KMBYTE *)&kmiDeviceExtension.list_size -
+            (volatile KMBYTE *)&kmiDeviceExtension) +
+           slot * 4;
     if (kmiDeviceExtension.latency_model == KM_LATENCYMODEL_3V) {
         kmiDeviceExtension.vsync_count = 0;
         timeout = 0;
         while (kmiDeviceExtension.ta_busy != 0) {
             WAIT_CALLBACK();
-            if (kmiDeviceExtension.vsync_count >
-                (KMUINT32)kmiDeviceExtension.vertex_timeout) {
+            if (kmiDeviceExtension.vsync_count > (KMUINT32)kmiDeviceExtension.vertex_timeout) {
                 timeout = 1;
-                                break;
+                break;
             }
         }
         if (timeout) {
@@ -1117,16 +1100,12 @@ KMSTATUS kmRenderTexture(PKMSURFACEDESC surface)
             return BEFORE_HOLD_TIMEOUT;
         }
     }
-    kmiDeviceExtension.list_start.list.opaque.slot[slot] =
-        kmiVertexBuff->opaque;
-    kmiDeviceExtension.list_start.list.opaque_modifier.slot[slot] =
-        kmiVertexBuff->opaque_modifier;
-    kmiDeviceExtension.list_start.list.translucent.slot[slot] =
-        kmiVertexBuff->translucent;
+    kmiDeviceExtension.list_start.list.opaque.slot[slot] = kmiVertexBuff->opaque;
+    kmiDeviceExtension.list_start.list.opaque_modifier.slot[slot] = kmiVertexBuff->opaque_modifier;
+    kmiDeviceExtension.list_start.list.translucent.slot[slot] = kmiVertexBuff->translucent;
     kmiDeviceExtension.list_start.list.translucent_modifier.slot[slot] =
         kmiVertexBuff->translucent_modifier;
-    kmiDeviceExtension.list_start.list.punch_through.slot[slot] =
-        kmiVertexBuff->punch_through;
+    kmiDeviceExtension.list_start.list.punch_through.slot[slot] = kmiVertexBuff->punch_through;
     for (list = 0; list < KMI_LISTS; list++) {
         *(KMDWORD *)size = (kmiCurrentVertexBuff[list] - *(KMDWORD **)start) * 4;
         if (kmiDeviceExtension.latency_model == KM_LATENCYMODEL_3V ||
@@ -1173,21 +1152,19 @@ KMSTATUS kmRenderTexture(PKMSURFACEDESC surface)
     } else {
         QACR0 = TA_INPUT >> QACR_AREA_SHIFT;
         QACR1 = TA_INPUT >> QACR_AREA_SHIFT;
-        queue = (KMUINT32 *)SQ_ADDRESS(
-            kmiCurrentVertexBuff[kmiDeviceExtension.vertex_buffer_list]);
+        queue = (KMUINT32 *)SQ_ADDRESS(kmiCurrentVertexBuff[kmiDeviceExtension.vertex_buffer_list]);
         kmiMemCopy4(queue, &texture_list_end, sizeof(texture_list_end));
         prefetch(queue);
         kmiReqRestOfDMA(kmiDeviceExtension.vertex_buffer_list);
     }
     saved_clip_x = kmiDeviceExtension.fb_clip_x;
     saved_clip_y = kmiDeviceExtension.fb_clip_y;
-    kmSetPixelClipping(0, 0,
-                       surface->u0.Width > kmiDeviceExtension.display_width
-                           ? kmiDeviceExtension.display_width
-                           : surface->u0.Width,
-                       surface->u1.Height > kmiDeviceExtension.display_height
-                           ? kmiDeviceExtension.display_height
-                           : surface->u1.Height);
+    kmSetPixelClipping(
+        0, 0,
+        surface->u0.Width > kmiDeviceExtension.display_width ? kmiDeviceExtension.display_width
+                                                             : surface->u0.Width,
+        surface->u1.Height > kmiDeviceExtension.display_height ? kmiDeviceExtension.display_height
+                                                               : surface->u1.Height);
     kmiTextureRenderParam.clip_x = kmiDeviceExtension.fb_clip_x;
     kmiTextureRenderParam.clip_y = kmiDeviceExtension.fb_clip_y;
     kmiDeviceExtension.fb_clip_x = saved_clip_x;
@@ -1242,14 +1219,13 @@ KMSTATUS kmRenderTextureDirect(PKMSURFACEDESC surface)
     kmiDeviceExtension.texture_render = 1;
     saved_clip_x = kmiDeviceExtension.fb_clip_x;
     saved_clip_y = kmiDeviceExtension.fb_clip_y;
-    kmSetPixelClipping(
-        0, 0,
-        (KMUINT32)surface->u0.Width > kmiDeviceExtension.display_width
-            ? kmiDeviceExtension.display_width
-            : (KMUINT32)surface->u0.Width,
-        (KMUINT32)surface->u1.Height > kmiDeviceExtension.display_height
-            ? kmiDeviceExtension.display_height
-            : (KMUINT32)surface->u1.Height);
+    kmSetPixelClipping(0, 0,
+                       (KMUINT32)surface->u0.Width > kmiDeviceExtension.display_width
+                           ? kmiDeviceExtension.display_width
+                           : (KMUINT32)surface->u0.Width,
+                       (KMUINT32)surface->u1.Height > kmiDeviceExtension.display_height
+                           ? kmiDeviceExtension.display_height
+                           : (KMUINT32)surface->u1.Height);
     kmiTextureRenderParam.clip_x = kmiDeviceExtension.fb_clip_x;
     kmiTextureRenderParam.clip_y = kmiDeviceExtension.fb_clip_y;
     kmiDeviceExtension.fb_clip_x = saved_clip_x;
@@ -1314,8 +1290,7 @@ KMSTATUS kmSetFramebufferTexture(PKMSURFACEDESC surface)
     surface->u1.VSize = 1024;
     surface->uSize.dwTextureSize = width * height * PIXEL_BYTES;
     surface->fSurfaceFlags = KM_SURFACEFLAGS_STRIDE;
-    surface->pSurface =
-        (KMDWORD *)(kmiDeviceExtension.fb_start[g_kamui_vertex_buffer_index] << 3);
+    surface->pSurface = (KMDWORD *)(kmiDeviceExtension.fb_start[g_kamui_vertex_buffer_index] << 3);
     return KMSTATUS_SUCCESS;
 }
 

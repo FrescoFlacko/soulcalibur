@@ -4,17 +4,17 @@
 /* File loading and the read queue, 8C0A5B00-8C0A6000 and 8C0ACxxx. */
 
 typedef struct {
-    void *file;                     /* 0 when the slot is free */
+    void *file; /* 0 when the slot is free */
     int sector;
     char *buffer;
     int sectors;
-    int *seek;                      /* negative value: seek only, then negate it */
-    int *done;                      /* counts finished reads */
-    int flags;                      /* 1: through the sector buffer, 2: high priority */
+    int *seek; /* negative value: seek only, then negate it */
+    int *done; /* counts finished reads */
+    int flags; /* 1: through the sector buffer, 2: high priority */
     char *source;
     char *dest;
     int length;
-} FileRequest;                      /* 0x28 bytes */
+} FileRequest; /* 0x28 bytes */
 
 #define FILE_REQUESTS 64
 
@@ -22,22 +22,22 @@ typedef struct {
     int write;
     int read;
     int count;
-    void *file;                     /* file being read */
+    void *file; /* file being read */
     int flags;
     FileRequest request[FILE_REQUESTS];
-    int idle;                       /* 0xA14 */
+    int idle; /* 0xA14 */
     int sectors;
-} FileQueue;                        /* 0xA1C bytes */
+} FileQueue; /* 0xA1C bytes */
 
 typedef struct {
     int offset;
-    int size;                       /* negative: size of a loose file */
+    int size; /* negative: size of a loose file */
 } ArchiveEntry;
 
 typedef struct {
     int count;
-    int magic;                      /* ARCHIVE_MAGIC */
-    ArchiveEntry entry[2];          /* entry[0] holds the start of the data */
+    int magic; /* ARCHIVE_MAGIC */
+    ArchiveEntry entry[2]; /* entry[0] holds the start of the data */
 } ArchiveHeader;
 
 #define ARCHIVE_MAGIC 0x6b6e6c6f
@@ -45,7 +45,7 @@ typedef struct {
 typedef struct {
     char *dir;
     char *name;
-    int loose;                      /* read from the host instead of the archive */
+    int loose; /* read from the host instead of the archive */
 } ArchiveFile;
 
 typedef struct {
@@ -64,7 +64,7 @@ typedef struct {
     int count;
     char *free;
     char *end;
-    ArchiveHeader *header;          /* 16 bytes read first */
+    ArchiveHeader *header; /* 16 bytes read first */
 } ArchiveWork;
 
 typedef struct {
@@ -75,11 +75,11 @@ typedef struct {
     char pad_10[0x64 - 0x10];
     int bgm_start_pending;
     int read_limit;
-    FileQueue *queue;               /* 0x6C */
+    FileQueue *queue; /* 0x6C */
     FileQueue *paused_queue;
     int pad_74;
     int pad_78;
-    char *memory;                   /* 0x7C */
+    char *memory; /* 0x7C */
     int volume;
     int track;
     char *track_name;
@@ -93,10 +93,10 @@ extern FileQueue g_file_queues[2];
 extern Archive g_archives[32];
 extern char *g_archive_node_pool;
 extern ArchiveWork g_archive_work;
-extern char *g_file_sector_buffer;         /* one sector */
-extern char g_archive_path_fmt[];        /* "%s/%s" */
-extern int g_system_disc_only;           /* set when files come from the disc drive only */
-extern char g_file_host_path_fmt[];        /* path format */
+extern char *g_file_sector_buffer; /* one sector */
+extern char g_archive_path_fmt[]; /* "%s/%s" */
+extern int g_system_disc_only; /* set when files come from the disc drive only */
+extern char g_file_host_path_fmt[]; /* path format */
 
 extern void *gdFsOpen(char *name, void *dir);
 extern void gdFsClose(void *file);

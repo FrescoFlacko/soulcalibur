@@ -19,23 +19,29 @@ int syBtCfgSet(int flags, U8 *work)
     r = fmMngInit(2, work);
     if (r == -8) {
         int format_status = fmMngFormat(0);
-        if (format_status != 0) goto error;
+        if (format_status != 0)
+            goto error;
     } else {
-        if (r == 0) goto read_block;
+        if (r == 0)
+            goto read_block;
         goto error;
     }
 read_block:
     r = fmMngRead(5, buf);
-    if (r != 0) goto error;
+    if (r != 0)
+        goto error;
     server = fmMngExecServer;
-    do r = server(); while (r == 2);
-    if (r == 1) goto setup;
+    do
+        r = server();
+    while (r == 2);
+    if (r == 1)
+        goto setup;
     goto error;
 setup:
     p = kbCfgGetId() + 16;
     if (flags == 0) {
         s = buf;
-        for (n = 8; n != 0; ) {
+        for (n = 8; n != 0;) {
             *p++ = *s++;
             --n;
         }
@@ -55,9 +61,13 @@ setup:
         }
     }
     r = fmMngWrite(5, buf);
-    if (r != 0) goto error;
-    do r = server(); while (r == 2);
-    if (r == 1) goto done;
+    if (r != 0)
+        goto error;
+    do
+        r = server();
+    while (r == 2);
+    if (r == 1)
+        goto done;
 error:
     return -1;
 done:

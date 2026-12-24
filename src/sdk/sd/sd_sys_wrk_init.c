@@ -116,16 +116,17 @@ typedef struct {
 extern SD_SYS_WRK *sdgWrkPtr;
 extern Sint8 sdgDefSysWrkBuf, sdgDefPrimBuf, sdgDefMemBlkBuf, sdgDefMemBlkQue, sdgDef2ndHostCmdBuf;
 extern Sint32 sdgG2DmaHandle;
-extern Sint32 sdMemBlkInit(), sdMemBlkQueInit(), sdPrimaryHostCmdInitList(), sd2ndHostCmdInitList(), sdModuleRefInit(), syG2DmaOpen();
+extern Sint32 sdMemBlkInit(), sdMemBlkQueInit(), sdPrimaryHostCmdInitList(), sd2ndHostCmdInitList(),
+    sdModuleRefInit(), syG2DmaOpen();
 
 Sint32 sdSysWrkInit(void)
 {
     Sint32 num;
-    Sint8 (*prim)[16];
+    Sint8(*prim)[16];
 
     sdgWrkPtr = (SD_SYS_WRK *)((Sint32)&sdgDefSysWrkBuf & ~31);
     num = 0x100;
-    prim = (Sint8 (*)[16])((Sint32)&sdgDefPrimBuf & ~31);
+    prim = (Sint8(*)[16])((Sint32)&sdgDefPrimBuf & ~31);
     sdMemBlkInit(&sdgDefMemBlkBuf, 64);
     sdMemBlkQueInit(&sdgDefMemBlkQue, 64);
     sdPrimaryHostCmdInitList(prim);

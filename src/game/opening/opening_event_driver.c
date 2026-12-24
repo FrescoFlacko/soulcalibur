@@ -1,70 +1,72 @@
 /* @unit 8c0d7c40-8c0d80e0 -round=zero -speed */
+/* Opening: runs the list of events and prepares the weapons and models they need. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 extern int archive_read_file(int a, int b, int c, int d, int e, SceneFiles *f);
 extern char g_opening_weapon_memory_over_msg[];
 
 void opening_request_weapon_pack(void)
 {
-    SceneState *s = &g_opening_state;
-    SceneArc *a = &s->human_files;
+    SceneState *scene = &g_opening_state;
+    SceneArc *arc = &scene->human_files;
     int start;
-    unsigned int q;
-    int n;
-    int sz;
+    unsigned int buffer;
+    int aligned;
+    int used;
 
-    q = s->weapon_pack_buffer;
-    start = q;
-    s->weapon_pack_load.unk_0000 = 0;
-    s->weapon_index = 0;
-    s->weapon_pack_load.unk_0004 = 1;
-    n = q + 31;
-    n &= ~31;
-    a->archive = (char *)n;
-    n = archive_read_file(5, 60, 0, n, 0, &s->weapon_pack_load);
-    sz = n - start;
-    if (sz > 0x1C0000) {
+    buffer = scene->weapon_pack_buffer;
+    start = buffer;
+    scene->weapon_pack_load.unk_0000 = 0;
+    scene->weapon_index = 0;
+    scene->weapon_pack_load.unk_0004 = 1;
+    aligned = buffer + 31;
+    aligned &= ~31;
+    arc->archive = (char *)aligned;
+    aligned = archive_read_file(5, 60, 0, aligned, 0, &scene->weapon_pack_load);
+    used = aligned - start;
+    if (used > 0x1C0000) {
         debug_print_stub(g_opening_weapon_memory_over_msg);
     }
 
-    s->weapon_pack_load.unk_0008 = 0;
-    s->weapon_pack_load.unk_000C = 1;
-    s->side_in_use[0].in_use = 1;
+    scene->weapon_pack_load.unk_0008 = 0;
+    scene->weapon_pack_load.unk_000C = 1;
+    scene->side_in_use[0].in_use = 1;
 }
 
 extern void fighter_setup_look_limits(Fighter *p, int a);
 extern void model_set_look_target(int a, int b, int c);
 
-void opening_reset_weapon_fighter(Fighter *p, int n)
+void opening_reset_weapon_fighter(Fighter *fighter, int character)
 {
     Vec4 v;
-    Vec4 *q;
+    Vec4 *rotation;
 
-    p->tumble_matrix = 0;
-    p->limb_goal_weight_a = 0.0f;
-    p->limb_goal_weight_b = 0.0f;
-    p->foot_pin_weight_a = 0.0f;
-    p->foot_pin_weight_b = 0.0f;
-    p->control_type = 1;
-    p->moveset = p->character;
-    p->file_character = p->character;
-    p->on_right_side = 0;
-    p->style = p->character;
-    p->body_parts_character = n;
-    p->unk_5DA0 = 0;
-    p->unk_5DA4 = 0;
-    p->opponent_side = 1 - p->side;
-    p->active = 0;
-    p->body_parts_kind = g_character_body_parts_kind[p->body_parts_character];
-    p->opponent = &g_fighters[p->opponent_side];
-    g_system_fighter_draw_mode[p->side] = 4;
-    p->frame = 0.0f;
-    p->rz = 0.0f;
-    p->ry = 0.0f;
-    p->rx = 0.0f;
-    fighter_setup_look_limits(p, p->profile);
-    q = &v;
-    q->x = q->y = q->z = 0.0f;
+    fighter->tumble_matrix = 0;
+    fighter->limb_goal_weight_a = 0.0f;
+    fighter->limb_goal_weight_b = 0.0f;
+    fighter->foot_pin_weight_a = 0.0f;
+    fighter->foot_pin_weight_b = 0.0f;
+    fighter->control_type = SC_CONTROL_CPU;
+    fighter->moveset = fighter->character;
+    fighter->file_character = fighter->character;
+    fighter->on_right_side = 0;
+    fighter->style = fighter->character;
+    fighter->body_parts_character = character;
+    fighter->unk_5DA0 = 0;
+    fighter->unk_5DA4 = 0;
+    fighter->opponent_side = 1 - fighter->side;
+    fighter->active = 0;
+    fighter->body_parts_kind = g_character_body_parts_kind[fighter->body_parts_character];
+    fighter->opponent = &g_fighters[fighter->opponent_side];
+    g_system_fighter_draw_mode[fighter->side] = 4;
+    fighter->frame = 0.0f;
+    fighter->rz = 0.0f;
+    fighter->ry = 0.0f;
+    fighter->rx = 0.0f;
+    fighter_setup_look_limits(fighter, fighter->profile);
+    rotation = &v;
+    rotation->x = rotation->y = rotation->z = 0.0f;
     model_set_look_target(0, 0, 0);
     model_set_look_target(1, 0, 0);
 }
@@ -77,35 +79,36 @@ extern void cloth_setup_body_links(Fighter *p, int n);
 extern void pose_init_default_bone_offsets(Fighter *p);
 extern int fighter_get_profile(Fighter *p);
 
-void opening_setup_weapon_fighter(int file, int n, int side)
+void opening_setup_weapon_fighter(int file, int character, int side)
 {
     Vec4 v;
-    Vec4 *q;
-    SceneState *s = &g_opening_state;
-    SceneArc *a = &s->human_files;
-    Fighter *p = &g_fighters[side];
-    char *obj;
+    Vec4 *rotation;
+    SceneState *scene = &g_opening_state;
+    SceneArc *arc = &scene->human_files;
+    Fighter *fighter = &g_fighters[side];
+    char *weapon_data;
     char *img;
-    char *r;
+    char *unused_result;
 
-    obj = a->weapon_data = archive_get_entry(a->archive, file);
-    img = s->image_buffers[side];
-    p->weapon_data = img;
-    img = model_unpack_weapon(side, -1, p->weapon_data, obj, 0); cloth_setup_weapon_links(p, img);
-    noop_stub_weapon_loaded(p);
-    p->character = 1;
-    p->costume = 0;
-    p->side = side;
-    p->input_enabled = 0;
-    p->skip_cancel_rules = 1;
-    p->moveset = p->character;
-    opening_reset_weapon_fighter(p, n);
-    cloth_setup_body_links(p, 0);
-    pose_init_default_bone_offsets(p);
-    p->profile = fighter_get_profile(p);
-    fighter_setup_look_limits(p, p->profile);
-    q = &v;
-    q->x = q->y = q->z = 0.0f;
+    weapon_data = arc->weapon_data = archive_get_entry(arc->archive, file);
+    img = scene->image_buffers[side];
+    fighter->weapon_data = img;
+    img = model_unpack_weapon(side, -1, fighter->weapon_data, weapon_data, 0);
+    cloth_setup_weapon_links(fighter, img);
+    noop_stub_weapon_loaded(fighter);
+    fighter->character = SC_CHAR_MITSURUGI;
+    fighter->costume = 0;
+    fighter->side = side;
+    fighter->input_enabled = 0;
+    fighter->skip_cancel_rules = 1;
+    fighter->moveset = fighter->character;
+    opening_reset_weapon_fighter(fighter, character);
+    cloth_setup_body_links(fighter, 0);
+    pose_init_default_bone_offsets(fighter);
+    fighter->profile = fighter_get_profile(fighter);
+    fighter_setup_look_limits(fighter, fighter->profile);
+    rotation = &v;
+    rotation->x = rotation->y = rotation->z = 0.0f;
     model_set_look_target(0, 0, 0);
     model_set_look_target(1, 0, 0);
 }
@@ -123,35 +126,37 @@ extern void kmSetCheapShadowMode(int n);
 
 void opening_run_event_driver(void)
 {
-    Task *t = g_task_current;
-    SceneState *s = &g_opening_state;
-    int cur = s->cur;
-    int ch = g_opening_scene_order[cur];
-    SceneCue *e = &g_opening_scene_cues[ch][s->cue_index[ch]];
+    Task *task = g_task_current;
+    SceneState *scene = &g_opening_state;
+    int current = scene->cur;
+    int scene_id = g_opening_scene_order[current];
+    SceneCue *scene_cue = &g_opening_scene_cues[scene_id][scene->cue_index[scene_id]];
 
-    if (s->load_error == 0) {
-        while (e->frame <= (unsigned int)s->frame && e->frame != -1) {
-            g_opening_cue_functions[e->op]();
-            if (cur != s->cur)
+    if (scene->load_error == 0) {
+        while (scene_cue->frame <= (unsigned int)scene->frame && scene_cue->frame != -1) {
+            g_opening_cue_functions[scene_cue->op]();
+            if (current != scene->cur)
                 break;
-            e++;
-            s->cue_index[ch]++;
+            scene_cue++;
+            scene->cue_index[scene_id]++;
         }
     } else {
-        task_destroy(t, 1);
+        task_destroy(task, SC_TASK_END_TREE);
     }
     stage_light_update(g_stage_light_sets);
     {
-        union { int i; } mode;
+        union {
+            int i;
+        } mode;
 
         mode.i = 96;
         kmSetCheapShadowMode(mode.i);
         kmSetCheapShadowMode(96);
     }
-    t->param++;
-    t->frames++;
-    s->frame = t->param;
-    s->camera_frame = t->frames;
+    task->param++;
+    task->frames++;
+    scene->frame = task->param;
+    scene->camera_frame = task->frames;
 }
 void opening_cue_noop_stub_first(void)
 {
@@ -168,16 +173,19 @@ extern void opening_setup_human_task(void);
 
 void opening_cue_start_name_logo(void)
 {
-    task_create(0, 1, opening_update_name_logo_task, g_opening_cue_name_logo_task_name);
+    task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_name_logo_task,
+                g_opening_cue_name_logo_task_name);
     opening_request_weapon_pack();
 }
 
 void opening_cue_setup_human(void)
 {
-    SceneState *s = &g_opening_state;
-    SceneDef *d = &g_opening_scene_table[g_opening_scene_def_ids[g_opening_scene_order[s->next_slot]]];
+    SceneState *scene = &g_opening_state;
+    SceneDef *scene_def =
+        &g_opening_scene_table[g_opening_scene_def_ids[g_opening_scene_order[scene->next_slot]]];
 
-    if (d->human_count > 0) {
-        Task *t = task_create(0, 1, opening_setup_human_task, g_opening_human_setup_task_name);
+    if (scene_def->human_count > 0) {
+        Task *task = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_setup_human_task,
+                                 g_opening_human_setup_task_name);
     }
 }

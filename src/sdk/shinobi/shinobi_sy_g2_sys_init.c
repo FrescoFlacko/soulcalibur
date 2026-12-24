@@ -40,7 +40,8 @@ U32 syG2SysInit(void)
     memset(sygG2WrkPtr, 0, sizeof(G2Work));
     sygG2WrkPtr->registers = 0xa05f7800;
     sygG2WrkPtr->enabled = 1;
-    if (0U) { } /* splits the block: gives the ROM registers for the loop constants */
+    if (0U) {
+    } /* splits the block: gives the ROM registers for the loop constants */
     sygG2WrkPtr->suspended = 0;
     for (i = 0; i < 4; i++) {
         sygG2WrkPtr->channel[i].id = i;
@@ -64,10 +65,14 @@ U32 syG2SysInit(void)
     sygG2WrkPtr->total[1] = 0;
     syG2DmaSetProtect(0x0c000000, 0x0cffffff);
     sygG2WrkPtr->enabled = 1;
-    sygG2WrkPtr->channel[0].handler = syChainAddHandler(0xa60, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[0]);
-    sygG2WrkPtr->channel[1].handler = syChainAddHandler(0xa80, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[1]);
-    sygG2WrkPtr->channel[2].handler = syChainAddHandler(0xaa0, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[2]);
-    sygG2WrkPtr->channel[3].handler = syChainAddHandler(0xac0, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[3]);
+    sygG2WrkPtr->channel[0].handler =
+        syChainAddHandler(0xa60, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[0]);
+    sygG2WrkPtr->channel[1].handler =
+        syChainAddHandler(0xa80, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[1]);
+    sygG2WrkPtr->channel[2].handler =
+        syChainAddHandler(0xaa0, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[2]);
+    sygG2WrkPtr->channel[3].handler =
+        syChainAddHandler(0xac0, syG2DmaEndIntrruptHandler, 96, &sygG2WrkPtr->channel[3]);
     sygG2DmaSuspendAll = 0;
     return 0;
 }

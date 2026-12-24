@@ -5,7 +5,7 @@
  * A field is named after its offset until its use is known. Known size: at least 0x86D0 bytes. */
 typedef struct GameObject {
     char pad_0000[0x5C0C];
-    int side;                   /* handle passed to noop_stub_fighter_reset and noop_stub_move_queue_reset */
+    int side; /* handle passed to noop_stub_fighter_reset and noop_stub_move_queue_reset */
     char pad_5C10[0x78DC - 0x5C10];
     float height_offset;
     char pad_78E0[0x79EC - 0x78E0];
@@ -16,7 +16,7 @@ typedef struct GameObject {
     char pad_7A64[0x7A68 - 0x7A64];
     int next_move_delay;
     char pad_7A6C[0x7A78 - 0x7A6C];
-    int next_move;                   /* 7A78, 7A80, 7A84, 7A88 and 7A90: -1 when unused */
+    int next_move; /* 7A78, 7A80, 7A84, 7A88 and 7A90: -1 when unused */
     char pad_7A7C[0x7A80 - 0x7A7C];
     int next_move_on_counter;
     int next_move_on_hit;
@@ -33,7 +33,7 @@ typedef struct GameObject {
     char pad_7B5C[0x7F58 - 0x7B5C];
     int order_count;
     char pad_7F5C[0x86B8 - 0x7F5C];
-    float motion_rate;                 /* 1.0 after a reset */
+    float motion_rate; /* 1.0 after a reset */
     char pad_86BC[0x86CC - 0x86BC];
     int mission_glow;
 } GameObject;

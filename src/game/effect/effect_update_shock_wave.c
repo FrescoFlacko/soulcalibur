@@ -1,8 +1,21 @@
 /* @unit 8c0afde0-8c0b0140 -round=zero -speed */
+#include "game/sc_ui_defs.h"
+/* Moves and draws the shock wave of a hit. */
 #include <machine.h>
 
-typedef struct { float x, y, z, w; } Vec4;
-typedef struct { float m[3][4]; float x, y, z, w; } Mtx;
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
+
+typedef struct {
+    float x, y, z, w;
+} Vec4;
+typedef struct {
+    float m[3][4];
+    float x, y, z, w;
+} Mtx;
 
 /* A strip vertex as the graphics chip reads it. */
 typedef struct {
@@ -21,13 +34,13 @@ typedef struct {
 
 typedef struct {
     unsigned char texture, palette;
-    unsigned int uv[4];             /* 0x04 */
+    unsigned int uv[4]; /* 0x04 */
     int unk_14[5];
 } Frame;
 
 typedef struct {
     int unk_00[7];
-    unsigned int address;           /* 0x1C */
+    unsigned int address; /* 0x1C */
     int unk_20[2];
 } Texture;
 
@@ -36,9 +49,9 @@ typedef struct {
     int time;
     int unk_08;
     int unk_0C[4];
-    Mtx matrix;                     /* 0x1C */
-    Mtx second;                     /* 0x5C */
-    int color;                      /* 0x9C */
+    Mtx matrix; /* 0x1C */
+    Mtx second; /* 0x5C */
+    int color; /* 0x9C */
     int color_step;
     Frame *frame;
     int flat;
@@ -47,16 +60,16 @@ typedef struct {
 /* Frame and scratch matrix. */
 typedef struct {
     int unk_00[9];
-    Mtx matrix;                     /* 0x24 */
+    Mtx matrix; /* 0x24 */
     int unk_64[4];
-    int frame;                      /* 0x74 */
+    int frame; /* 0x74 */
 } Fog;
 
 typedef struct {
     char unk_000[0xC4];
-    int side;                       /* 0xC4 */
+    int side; /* 0xC4 */
     char unk_0C8[0x460 - 0xC8];
-    int split;                      /* 0x460 */
+    int split; /* 0x460 */
 } System;
 
 extern Vec4 g_shock_wave_growth_scale;
@@ -76,7 +89,9 @@ extern void math_matrix_scale_axes(Mtx *matrix, Vec4 *scale);
 extern void math_project_points(void *source, Vec4 *points, int count);
 void effect_draw_wave_strip(Vec4 *point, Frame *frame, unsigned int color, int count, Wave *wave);
 
-#define GRAY(x) ((unsigned char)(x) << 24 | (unsigned char)(x) << 16 | (unsigned char)(x) << 8 | (unsigned char)(x))
+#define GRAY(x)                                                                      \
+    ((unsigned char)(x) << 24 | (unsigned char)(x) << 16 | (unsigned char)(x) << 8 | \
+     (unsigned char)(x))
 
 /* Draw a shock wave; -1 when it is over. */
 int effect_update_shock_wave(Wave *wave)
@@ -135,18 +150,19 @@ void effect_draw_wave_strip(Vec4 *point, Frame *frame, unsigned int color, int c
     register Texture *texture;
 
     list = (unsigned int *)(g_vertex_buffer_desc + 8);
-    *((unsigned int *)0xFF000038) = (*((unsigned int *)0xFF00003C) = *list >> 24);
-    header = (Header *)((*list & 0x3FFFFFF) | 0xE0000000);
+    QACR0 = (QACR1 = *list >> 24);
+    header = (Header *)((*list & QUEUE_OFFSET) | STORE_QUEUE);
     header->parameter = 0x8080000B;
     header->mode = 0x8EC00000;
     header->tsp = 0x8491A0ED;
     texture = &g_effect_textures[frame->texture];
-    header->texture = ((texture->address >> 3) & 0x1FFFFF) | (frame->palette << 21) | 0x28000000;
+    header->texture =
+        ((texture->address >> 3) & SC_TCW_ADDRESS) | (frame->palette << 21) | SC_TCW_PALETTE_4BIT;
     prefetch(header);
     header++;
     vertex = (Vertex *)header;
     count--;
-    vertex->parameter = (next = vertex + 1)->parameter = 0xE0000000;
+    vertex->parameter = (next = vertex + 1)->parameter = SC_TA_VERTEX;
     vertex->x = point->x;
     vertex->y = point->y;
     vertex->z = point->w;
@@ -184,7 +200,7 @@ void effect_draw_wave_strip(Vec4 *point, Frame *frame, unsigned int color, int c
         vertex++;
         point++;
     }
-    vertex->parameter = 0xF0000000;
+    vertex->parameter = SC_TA_VERTEX_END;
     vertex->x = point->x;
     vertex->y = point->y;
     vertex->z = point->w;
@@ -196,9 +212,9 @@ void effect_draw_wave_strip(Vec4 *point, Frame *frame, unsigned int color, int c
     prefetch(vertex);
     vertex++;
     if (!g_system.split || (((int *)wave)[-2] & 1) == g_system.side) {
-        unsigned int word = 0xFC000000;
+        unsigned int word = QUEUE_AREA;
         word &= *list;
-        word |= (unsigned int)vertex & 0x3FFFFFF;
+        word |= (unsigned int)vertex & QUEUE_OFFSET;
         *list = word;
     }
 }

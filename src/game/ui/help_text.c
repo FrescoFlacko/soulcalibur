@@ -1,5 +1,6 @@
 /* @unit 8c0fce60-8c0fd260 @fill nop:00 -round=zero -speed */
 /* Help text bar: a flat box near the bottom of the screen with up to a few lines of text in it. */
+#include "game/sc_ui_defs.h"
 typedef struct {
     float x, y;
     float w, h;
@@ -60,55 +61,55 @@ extern void text_set_color(unsigned int color);
 extern void text_set_position(float x, float y);
 extern float text_measure(char *text, ...);
 
-void help_draw_background(float h)
+void help_draw_background(float height)
 {
-    Box b;
-    BoxColors c;
+    Box box;
+    BoxColors box_colors;
 
-    c.a = c.b = c.c = c.d = g_help_state.color;
-    b.x = 0.0f;
-    b.y = g_help_state.y;
-    b.z = g_help_state.z;
-    b.w = 640.0f;
-    b.h = h;
+    box_colors.a = box_colors.b = box_colors.c = box_colors.d = g_help_state.color;
+    box.x = 0.0f;
+    box.y = g_help_state.y;
+    box.z = g_help_state.z;
+    box.w = SC_SCREEN_WIDTH_F;
+    box.h = height;
     {
         int mode = (g_help_state.flags & 1) ? 2 : 0;
 
-        render_gradient_box(&b, (unsigned int *)&c, mode, 0);
+        render_gradient_box(&box, (unsigned int *)&box_colors, mode, 0);
     }
 }
 
 void help_init(void)
 {
-    HelpState *s = &g_help_state;
+    HelpState *help_state = &g_help_state;
     int i;
 
-    s->y = 350.0f;
-    s->z = 2000.0f;
-    s->color = 0x80000000;
-    s->flags = 3;
-    s->margin_y = 5.0f;
-    s->margin_x = 127.999995f;
-    s->line_count = i = 0;
-    s->unk_28 = i;
-    s->unk_2C = i;
-    s->hidden = i;
-    s->delay = 2;
-    s->unk_34 = i;
+    help_state->y = 350.0f;
+    help_state->z = 2000.0f;
+    help_state->color = 0x80000000;
+    help_state->flags = 3;
+    help_state->margin_y = 5.0f;
+    help_state->margin_x = 127.999995f;
+    help_state->line_count = i = 0;
+    help_state->unk_28 = i;
+    help_state->unk_2C = i;
+    help_state->hidden = i;
+    help_state->delay = 2;
+    help_state->unk_34 = i;
     for (i = 0; i < 2; i++) {
-        s->scale_x[i] = 1.0f;
-        s->scale_y[i] = 1.0f;
+        help_state->scale_x[i] = 1.0f;
+        help_state->scale_y[i] = 1.0f;
     }
 }
 
-void help_count_lines(HelpText *p, int a, int n)
+void help_count_lines(HelpText *help_text, int first, int language)
 {
-    HelpLine *q;
+    HelpLine *help_line;
 
-    if (p) {
+    if (help_text) {
         g_help_state.line_count = 0;
-        for (q = p->side; q < &p->side[2]; q++) {
-            if (q->text[n] != 0)
+        for (help_line = help_text->side; help_line < &help_text->side[2]; help_line++) {
+            if (help_line->text[language] != 0)
                 g_help_state.line_count++;
         }
     }
@@ -116,84 +117,88 @@ void help_count_lines(HelpText *p, int a, int n)
 
 void help_reset_delay(void)
 {
-    HelpState *s = &g_help_state;
+    HelpState *help_state = &g_help_state;
 
-    s->delay = 2;
-    s->unk_34 = 0;
+    help_state->delay = 2;
+    help_state->unk_34 = 0;
 }
 
 static int lang(void)
 {
-    int l = g_system_language - 1;
+    int language = g_system_language - 1;
 
-    if (l < 0 || l > 3)
-        l = 0;
-    return l;
+    if (language < 0 || language > 3)
+        language = 0;
+    return language;
 }
 
-void help_draw(HelpText *p, int a)
+/* Draws the help bar with the lines of p. Without p only the empty bar is drawn. The text is laid out with the
+ * bar's own margins and line scales, and the caller's text state is put back afterwards. */
+void help_draw(HelpText *help, int first)
 {
     TextState saved;
     float top;
-    float sum;
+    float lines_above;
     float lines;
-    float text;
-    float pad;
-    float h;
-    int n;
+    float text_height;
+    float padding;
+    float height;
+    int lang;
     int i;
 
     if (g_help_state.hidden)
         return;
     saved = g_text_state;
-    if (p) {
-        n = g_system_language - 1;
-        if (n < 0 || n > 3)
-            n = 0;
-        help_count_lines(p, a, n);
+    if (help) {
+        lang = g_system_language - 1;
+        if (lang < 0 || lang > 3)
+            lang = 0;
+        help_count_lines(help, first, lang);
     }
+    /* The bar is two lines high, or as high as its text. */
     lines = 0.0f;
     for (i = 0; i < g_help_state.line_count; i++)
         lines += g_help_state.scale_y[i];
-    pad = g_help_state.margin_y * 2.0f;
-    text = lines * 20.0f;
+    padding = g_help_state.margin_y * 2.0f;
+    text_height = lines * 20.0f;
     if (g_help_state.flags & 2)
-        h = pad + 40.0f;
+        height = padding + 40.0f;
     else
-        h = text + pad;
-    help_draw_background(h);
-    if (!p)
+        height = text_height + padding;
+    help_draw_background(height);
+    if (!help)
         return;
-    sum = 0.0f;
+    /* One line after the other: flush right, flush left or centred. */
+    lines_above = 0.0f;
     text_printf(s_help_fmt_text_style, 7);
     text_printf(s_help_fmt_depth, g_help_state.z + 10.0f);
-    top = g_help_state.y + h / 2.0f - text / 2.0f + 2.0f;
+    top = g_help_state.y + height / 2.0f - text_height / 2.0f + 2.0f;
     for (i = 0; i < g_help_state.line_count; i++) {
-        HelpLine *q = p->side + i;
-        char *t = q->text[n];
-        float w;
+        HelpLine *line = help->side + i;
+        char *text = line->text[lang];
+        float width;
         float x;
         PrintColor color;
         float y;
 
-        if (t == 0)
+        if (text == 0)
             continue;
 
-        w = text_measure(t);
+        width = text_measure(text);
         text_printf(s_help_fmt_line_scale_xy, g_help_state.scale_x[i], g_help_state.scale_y[i]);
-        y = top + 20.0f * sum;
-        if (q->flags & 1)
-            x = -g_help_state.margin_x - w + 640.0f;
-        else if (q->flags & 2)
+        y = top + 20.0f * lines_above;
+        if (line->flags & 1)
+            x = -g_help_state.margin_x - width + SC_SCREEN_WIDTH_F;
+        else if (line->flags & 2)
             x = g_help_state.margin_x;
         else
-            x = 320.0f - w / 2.0f;
-        color.word = q->color;
+            x = SC_SCREEN_CENTER_X - width / 2.0f;
+        color.word = line->color;
         color.b[3] = 255;
         text_set_color(color.word);
         text_set_position(math_floor(x), math_floor(y));
-        text_printf(t);
-        sum += g_help_state.scale_y[i];
+        text_printf(text);
+        lines_above += g_help_state.scale_y[i];
     }
     g_text_state = saved;
 }

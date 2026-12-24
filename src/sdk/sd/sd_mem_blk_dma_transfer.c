@@ -146,7 +146,8 @@ Sint32 sdMemBlkDmaTransfer(SD_MEMBLK *blk, Sint32 dst)
     sdgG2LibResult = 0;
     p = blk;
     p->done = 0;
-    sdgG2LibResult = syG2DmaSetPrm(sdgWrkPtr->dma, dst + 0xa0800000, p->src, p->size, 0, 1, 1, sdMemBlkEndTransferHandller, p);
+    sdgG2LibResult = syG2DmaSetPrm(sdgWrkPtr->dma, dst + 0xa0800000, p->src, p->size, 0, 1, 1,
+                                   sdMemBlkEndTransferHandller, p);
     if (sdgG2LibResult != 0)
         sdMemBlkG2DmaErrTrap();
     ret = sdMemBlkSetStat(blk, 2);

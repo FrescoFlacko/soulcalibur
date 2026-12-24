@@ -1,6 +1,6 @@
 /* Character and stage select at 8c0e2f00-8c0e9000. */
-#ifndef BAND6_SELECT_H
-#define BAND6_SELECT_H
+#ifndef GAME_SELECT_H
+#define GAME_SELECT_H
 
 #include "game/opening_setup.h"
 
@@ -11,19 +11,13 @@ typedef struct {
     unsigned short repeat;
 } Pad;
 
-#define PAD_START 0x0004
-#define PAD_UP 0x1000
-#define PAD_DOWN 0x2000
-#define PAD_LEFT 0x0800
-#define PAD_RIGHT 0x0400
-
 typedef struct {
     Pad *pad;
     int side;
     int flags;
     int state;
     void (*func)(void);
-    short fighter;                  /* what the cursor is on */
+    short fighter; /* what the cursor is on */
     short costume;
     short weapon;
     short pad_1A;
@@ -39,14 +33,14 @@ typedef struct {
     float pad_38;
     int pad_3C;
     char pad_40[0x44 - 0x40];
-    short fighters[8];              /* the team picked so far */
+    short fighters[8]; /* the team picked so far */
     short costumes[8];
     short weapons[8];
     char metal_flags[8];
     int count;
     int size;
     int random_start;
-    int unk_88;
+    int unk_88; /* 0x88-0x90: set by every step, never read */
     int unk_8C;
     int unk_90;
     int stage_step;
@@ -56,7 +50,7 @@ typedef struct {
 typedef struct {
     char *unk_000;
     int nfighter;
-    unsigned char open[22][3];      /* costume unlocked */
+    unsigned char open[22][3]; /* costume unlocked */
     char pad_04A[0x4C - 0x4A];
     int time_left;
     int unk_050;
@@ -107,7 +101,7 @@ typedef struct {
 
 typedef struct {
     char pad_000[0x64];
-    int mode;
+    int rule;
     char pad_068[0x154 - 0x68];
     int unk_154;
     char pad_158[0x33C - 0x158];

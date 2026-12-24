@@ -1,0 +1,32 @@
+# Code style for the game's C (src/game) and the shared headers (include/game/*.h).
+# Modelled on sonic-adventure-2's .clang-format (same style as Power Stone 1 & 2); written for clang-format 14.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+BreakBeforeBraces: Linux
+PointerAlignment: Right
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+IndentCaseLabels: false
+SpaceAfterCStyleCast: false
+AlignAfterOpenBracket: Align
+AlignTrailingComments: false
+AlignConsecutiveMacros: None
+AlignEscapedNewlines: Left
+# SHC numbers symbols in the order they are declared, in headers too, and the
+# numbers settle ties in the code it generates: moving an include can move bytes.
+SortIncludes: Never
+# Line 1 of a unit is its single-line `/* @unit ... */` header;
+# comments are never re-wrapped, and string literals are never split.
+ReflowComments: false
+BreakStringLiterals: false
+# Not formatted: units with `#pragma inline_asm` (SH-4 assembly bodies). Run as:
+#   { grep -rL 'pragma inline_asm' src/game --include='*.c' --include='*.h';
+#     ls include/game/*.h; } | xargs clang-format -i
+# A new inline_asm helper elsewhere goes between /* clang-format off */ and /* clang-format on */.
+IndentPPDirectives: None
+MaxEmptyLinesToKeep: 2

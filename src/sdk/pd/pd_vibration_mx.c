@@ -2,7 +2,8 @@
 extern char k_pd_vib_stop_unit[]; /* pd_vib_stop_param */
 int pdVibIsReady(int port);
 int pdVibStart(int port, void *pattern, int count);
-int kdSetBlockWrite(int port, int function, int block, int phase, int a8, unsigned char *data, int words);
+int kdSetBlockWrite(int port, int function, int block, int phase, int a8, unsigned char *data,
+                    int words);
 
 int pdVibMxIsReady(int port)
 {

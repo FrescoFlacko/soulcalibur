@@ -1,5 +1,8 @@
 /* @unit 8c0a5bc0-8c0a5dc0 -round=zero -speed */
+/* Loads a whole file, from the disc or from the development host. */
 #include "game/file.h"
+
+#define SECTOR_MASK 2047 /* a disc sector has 2048 bytes */
 
 void *file_load_from_disc(void *buffer, char *name, int size);
 void *file_load_from_host(void *buffer, char *name, int size);
@@ -25,7 +28,7 @@ void *file_load_from_disc(register void *buffer, char *name, int size)
         if (!size)
             gdFsGetFileSize(file, &length);
         work->size = length;
-        work->sectors = length = (length + 2047) >> 11;
+        work->sectors = length = (length + SECTOR_MASK) >> 11;
         work->rounded_size = size = length << 11;
         if (!buffer)
             buffer = syMalloc_default_malloc(size);
@@ -52,7 +55,7 @@ void *file_load_from_host(void *buffer, char *name, int size)
             host_file_seek(file, 0, 0);
         }
         g_file_work.size = size;
-        sectors = (size + 2047) >> 11;
+        sectors = (size + SECTOR_MASK) >> 11;
         size = sectors << 11;
         g_file_work.sectors = sectors;
         g_file_work.rounded_size = size;

@@ -137,7 +137,7 @@ Sint32 sd2ndHostCmdSendList(void)
         goto busy;
     sdSndMemReadUint8(wrk->prim_adr, &busy);
     if (busy != 0) {
-busy:
+    busy:
         ret = 0xb000003;
         goto end;
     }

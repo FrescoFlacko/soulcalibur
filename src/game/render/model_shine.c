@@ -1,48 +1,73 @@
 /* @unit 8c03fac0-8c03fee0 -round=zero -speed */
+/* The light reflections that move over bodies and weapons. */
 #include <machine.h>
-typedef struct { float xx, xy, xz, w0, yx, yy, yz, w1, zx, zy, zz, w2, x, y, z, w; } Matrix;
+
+#define WEAPON_WITH_EYE 0x100 /* weapon kinds with a moving part */
+#define WEAPON_FLEX_1 0x200 /* bends */
+
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
+
+typedef struct {
+    float xx, xy, xz, w0, yx, yy, yz, w1, zx, zy, zz, w2, x, y, z, w;
+} Matrix;
 typedef struct {
     char unk_00[12];
-    unsigned short count;               /* 0x0C */
-    unsigned short kind;                /* 0x0E */
+    unsigned short count; /* 0x0C */
+    unsigned short kind; /* 0x0E */
     char unk_10[16];
 } Part;
 typedef struct {
     char unk_00[16];
-    int shape;                          /* 0x10 */
-    unsigned short points;              /* 0x14 */
-    unsigned short lights;              /* 0x16 */
-    int image;                          /* 0x18 */
-    unsigned short parts;               /* 0x1C */
+    int shape; /* 0x10 */
+    unsigned short points; /* 0x14 */
+    unsigned short lights; /* 0x16 */
+    int image; /* 0x18 */
+    unsigned short parts; /* 0x1C */
     unsigned short unk_1E;
 } Mesh;
-typedef struct { float u, v, w; int unk_0C; } Light;
-typedef struct { float uv[2], w; int unk_0C; } LightPair;  /* the same record, indexed */
+typedef struct {
+    float u, v, w;
+    int unk_0C;
+} Light;
+typedef struct {
+    float uv[2], w;
+    int unk_0C;
+} LightPair; /* the same record, indexed */
 typedef struct {
     int unk_00[19];
-    int scale;                          /* 0x4C */
-    Light *lit;                         /* 0x50 */
-    Matrix view;                        /* 0x54 */
+    int scale; /* 0x4C */
+    Light *lit; /* 0x50 */
+    Matrix view; /* 0x54 */
     Matrix unk_0094[2];
-    Matrix eye;                         /* 0x114 */
+    Matrix eye; /* 0x114 */
     char unk_0154[1440];
-    int *lists;                         /* 0x6F4 */
+    int *lists; /* 0x6F4 */
 } Drawing;
-typedef struct { float size, u, v; } Shine;
-typedef struct { char unk_00[130]; unsigned char shade, alpha; } Skin;
 typedef struct {
-    Mesh *mesh, *body;                  /* 0x00 */
+    float size, u, v;
+} Shine;
+typedef struct {
+    char unk_00[130];
+    unsigned char shade, alpha;
+} Skin;
+typedef struct {
+    Mesh *mesh, *body; /* 0x00 */
     char unk_0008[184];
-    int texture[4];                     /* 0x0C0 */
+    int texture[4]; /* 0x0C0 */
     char unk_00D0[224];
     int weapon_part_mask;
     char unk_01B4[28];
-    Skin *skin;                         /* 0x1D0 */
-    Matrix *joints;                     /* 0x1D4 */
+    Skin *skin; /* 0x1D0 */
+    Matrix *joints; /* 0x1D4 */
     char unk_01D8[84];
-    int blend;                          /* 0x22C */
-    union { int all; unsigned char part[4]; } color;  /* 0x230 */
-    Shine shine;                        /* 0x234 */
+    int blend; /* 0x22C */
+    union {
+        int all;
+        unsigned char part[4];
+    } color; /* 0x230 */
+    Shine shine; /* 0x234 */
     char unk_0240[17308];
 } Model;
 #define QACR0 (*(int *)0xff000038)
@@ -58,25 +83,29 @@ extern void model_update_weapon_eye(Drawing *, Mesh *, Matrix *, int);
 void model_draw_shine_strips(Model *model, int image, int color);
 
 /* Works out the points of a mesh and where the picture of the light falls on them. */
-void model_calc_shine(Mesh *mesh, Matrix *joint, Shine *shine) {
+void model_calc_shine(Mesh *mesh, Matrix *joint, Shine *shine)
+{
     Matrix turn;
-    Matrix m;
+    Matrix scaled_eye;
     float size = shine->size;
-    Part *part = (Part *) (mesh + 1);
-    int n;
+    Part *part = (Part *)(mesh + 1);
+    int parts_left;
     float one;
-    m.xx = g_render_state.eye.xx * size;
-    m.yx = g_render_state.eye.yx * size;
-    m.zx = g_render_state.eye.zx * size;
-    m.xy = g_render_state.eye.xy * size;
-    m.yy = g_render_state.eye.yy * size;
-    m.zy = g_render_state.eye.zy * size;
+    scaled_eye.xx = g_render_state.eye.xx * size;
+    scaled_eye.yx = g_render_state.eye.yx * size;
+    scaled_eye.zx = g_render_state.eye.zx * size;
+    scaled_eye.xy = g_render_state.eye.xy * size;
+    scaled_eye.yy = g_render_state.eye.yy * size;
+    scaled_eye.zy = g_render_state.eye.zy * size;
     one = 1.0f;
-    m.xz = g_render_state.eye.xz * one;
-    m.yz = g_render_state.eye.yz * one;
-    m.zz = g_render_state.eye.zz * one;
-    m.w0 = (m.w1 = (m.w2 = (m.w = (m.x = (m.y = (m.z = 0.0f))))));
-    for (n = mesh->parts; n > 0; n--, part++, joint++) {
+    scaled_eye.xz = g_render_state.eye.xz * one;
+    scaled_eye.yz = g_render_state.eye.yz * one;
+    scaled_eye.zz = g_render_state.eye.zz * one;
+    scaled_eye.w0 =
+        (scaled_eye.w1 =
+             (scaled_eye.w2 =
+                  (scaled_eye.w = (scaled_eye.x = (scaled_eye.y = (scaled_eye.z = 0.0f))))));
+    for (parts_left = mesh->parts; parts_left > 0; parts_left--, part++, joint++) {
         int to;
         if (part->count == 0)
             continue;
@@ -84,7 +113,7 @@ void model_calc_shine(Mesh *mesh, Matrix *joint, Shine *shine) {
         to = model_transform_part(g_render_state.scale, part);
         turn = *joint;
         turn.x = (turn.y = (turn.z = 0.0f));
-        math_load_mtx_product(&m, &turn);
+        math_load_mtx_product(&scaled_eye, &turn);
         model_envmap_part(g_render_state.lit, to, part->kind);
     }
     if (size != 0.0f) {
@@ -99,7 +128,8 @@ void model_calc_shine(Mesh *mesh, Matrix *joint, Shine *shine) {
             w = (w > 0.125f) ? (1.0f / w) : (8.0f);
             lit->u = (lit->u * w) + u;
             lit->v = (lit->v * w) + v;
-            if (0) lit->v = u; /* SHC regalloc barrier */
+            if (0)
+                lit->v = u; /* SHC regalloc barrier */
             lit += 1;
             i++;
         }
@@ -116,7 +146,8 @@ void model_draw_shine_strips(Model *model, int image, int color)
     int *free = &draw->lists[list];
     int *to, end;
 
-    to = (int *)(((QACR0 = QACR1 = (int)(to = (int *)(*free >> 24))), *free & 0x3ffffff) | 0xe0000000);
+    to = (int *)(((QACR0 = QACR1 = (int)(to = (int *)(*free >> 24))), *free & QUEUE_OFFSET) |
+                 STORE_QUEUE);
     to[0] = texture[0];
     to[1] = texture[1];
     to[2] = texture[2] & 0x367ffc0 | model->blend | (list ? 0x94100000 : 0x20080000) | 0x400000;
@@ -127,10 +158,14 @@ void model_draw_shine_strips(Model *model, int image, int color)
     to[6] = to[14] = model->color.all;
     to[7] = to[15] = model->skin->shade << 24;
     end = model_emit_shine_strips(to, &image, &draw->scale);
-    end &= 0x3ffffff; end += *free & 0xfc000000; *free = end;
+    end &= 0x3ffffff;
+    end += *free & QUEUE_AREA;
+    *free = end;
 }
 
-typedef struct { Matrix root[2], mesh[94], body[1]; } Joints;
+typedef struct {
+    Matrix root[2], mesh[94], body[1];
+} Joints;
 
 void model_draw_body_shine(Model *model)
 {
@@ -143,10 +178,11 @@ void model_draw_weapon_shine(Model *model)
     Drawing *draw = &g_render_state;
 
     switch (model->body->shape) {
-    case 256:
-        model_update_weapon_eye(draw, model->body, ((Joints *)model->joints)->body, model - g_fighter_models);
+    case WEAPON_WITH_EYE:
+        model_update_weapon_eye(draw, model->body, ((Joints *)model->joints)->body,
+                                model - g_fighter_models);
         break;
-    case 512:
+    case WEAPON_FLEX_1:
         break;
     }
     model_calc_shine(model->body, ((Joints *)model->joints)->body, &model->shine);

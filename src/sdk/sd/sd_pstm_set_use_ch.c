@@ -138,7 +138,7 @@ Sint32 sdPstmSetUseCh(SD_HANDLE *handle, Sint8 ch)
     port = handle->port;
     ps = &wrk->pstm[port];
     if (ch < 0 || ps->max_ch < ch) {
-range:
+    range:
         ret = 0x3000001;
         goto end;
     }

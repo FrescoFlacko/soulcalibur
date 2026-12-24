@@ -1,4 +1,5 @@
 /* @unit 8c063100-8c0631c0 -round=zero -speed */
+/* The usual render state of the Kamui library, and a wait for a scan line. */
 
 #include "game/sh4_math.h"
 
@@ -32,36 +33,37 @@ typedef struct {
 extern int kmProcessVertexRenderState(VertexContext *);
 
 /* Fills in a vertex context with the usual render state. */
-void render_init_vertex_context(VertexContext *c, void *strip, int a, int b, int d, void *texture)
+void render_init_vertex_context(VertexContext *context, void *strip, int list_type, int color_type,
+                                int shading_mode, void *texture)
 {
-    c->select = 0x3f3dfff;
-    c->strip = strip;
-    c->list_type = a;
-    c->color_type = b;
-    c->use_specular = 0;
-    c->uv_format = 1;
-    c->depth_mode = 4;
-    c->culling_mode = 0;
-    c->reserved = 0;
-    c->shading_mode = d;
-    c->select_modifier = 0;
-    c->z_write_disable = 0;
-    c->src_blend = 1;
-    c->dst_blend = 1;
-    c->src_select = 0;
-    c->dst_select = 0;
-    c->fog_mode = 2;
-    c->use_alpha = 1;
-    c->ignore_texture_alpha = 0;
-    c->flip_uv = 0;
-    c->clamp_uv = 3;
-    c->filter_mode = 2;
-    c->super_sample = 0;
-    c->mipmap_adjust = 4;
-    c->texture_shading_mode = 3;
-    c->texture = texture;
-    c->color_clamp = 0;
-    c->palette_bank = 0;
-    c->offset_color_alpha = 1.0f;
-    kmProcessVertexRenderState(c);
+    context->select = 0x3f3dfff;
+    context->strip = strip;
+    context->list_type = list_type;
+    context->color_type = color_type;
+    context->use_specular = 0;
+    context->uv_format = 1;
+    context->depth_mode = 4;
+    context->culling_mode = 0;
+    context->reserved = 0;
+    context->shading_mode = shading_mode;
+    context->select_modifier = 0;
+    context->z_write_disable = 0;
+    context->src_blend = 1;
+    context->dst_blend = 1;
+    context->src_select = 0;
+    context->dst_select = 0;
+    context->fog_mode = 2;
+    context->use_alpha = 1;
+    context->ignore_texture_alpha = 0;
+    context->flip_uv = 0;
+    context->clamp_uv = 3;
+    context->filter_mode = 2;
+    context->super_sample = 0;
+    context->mipmap_adjust = 4;
+    context->texture_shading_mode = 3;
+    context->texture = texture;
+    context->color_clamp = 0;
+    context->palette_bank = 0;
+    context->offset_color_alpha = 1.0f;
+    kmProcessVertexRenderState(context);
 }

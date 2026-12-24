@@ -1,5 +1,7 @@
 /* @unit 8c042bc0-8c042ec0 -round=zero -speed */
+/* Bone lengths per character, and access to the records of a motion pack. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 
 typedef struct {
     int count;
@@ -9,7 +11,7 @@ typedef struct {
 } Pack;
 typedef struct { char unk_00[0x18]; short x, y, z; short unk_1E; } Key;
 typedef struct { char unk_00[12]; Key *key; } Set;
-typedef struct { char unk_0000[0x5C0C]; int side; char unk_5C10[0x5D9C - 0x5C10]; Set *set; } Body;
+typedef struct { char unk_0000[0x5C0C]; int side; char unk_5C10[0x5D9C - 0x5C10]; Set *model; } Body;
 extern Vec4 g_pose_bone_offsets[2][18];
 extern short k_default_bone_offsets[54];
 
@@ -22,47 +24,54 @@ static float length_sq(float x, float y, float z)
     FMOV FR7,FR0
 }
 
-void pose_init_bone_offsets(Body *b)
+#define POSITION_SCALE     16000.0f
+#define POSED_BONES        18
+#define DEFAULT_OFFSETS    54
+#define OFFSET_FLOATS      3
+#define ENTRY_FLAGS_OFFSET 8
+#define ALIGN_MASK         3
+
+void pose_init_bone_offsets(Body *body)
 {
-    Vec4 *v = g_pose_bone_offsets[b->side];
-    Key *k = b->set->key;
+    Vec4 *offset = g_pose_bone_offsets[body->side];
+    Key *k = body->model->key;
     int i;
 
-    for (i = 0; i < 18; i++) {
+    for (i = 0; i < POSED_BONES; i++) {
         float x, y, z;
-        v->x = x = k->x / 16000.0f;
-        v->y = y = k->y / 16000.0f;
-        v->z = z = k->z / 16000.0f;
-        v->w = sqrtf(length_sq(x, y, z));
-        v++;
+        offset->x = x = k->x / POSITION_SCALE;
+        offset->y = y = k->y / POSITION_SCALE;
+        offset->z = z = k->z / POSITION_SCALE;
+        offset->w = sqrtf(length_sq(x, y, z));
+        offset++;
         k++;
     }
 }
 
-void pose_init_default_bone_offsets(Body *b)
+void pose_init_default_bone_offsets(Body *body)
 {
-    Vec4 *v = g_pose_bone_offsets[b->side];
+    Vec4 *offset = g_pose_bone_offsets[body->side];
     int i;
 
-    for (i = 0; i < 54; i += 3) {
+    for (i = 0; i < DEFAULT_OFFSETS; i += OFFSET_FLOATS) {
         float x, y, z;
-        v->x = x = k_default_bone_offsets[i] / 1000.0f;
-        v->y = y = k_default_bone_offsets[i + 1] / 1000.0f;
-        v->z = z = k_default_bone_offsets[i + 2] / 1000.0f;
-        v->w = sqrtf(length_sq(x, y, z));
-        v++;
+        offset->x = x = k_default_bone_offsets[i] / SC_MILLI;
+        offset->y = y = k_default_bone_offsets[i + 1] / SC_MILLI;
+        offset->z = z = k_default_bone_offsets[i + 2] / SC_MILLI;
+        offset->w = sqrtf(length_sq(x, y, z));
+        offset++;
     }
 }
 
 void motion_relocate_pack(Pack *pack)
 {
-    int n;
+    int left;
     int *ofs;
 
     if (pack->relocated == 0) {
-        n = pack->count;
+        left = pack->count;
         ofs = pack->ofs;
-        while (n-- > 0)
+        while (left-- > 0)
             *ofs++ += (int)pack;
         pack->relocated = 1;
     }
@@ -101,17 +110,17 @@ int motion_get_frame_count(Pack *pack, int no)
 /* The 32-bit value at byte 8 of record no; records may be only 2-byte aligned. */
 int motion_get_flags(Pack *pack, int no)
 {
-    int v;
+    int flags;
 
     if (pack) {
         int p = pack->ofs[no];
-        p += 8;
+        p += ENTRY_FLAGS_OFFSET;
         while (0) ; /* SHC regalloc barrier */
-        if (p & 3)
-            v = ((unsigned short *)p)[0] | ((unsigned short *)p)[1] << 16;
+        if (p & ALIGN_MASK)
+            flags = ((unsigned short *)p)[0] | ((unsigned short *)p)[1] << 16;
         else
-            v = *(int *)p;
+            flags = *(int *)p;
     } else
-        v = 0;
-    return v;
+        flags = 0;
+    return flags;
 }

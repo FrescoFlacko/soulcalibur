@@ -1,79 +1,191 @@
 /* @unit 8c0628e0-8c062e20 @fill NOP -round=zero -speed */
+/* Shifts or brightens a range of palette colours. */
+
+#define PALETTE_SIZE 1024 /* colours; the second copy holds the originals */
+#define RGB5_BITS 248 /* a five-bit colour moved to the top of a byte */
+#define RGB5_ROUND 7.0f
+#define COLOR_MAX 252.0f
+#define LEVEL_FULL 256
+#define LEVEL_MAX 512
+#define OPAQUE_BIT 0x8000
+
 extern unsigned g_palette_active[2][1024];
 
 /* Moves palette entries away from (or towards) a colour, which is a palette entry when below 128.
    What overflows in one channel is shared with the other two. */
 void palette_shift_from_color(unsigned start, int count, unsigned color, float level)
 {
-    register unsigned *d, *s;
-    float br, bg, bb;
-    unsigned c;
-    if (start >= 1024) return;
-    if (count <= 0) return;
-    if (0) c = count; /* SHC regalloc barrier */
-    d = g_palette_active[0] + start; s = d + 1024;
+    register unsigned *to, *from;
+    float base_r, base_g, base_b;
+    unsigned packed;
+    if (start >= PALETTE_SIZE)
+        return;
+    if (count <= 0)
+        return;
+    if (0)
+        packed = count; /* SHC regalloc barrier */
+    to = g_palette_active[0] + start;
+    from = to + PALETTE_SIZE;
     if (color < 128) {
-        c = s[color];
-        br = c >> 7 & 248; if (br > 0.0f) br += 7.0f;
-        bg = c >> 2 & 248; if (bg > 0.0f) bg += 7.0f;
-        bb = c << 3 & 248; if (bb > 0.0f) bb += 7.0f;
+        packed = from[color];
+        base_r = packed >> 7 & RGB5_BITS;
+        if (base_r > 0.0f)
+            base_r += RGB5_ROUND;
+        base_g = packed >> 2 & RGB5_BITS;
+        if (base_g > 0.0f)
+            base_g += RGB5_ROUND;
+        base_b = packed << 3 & RGB5_BITS;
+        if (base_b > 0.0f)
+            base_b += RGB5_ROUND;
     } else {
-        br = color >> 16 & 255;
-        bg = color >> 8 & 255;
-        bb = color & 255;
+        base_r = color >> 16 & 255;
+        base_g = color >> 8 & 255;
+        base_b = color & 255;
     }
     for (; count > 0; count--) {
-        float r, g, b, eb, eg, er; unsigned x, y, z, c;
-        c = *s++;
-        r = c >> 7 & 248; if (r > 0.0f) r += 7.0f;
-        g = c >> 2 & 248; if (g > 0.0f) g += 7.0f;
-        b = c << 3 & 248; if (b > 0.0f) b += 7.0f; c &= 0x8000;
-        er = eg = eb = 0.0f;
-        r += (r - br) * level;
-        g += (g - bg) * level;
-        b += (b - bb) * level;
-        if (r < 0.0f) { float v = r; float *p = &eg, *q = &eb; *p += v; *q += v; }
-        else if (r > 252.0f) { float v = r; float *p, *q; v -= 252.0f; p = &eg; q = &eb; *p += v; *q += v; }
-        if (g < 0.0f) { float v = g; float *p = &er, *q = &eb; *p += v; *q += v; }
-        else if (g > 252.0f) { float v = g; float *p, *q; v -= 252.0f; p = &er; q = &eb; *p += v; *q += v; }
-        if (b < 0.0f) { float v = b; float *p = &eg, *q = &er; *p += v; *q += v; }
-        else if (b > 252.0f) { float v = b; float *p, *q; v -= 252.0f; p = &eg; q = &er; *p += v; *q += v; }
-        r += er; g += eg; b += eb;
-        if (r < 0.0f) r = 0.0f; else if (r > 252.0f) r = 252.0f;
-        if (g < 0.0f) g = 0.0f; else if (g > 252.0f) g = 252.0f;
-        if (b < 0.0f) b = 0.0f; else if (b > 252.0f) b = 252.0f;
-        x = r * 0.125f + 0.49f; y = g * 0.125f + 0.49f; z = b * 0.125f + 0.49f;
-        *d++ = x << 10 | y << 5 | z | c;
+        float red, green, blue, spill_b, spill_g, spill_r;
+        unsigned x, y, z, packed;
+        packed = *from++;
+        red = packed >> 7 & RGB5_BITS;
+        if (red > 0.0f)
+            red += RGB5_ROUND;
+        green = packed >> 2 & RGB5_BITS;
+        if (green > 0.0f)
+            green += RGB5_ROUND;
+        blue = packed << 3 & RGB5_BITS;
+        if (blue > 0.0f)
+            blue += RGB5_ROUND;
+        packed &= OPAQUE_BIT;
+        /* Move the colour away from the base; what a part cannot hold goes into the other two. */
+        spill_r = spill_g = spill_b = 0.0f;
+        red += (red - base_r) * level;
+        green += (green - base_g) * level;
+        blue += (blue - base_b) * level;
+        if (red < 0.0f) {
+            float excess = red;
+            float *spill_first = &spill_g, *spill_second = &spill_b;
+            *spill_first += excess;
+            *spill_second += excess;
+        } else if (red > COLOR_MAX) {
+            float excess = red;
+            float *spill_first, *spill_second;
+            excess -= COLOR_MAX;
+            spill_first = &spill_g;
+            spill_second = &spill_b;
+            *spill_first += excess;
+            *spill_second += excess;
+        }
+        if (green < 0.0f) {
+            float excess = green;
+            float *spill_first = &spill_r, *spill_second = &spill_b;
+            *spill_first += excess;
+            *spill_second += excess;
+        } else if (green > COLOR_MAX) {
+            float excess = green;
+            float *spill_first, *spill_second;
+            excess -= COLOR_MAX;
+            spill_first = &spill_r;
+            spill_second = &spill_b;
+            *spill_first += excess;
+            *spill_second += excess;
+        }
+        if (blue < 0.0f) {
+            float excess = blue;
+            float *spill_first = &spill_g, *spill_second = &spill_r;
+            *spill_first += excess;
+            *spill_second += excess;
+        } else if (blue > COLOR_MAX) {
+            float excess = blue;
+            float *spill_first, *spill_second;
+            excess -= COLOR_MAX;
+            spill_first = &spill_g;
+            spill_second = &spill_r;
+            *spill_first += excess;
+            *spill_second += excess;
+        }
+        red += spill_r;
+        green += spill_g;
+        blue += spill_b;
+        if (red < 0.0f)
+            red = 0.0f;
+        else if (red > COLOR_MAX)
+            red = COLOR_MAX;
+        if (green < 0.0f)
+            green = 0.0f;
+        else if (green > COLOR_MAX)
+            green = COLOR_MAX;
+        if (blue < 0.0f)
+            blue = 0.0f;
+        else if (blue > COLOR_MAX)
+            blue = COLOR_MAX;
+        x = red * 0.125f + 0.49f;
+        y = green * 0.125f + 0.49f;
+        z = blue * 0.125f + 0.49f;
+        *to++ = x << 10 | y << 5 | z | packed;
     }
 }
 
 /* Darkens palette entries for levels up to 256 and lightens them above that. */
 void palette_set_brightness(unsigned start, int count, unsigned level)
 {
-    register unsigned *s, *d;
-    if (start >= 1024) return;
-    if (count <= 0) return;
-    if (level > 512) return;
-    d = g_palette_active[0] + start; s = d + 1024;
-    if (level <= 256) {
+    register unsigned *from, *to;
+    if (start >= PALETTE_SIZE)
+        return;
+    if (count <= 0)
+        return;
+    if (level > LEVEL_MAX)
+        return;
+    to = g_palette_active[0] + start;
+    from = to + PALETTE_SIZE;
+    if (level <= LEVEL_FULL) {
         for (; count != 0; count--) {
-            register unsigned r, g, b, c;
-            c = *s++;
-            if (c != 0) {
-                r = c & 0x7c00; g = c & 0x3e0; b = c & 31;
-                c &= 0x8000; r *= level; g *= level; r >>= 8; r &= 0x7c00; g >>= 8; b *= level; g &= 0x3e0; b >>= 8; b &= 31;
-                *d = r | g | b | c;
-            } else *d = 0;
-            d++;
+            register unsigned red, green, blue, color;
+            color = *from++;
+            if (color != 0) {
+                red = color & 0x7c00;
+                green = color & 0x3e0;
+                blue = color & 31;
+                color &= OPAQUE_BIT;
+                red *= level;
+                green *= level;
+                red >>= 8;
+                red &= 0x7c00;
+                green >>= 8;
+                blue *= level;
+                green &= 0x3e0;
+                blue >>= 8;
+                blue &= 31;
+                *to = red | green | blue | color;
+            } else
+                *to = 0;
+            to++;
         }
     } else {
         level -= 256;
         for (; count != 0; count--) {
-            register unsigned r, g, b, c, x, y;
-            if ((c = *s++) != 0) {
-                r = c & 0x7c00; b = c; b = b & 31; g = c & 0x3e0; x = 0x7c00 - r; x *= level; x >>= 8; x &= 0x7c00; y = (0x3e0 - g) * level; y >>= 8; r += x; y &= 0x3e0; x = (31 - b) * level; x = x >> 8 & 31; b = b + x; g += y; c &= 0x8000; *d = r | g | b | c;
-            } else *d = 0;
-            d++;
+            register unsigned red, green, blue, color, x, y;
+            if ((color = *from++) != 0) {
+                red = color & 0x7c00;
+                blue = color;
+                blue = blue & 31;
+                green = color & 0x3e0;
+                x = 0x7c00 - red;
+                x *= level;
+                x >>= 8;
+                x &= 0x7c00;
+                y = (0x3e0 - green) * level;
+                y >>= 8;
+                red += x;
+                y &= 0x3e0;
+                x = (31 - blue) * level;
+                x = x >> 8 & 31;
+                blue = blue + x;
+                green += y;
+                color &= OPAQUE_BIT;
+                *to = red | green | blue | color;
+            } else
+                *to = 0;
+            to++;
         }
     }
 }

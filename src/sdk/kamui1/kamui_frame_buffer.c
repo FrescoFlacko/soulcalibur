@@ -43,7 +43,10 @@ typedef struct _tagKMVERTEXBUFFDESC {
     KMDWORD Reserved2;
     KMDWORD Reserved3;
 } KMVERTEXBUFFDESC, *PKMVERTEXBUFFDESC;
-typedef enum { KM_LATENCYMODEL_3V = 0, KM_LATENCYMODEL_2V = 1 } KMLATENCYMODEL;
+typedef enum {
+    KM_LATENCYMODEL_3V = 0,
+    KM_LATENCYMODEL_2V = 1
+} KMLATENCYMODEL;
 struct kmi_ta_layout {
     KMDWORD region_array;
     KMDWORD object_list;
@@ -280,7 +283,9 @@ struct kmi_device_extension {
     KMDWORD punchthrough_opb;
     KMDWORD list_limit[5];
 };
-#define RUN_WAIT_VSYNC()                                                        kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].function(                  kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].argument)
+#define RUN_WAIT_VSYNC()                                       \
+    kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].function( \
+        kmiDeviceExtension.callback[WAIT_VSYNC_CALLBACK].argument)
 struct kmi_frame_request {
     PKMSURFACEDESC surface;
     KMDWORD width;
@@ -386,8 +391,9 @@ KMSTATUS kmCreateFrameBufferSurface(PKMSURFACEDESC surface, KMINT32 width, KMINT
 }
 
 #define KMI_FLICKER_FREE                                    \
-    ((kmiDeviceExtension.display_mode & 1) == 1       ? 0        \
-     : (kmiDeviceExtension.display_mode & 0x2c) == 0x20 ? 1 : 0)
+    ((kmiDeviceExtension.display_mode & 1) == 1         ? 0 \
+     : (kmiDeviceExtension.display_mode & 0x2c) == 0x20 ? 1 \
+                                                        : 0)
 
 void kmiGetDisplayData(KMDWORD bpp, KMDWORD strip_buffer, KMDWORD height)
 {
@@ -402,7 +408,7 @@ void kmiGetDisplayData(KMDWORD bpp, KMDWORD strip_buffer, KMDWORD height)
     if (strip_buffer == 1) {
         height = (height + 31) & ~31UL;
         kmiDeviceExtension.fb_read_control = (kmiDeviceExtension.fb_read_control & 0xffa0ffff) |
-                           (strip_buffer << 22) | (((height / 32) & 31) << 16);
+                                             (strip_buffer << 22) | (((height / 32) & 31) << 16);
     } else if (kmiDeviceExtension.video_mode == 1) {
         height = 480;
     } else if (KMI_FLICKER_FREE) {
@@ -419,6 +425,6 @@ void kmiGetDisplayData(KMDWORD bpp, KMDWORD strip_buffer, KMDWORD height)
     } else {
         kmiSystemConfig.bytes_per_pixel = bits_per_pixel[kmiDeviceExtension.bpp] >> 3;
     }
-    kmiSystemConfig.frame_buffer_size = kmiSystemConfig.width * kmiSystemConfig.height *
-                                        kmiSystemConfig.bytes_per_pixel;
+    kmiSystemConfig.frame_buffer_size =
+        kmiSystemConfig.width * kmiSystemConfig.height * kmiSystemConfig.bytes_per_pixel;
 }

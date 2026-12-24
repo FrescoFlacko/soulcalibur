@@ -1,6 +1,13 @@
 /* @unit 8c0a1ba0-8c0a1da0 -round=zero -speed */
+/* Move list: opens the page of a player's character. */
+#include "game/sc_ui_defs.h"
 
-typedef struct { void *data; short unk_04; short kind; int unk_08; } Item;
+typedef struct {
+    void *data;
+    short unk_04;
+    short kind;
+    int unk_08;
+} Item;
 typedef struct {
     short top;
     unsigned char page, tab;
@@ -8,28 +15,53 @@ typedef struct {
     char unk_0E, scroll;
     short marks[5];
     char tops[6];
-} Row;                                  /* 0x20 bytes */
+} Row; /* 0x20 bytes */
 typedef struct {
     char unk_0000[0x5C30];
-    int kind;
+    int character;
     char unk_5C34[0x5CC4 - 0x5C34];
-    int page;
+    int move_family;
     char unk_5CC8[0x787A - 0x5CC8];
-    short pad_pressed;
+    short gamepad_pressed;
     char unk_787C[0x86DC - 0x787C];
 } Player;
-typedef struct { short unk_00, pressed; int unk_04[3]; } Pad;
-typedef struct { Pad pad[19]; int player; int unk_134; int pause_allowed; } Input;
-typedef struct { char unk_000[100]; int mode; char unk_068[0x394 - 0x68]; int forced_counter_type; } GameWork;
-typedef struct { char unk_00[52]; int unk_34; } Body;
-typedef struct { char unk_00[12]; Body *body; int unk_10; int child; char unk_18[8]; int unk_20; } Node;
+typedef struct {
+    short unk_00, pressed;
+    int unk_04[3];
+} Pad;
+typedef struct {
+    Pad pad[19];
+    int player;
+    int unk_134;
+    int pause_allowed;
+} Input;
+typedef struct {
+    char unk_000[100];
+    int mode;
+    char unk_068[0x394 - 0x68];
+    int forced_counter_type;
+} GameWork;
+typedef struct {
+    char unk_00[52];
+    int unk_34;
+} Body;
+typedef struct {
+    char unk_00[12];
+    Body *body;
+    int unk_10;
+    int child;
+    char unk_18[8];
+    int unk_20;
+} Node;
 
 extern int g_system_pause_view;
 extern int g_cmdlist_tab_flags[5];
 extern Row g_cmdlist_rows[2];
 extern Item **g_cmdlist_move_tables[];
-extern short g_cmdlist_open_unused_flag, g_cmdlist_help_page_flip, g_cmdlist_tab_index, g_cmdlist_tab_step;
-extern int g_cmdlist_demo_state, g_cmdlist_blink_timer, g_cmdlist_saved_counter_type, g_cmdlist_saved_ai_difficulty, g_cmdlist_tab_arrow_timer, g_battle_mode_work;
+extern short g_cmdlist_open_unused_flag, g_cmdlist_help_page_flip, g_cmdlist_tab_index,
+    g_cmdlist_tab_step;
+extern int g_cmdlist_demo_state, g_cmdlist_blink_timer, g_cmdlist_saved_counter_type,
+    g_cmdlist_saved_ai_difficulty, g_cmdlist_tab_arrow_timer, g_battle_mode_work;
 extern Input g_system;
 extern Player g_fighters[2];
 extern GameWork g_match[];
@@ -38,7 +70,7 @@ extern Node *menu_window_get(int id);
 
 int cmdlist_is_demo_playing(void)
 {
-    return g_system_pause_view == 3;
+    return g_system_pause_view == SC_PAUSE_VIEW_RUNNING;
 }
 
 void cmdlist_clear_tab_marks(void)
@@ -89,18 +121,18 @@ void cmdlist_open(int id)
     row->text = -1;
     row->scroll = 0;
     row->slide = 0;
-    sound_play_announcer(31 + player->kind);
+    sound_play_announcer(31 + player->character);
     g_cmdlist_open_unused_flag = 0;
     g_cmdlist_demo_state = 0;
     g_cmdlist_help_page_flip = 0;
-    if (row->page != player->page) {
-        row->page = player->page;
+    if (row->page != player->move_family) {
+        row->page = player->move_family;
         row->top = 0;
         row->tab = 0;
         for (i = 0; i < 6; i++)
             row->tops[i] = 0;
     }
-    row->count = cmdlist_count_moves(g_cmdlist_move_tables[row->page][row->tab], player->kind);
+    row->count = cmdlist_count_moves(g_cmdlist_move_tables[row->page][row->tab], player->character);
     node = menu_window_get(id);
     child = menu_window_get(node->child);
     g_system.pause_allowed = 0;
@@ -110,6 +142,6 @@ void cmdlist_open(int id)
     g_system.pad[1].pressed = 0;
     g_system.pad[2].pressed = 0;
     g_system.pad[3].pressed = 0;
-    g_fighters[0].pad_pressed = 0;
-    g_fighters[1].pad_pressed = 0;
+    g_fighters[0].gamepad_pressed = 0;
+    g_fighters[1].gamepad_pressed = 0;
 }

@@ -1,25 +1,45 @@
 /* @unit 8c06cd40-8c06db40 @fill NOP -round=zero -speed */
+#include "game/sc_ui_defs.h"
+
+#define IMAGE_JPEG 0
+#define IMAGE_TEXTURE 1 /* a file with texture data */
 
 /* A texture's surface, as Kamui describes it. */
 typedef struct {
     int kind, one;
     unsigned mode;
     int width, height;
-    unsigned size;                      /* 0x14 */
+    unsigned size; /* 0x14 */
     int flags;
-    unsigned address;                   /* 0x1C */
+    unsigned address; /* 0x1C */
     int unk_20, unk_24;
 } Surface;
-typedef struct { Surface surface; int unk_28[4]; unsigned left; int unk_3C; } Slot;
-typedef struct { int unk_00[17]; short count; short unk_46; int unk_48[455]; Slot slot[1]; } SlotTable;
-typedef struct { int unk_00[6]; Slot own[2]; Slot shared[4]; int unk_198[4369]; } Player;
+typedef struct {
+    Surface surface;
+    int unk_28[4];
+    unsigned left;
+    int unk_3C;
+} Slot;
+typedef struct {
+    int unk_00[17];
+    short count;
+    short unk_46;
+    int unk_48[455];
+    Slot slot[1];
+} SlotTable;
+typedef struct {
+    int unk_00[6];
+    Slot own[2];
+    Slot shared[4];
+    int unk_198[4369];
+} Player;
 typedef struct {
     unsigned short count;
     short unk_02, unk_04, unk_06;
-    unsigned mode;                      /* 0x08 */
-    float x, y, z;                      /* 0x0C */
+    unsigned mode; /* 0x08 */
+    float x, y, z; /* 0x0C */
     float unk_18, unk_1C;
-    float scale_x, scale_y;             /* 0x20 */
+    float scale_x, scale_y; /* 0x20 */
     unsigned color;
     int unk_2C;
     char unk_30[0x3800];
@@ -34,21 +54,23 @@ extern int g_scroll_cells[];
 extern Slot g_texture_page_slots[];
 extern unsigned g_texture_format_bits[], g_texture_layout_bits[];
 extern Player g_fighter_models[];
-extern char k_msg_texture_page_error[], k_fmt_free_texture_pages_log[], k_msg_kanji_memory_too_large[], k_msg_human_texture_page_error[], k_msg_human_texture_page_over[];
+extern char k_msg_texture_page_error[], k_fmt_free_texture_pages_log[],
+    k_msg_kanji_memory_too_large[], k_msg_human_texture_page_error[],
+    k_msg_human_texture_page_over[];
 extern void debug_log_stub(char *, ...);
 
 /* Sets the slots before `first` empty and the ones from it full. */
 void texture_reset_free_slots(int first)
 {
     int i;
-    Slot *s = g_render_state.slot;
+    Slot *slot = g_render_state.slot;
     for (i = 0; i < first; i++) {
-        s->left = 0;
-        s++;
+        slot->left = 0;
+        slot++;
     }
     for (i = first; i < g_render_state.count - 1; i++) {
-        s->left = s->surface.size;
-        s++;
+        slot->left = slot->surface.size;
+        slot++;
     }
 }
 
@@ -91,9 +113,10 @@ void texture_free_all_pages(void)
     texture_reset_free_slots(g_texture_page);
 }
 
-#define FLAGS(mode, format) \
-    (((mode) == 0x40000000 ? 8 : 0) | ((mode) == 0x6000000 ? 16 : 0) | ((mode) == 0x28000000 ? 32 : 0) \
-     | ((mode) == 0x30000000 ? 32 : 0) | (((format) & 0x80000000) != 0) | ((mode) == 0 ? 4 : 0))
+#define FLAGS(mode, format)                                              \
+    (((mode) == 0x40000000 ? 8 : 0) | ((mode) == 0x6000000 ? 16 : 0) |   \
+     ((mode) == 0x28000000 ? 32 : 0) | ((mode) == 0x30000000 ? 32 : 0) | \
+     (((format)&0x80000000) != 0) | ((mode) == 0 ? 4 : 0))
 
 /* Finds room for a texture in the slots; -1 if there is none. */
 int texture_alloc_surface(Surface *to, int width, int height, unsigned type)
@@ -104,51 +127,57 @@ int texture_alloc_surface(Surface *to, int width, int height, unsigned type)
     unsigned address;
     int left;
     unsigned free;
-    long n, start;
+    long halved, start;
     unsigned size;
     Surface *out;
     unsigned order;
-    Slot *s;
+    Slot *slot;
     out = to;
     size = width;
     format = type >> 8 & 0xff;
     order = 0xff & type;
-    if (5 == format || 6 == format) size >>= 2;
-    else if (format == 7 || format == 8) size >>= 1;
+    if (5 == format || 6 == format)
+        size >>= 2;
+    else if (format == 7 || format == 8)
+        size >>= 1;
     size = size * height * 2;
     if (!(1 & format)) {
         step = size >> 2;
-        for (n = width >> 1; 0 < n; n >>= 1) {
+        for (halved = width >> 1; 0 < halved; halved >>= 1) {
             size += step;
             step = (int)step >> 2;
-            if (!step) step = 1;
+            if (!step)
+                step = 1;
         }
         rest = size & 31;
         size >>= 5;
         size <<= 5;
-        if (rest) size += 32;
+        if (rest)
+            size += 32;
     }
     i = g_texture_page;
-first:                                  /* SHC loads &g_render_state again after a label */
-    s = &g_render_state.slot[i];
-    address = s->surface.address;
-    left = s->left;
+first: /* SHC loads &g_render_state again after a label */
+    slot = &g_render_state.slot[i];
+    address = slot->surface.address;
+    left = slot->left;
     if (size > left) {
         start = i;
         do {
             i++;
-            if ((unsigned)i >= g_render_state.count - 1) i = 0;
-            s = &g_render_state.slot[i];
-            address = s->surface.address;
-            free = s->left;
+            if ((unsigned)i >= g_render_state.count - 1)
+                i = 0;
+            slot = &g_render_state.slot[i];
+            address = slot->surface.address;
+            free = slot->left;
             left = free;
-            if (left >= size) goto found;
+            if (left >= size)
+                goto found;
         } while (i != start);
         return -1;
     }
 found:
-    offset = s->surface.size - s->left;
-    s->left -= size;
+    offset = slot->surface.size - slot->left;
+    slot->left -= size;
     format = g_texture_format_bits[format];
     mode = 0x7fffffff & format;
     out->kind = 2;
@@ -173,22 +202,26 @@ int texture_alloc_surface_at(Surface *out, int width, int height, unsigned type,
     unsigned order = type & 0xff;
     unsigned size = width;
     unsigned mode, step, rest, address;
-    int n, i;
-    Slot *s;
-    if (format == 5 || format == 6) size >>= 2;
-    else if (format == 7 || format == 8) size >>= 1;
+    int halved, i;
+    Slot *slot;
+    if (format == 5 || format == 6)
+        size >>= 2;
+    else if (format == 7 || format == 8)
+        size >>= 1;
     size = size * height * 2;
     if (!(format & 1)) {
         step = size >> 2;
-        for (n = width >> 1; n > 0; n >>= 1) {
+        for (halved = width >> 1; halved > 0; halved >>= 1) {
             size += step;
             step = (int)step >> 2;
-            if (!step) step = 1;
+            if (!step)
+                step = 1;
         }
         rest = size & 31;
         size >>= 5;
         size <<= 5;
-        if (rest) size += 32;
+        if (rest)
+            size += 32;
     }
     i = place >> 13;
     place &= 0x1fff;
@@ -200,8 +233,8 @@ int texture_alloc_surface_at(Surface *out, int width, int height, unsigned type,
             return -1;
         }
     }
-    s = g_texture_page_slots + (14 - i);
-    address = s->surface.address;
+    slot = g_texture_page_slots + (14 - i);
+    address = slot->surface.address;
     format = g_texture_format_bits[format];
     mode = format & 0x7fffffff;
     out->kind = 2;
@@ -236,39 +269,46 @@ void texture_reset_human_page(void)
 /* The slot of a player's bank; there are six of them. */
 Slot *texture_get_human_slot(int player, int bank)
 {
-    if (bank < 2) return &g_fighter_models[player].own[bank];
-    else if (bank < 6) return &g_fighter_models[player].shared[bank - 2];
-    else return 0;
+    if (bank < 2)
+        return &g_fighter_models[player].own[bank];
+    else if (bank < 6)
+        return &g_fighter_models[player].shared[bank - 2];
+    else
+        return 0;
 }
 
 /* Finds room for a texture in the players' banks. */
 int texture_alloc_human_surface(Surface *to, int width, int height, unsigned type)
 {
     unsigned i, player, format, order, size, mode, step, rest, address, limit, bank, used;
-    int n;
+    int halved;
     unsigned across;
-    Slot *s;
+    Slot *slot;
     Surface *out;
     format = type >> 8 & 0xff;
     order = type & 0xff;
     out = to;
     across = width;
-    if (format == 5 || format == 6) across >>= 2;
-    else if (format == 7 || format == 8) across >>= 1;
+    if (format == 5 || format == 6)
+        across >>= 2;
+    else if (format == 7 || format == 8)
+        across >>= 1;
     bank = g_texture_human_page;
     used = g_texture_human_page_used;
     size = across * height * 2;
     if (!(format & 1)) {
         step = size >> 2;
-        for (n = width >> 1; n > 0; n >>= 1) {
+        for (halved = width >> 1; halved > 0; halved >>= 1) {
             size += step;
             step = (int)step >> 2;
-            if (!step) step = 1;
+            if (!step)
+                step = 1;
         }
         rest = size & 31;
         size >>= 5;
         size <<= 5;
-        if (rest) size += 32;
+        if (rest)
+            size += 32;
     }
 again:
     if (bank >= 6) {
@@ -279,16 +319,19 @@ again:
         player = 0;
         i = bank;
     }
-    s = texture_get_human_slot(player, i);
-    if (!s) goto full;
-    address = s->surface.address;
-    limit = s->surface.size;
-    if (size + used > limit) goto next;
+    slot = texture_get_human_slot(player, i);
+    if (!slot)
+        goto full;
+    address = slot->surface.address;
+    limit = slot->surface.size;
+    if (size + used > limit)
+        goto next;
     goto found;
 next:
     used = 0;
     bank++;
-    if (bank >= 12) goto full;
+    if (bank >= 12)
+        goto full;
     goto again;
 full:
     debug_log_stub(k_msg_human_texture_page_over);
@@ -315,12 +358,13 @@ found:
 /* Empties the page of glyphs. */
 void scroll_clear_cells(void)
 {
-    register int *p;
+    register int *cell;
     register int i, j;
-    p = g_scroll_cells;
+    cell = g_scroll_cells;
     i = 16;
     do {
-        for (j = 0; j < 4; j++) *p++ = -1;
+        for (j = 0; j < 4; j++)
+            *cell++ = -1;
     } while (--i);
 }
 
@@ -329,15 +373,15 @@ void scroll_reset_view(void)
     g_scroll_plane.unk_02 = 0;
     g_scroll_plane.unk_04 = 0;
     g_scroll_plane.unk_06 = 0;
-    g_scroll_plane.mode = 0x94000000;
-    g_scroll_plane.x = 320.0f;
-    g_scroll_plane.y = 240.0f;
+    g_scroll_plane.mode = SC_BLEND_ALPHA;
+    g_scroll_plane.x = SC_SCREEN_CENTER_X;
+    g_scroll_plane.y = SC_SCREEN_CENTER_Y;
     g_scroll_plane.z = 0.01f;
     g_scroll_plane.scale_x = 1.0f;
     g_scroll_plane.scale_y = 1.0f;
     g_scroll_plane.unk_18 = 0.0f;
     g_scroll_plane.unk_1C = 0.0f;
-    g_scroll_plane.color = 0xffe8e8e8;
+    g_scroll_plane.color = SC_COLOR_WHITE;
     g_scroll_plane.unk_2C = 0;
 }
 
@@ -350,21 +394,26 @@ void scroll_reset(void)
 }
 
 
-typedef struct { char unk_00[28]; int address; } Queue;
+typedef struct {
+    char unk_00[28];
+    int address;
+} Queue;
 extern Queue g_texture_table[];
 
 /* Clears one word, over and over. */
 void scroll_clear_reserve_word(void)
 {
-    int n;
-    for (n = 0; n < 224; n++) g_texture_table[0].address = 0;
+    int slot;
+    for (slot = 0; slot < 224; slot++)
+        g_texture_table[0].address = 0;
 }
 
 /* The code of a texture's size: 0 for 8, 7 for 1024. */
 int texture_get_size_code(unsigned size)
 {
     int code = 0;
-    if (size > 1024) return 7;
+    if (size > 1024)
+        return 7;
     size >>= 4;
     while (size) {
         size >>= 1;
@@ -390,68 +439,84 @@ unsigned texture_twiddle_index(unsigned x, unsigned y, unsigned last)
     return result;
 }
 
-void scroll_place_image_cells(unsigned int w, unsigned int h, int x, int y, int id)
+void scroll_place_image_cells(unsigned int w, unsigned int height, int x, int y, int id)
 {
     int i;
     unsigned char *row;
     row = (unsigned char *)g_scroll_cells + y * 16 + x;
     w = (w + 63) >> 6;
-    for (h = (h + 63) >> 6; h > 0; h--) {
-        unsigned char *p = row;
+    for (height = (height + 63) >> 6; height > 0; height--) {
+        unsigned char *cell = row;
         for (i = (int)w; i > 0; i--) {
-            *p++ = (unsigned char)id++;
+            *cell++ = (unsigned char)id++;
         }
         row += 16;
     }
     scroll_reset_view();
 }
 
-void scroll_fit_image(unsigned int w, unsigned int h, int id)
+void scroll_fit_image(unsigned int width, unsigned int height, int id)
 {
     int i;
-    unsigned int *clr;
-    unsigned int cw, ch, rem;
-    int sy, ox, oy, sx;
-    unsigned char *row, *p;
+    unsigned int *clear_from;
+    unsigned int cells_wide, cells_high, rem;
+    int first_row, offset_x, offset_y, first_column;
+    unsigned char *row, *cell;
     float scaleX, scaleY;
 
-    clr = (unsigned int *)(&g_scroll_plane.grid[16][0]);
+    clear_from = (unsigned int *)(&g_scroll_plane.grid[16][0]);
     for (i = 64; i != 0; i -= 2) {
-        *--clr = 0xffffffff;
-        *--clr = 0xffffffff;
+        *--clear_from = 0xffffffff;
+        *--clear_from = 0xffffffff;
     }
-    if (0U) { *(volatile int *)&g_texture_page = i; } /* SHC regalloc barrier */
-    cw = (w + 63) >> 6;
-    ch = (h + 63) >> 6;
-    ox = (cw & 1) ? 64 : 0;
-    rem = h & 63;
-    if (rem != 0) rem = (64 - rem) >> 1;
-    oy = ((ch & 1) ? 32 : 0) - rem;
-    sx = 8 - (cw >> 1);
-    sy = 8 - (ch >> 1);
-    row = &g_scroll_plane.grid[sy][sx];
+    if (0U) {
+        *(volatile int *)&g_texture_page = i;
+    } /* SHC regalloc barrier */
+    cells_wide = (width + 63) >> 6;
+    cells_high = (height + 63) >> 6;
+    offset_x = (cells_wide & 1) ? 64 : 0;
+    rem = height & 63;
+    if (rem != 0)
+        rem = (64 - rem) >> 1;
+    offset_y = ((cells_high & 1) ? 32 : 0) - rem;
+    first_column = 8 - (cells_wide >> 1);
+    first_row = 8 - (cells_high >> 1);
+    row = &g_scroll_plane.grid[first_row][first_column];
     {
         unsigned int k;
-        for (; ch > 0; ch--) {
-            p = row;
+        for (; cells_high > 0; cells_high--) {
+            cell = row;
             /* SHC regalloc barrier */
-            if (0U) { *(volatile int *)&g_texture_page_used = (int)k + (int)k + (int)k + (int)k + (int)k + (int)ch + (int)ch + (int)ch + (int)ch + (int)cw + (int)cw + (int)cw + (int)cw + (int)row + (int)row + (int)row + (int)p + (int)p + (int)h + (int)h + (int)k + (int)k + (int)k + (int)k + (int)p; }
-            for (;;) { break; }
-            for (k = cw; k > 0; k--) {
-                *p++ = (unsigned char)id++;
+            if (0U) {
+                *(volatile int *)&g_texture_page_used =
+                    (int)k + (int)k + (int)k + (int)k + (int)k + (int)cells_high + (int)cells_high +
+                    (int)cells_high + (int)cells_high + (int)cells_wide + (int)cells_wide +
+                    (int)cells_wide + (int)cells_wide + (int)row + (int)row + (int)row + (int)cell +
+                    (int)cell + (int)height + (int)height + (int)k + (int)k + (int)k + (int)k +
+                    (int)cell;
+            } /* SHC regalloc barrier */
+            for (;;) {
+                break;
+            }
+            for (k = cells_wide; k > 0; k--) {
+                *cell++ = (unsigned char)id++;
             }
             row += 16;
         }
     }
     scroll_reset_view();
-    scaleX = 640.0f / (float)w;
-    scaleY = 480.0f / (float)h;
-    if (scaleY > scaleX) scaleY = scaleX;
-    else scaleX = scaleY;
+    scaleX = SC_SCREEN_WIDTH_F / (float)width;
+    scaleY = SC_SCREEN_HEIGHT_F / (float)height;
+    if (scaleY > scaleX)
+        scaleY = scaleX;
+    else
+        scaleX = scaleY;
     g_scroll_plane.scale_x = scaleX;
     g_scroll_plane.scale_y = scaleY;
-    if (ox != 0) g_scroll_plane.x -= 32.0f * scaleX;
-    if (oy != 0) g_scroll_plane.y -= (float)oy * scaleY;
+    if (offset_x != 0)
+        g_scroll_plane.x -= 32.0f * scaleX;
+    if (offset_y != 0)
+        g_scroll_plane.y -= (float)offset_y * scaleY;
 }
 
 
@@ -491,8 +556,10 @@ typedef struct {
     short w1, h1;
 } TimHdr;
 
-extern char k_str_jpg_extension[], k_str_jfif_magic[], k_msg_image_read_failed[], k_msg_image_unpack_failed[];
-extern char k_str_gbix_magic[], k_str_pvrt_magic[], k_msg_tim_24bit_unsupported[], k_msg_image_unknown_data[];
+extern char k_str_jpg_extension[], k_str_jfif_magic[], k_msg_image_read_failed[],
+    k_msg_image_unpack_failed[];
+extern char k_str_gbix_magic[], k_str_pvrt_magic[], k_msg_tim_24bit_unsupported[],
+    k_msg_image_unknown_data[];
 extern int g_file_read_size;
 extern ImgInfo g_image_decoded;
 
@@ -501,20 +568,27 @@ extern int file_load(char *dst, char *path, int a, int flag);
 extern void jpeg_decode(char *in, int sz, char *out, JpgWork *work);
 extern void lz_decompress(char *in, char *out);
 
-int text_has_prefix_nocase(char *s, char *pat)
+int text_has_prefix_nocase(char *text, char *pat)
 {
-    char c;
+    char letter;
     do {
-        int d;
-        c = *s++;
-        d = c;
-        if (d >= 'a' && d <= 'z') c -= 32;
-    } while (*pat && *pat++ == (int)c);
-    if (*pat == 0) return 1;
+        int code;
+        letter = *text++;
+        code = letter;
+        if (code >= 'a' && code <= 'z')
+            letter -= 32;
+    } while (*pat && *pat++ == (int)letter);
+    if (*pat == 0)
+        return 1;
     return 0;
 }
 
-int image_decode_file(char *path, int flag, char *buf, char *src)
+/* Decodes a picture into buffer and describes it in g_image_decoded. It comes from the file path, or from source if path
+ * is 0. Returns 0, or a negative error.
+ *
+ * The name or the contents tell the kind: JPEG, compressed (a name that ends in Z, or flag without a path) or
+ * plain. The last two hold a GBIX, PVRT or TIM picture. */
+int image_decode_file(char *path, int flag, char *buffer, char *source)
 {
     struct {
         int err;
@@ -522,164 +596,181 @@ int image_decode_file(char *path, int flag, char *buf, char *src)
         int width;
         int height;
         char *tmp;
-    } st;
+    } picture;
     char *pixels;
     int type;
-    char *p;
-    int c;
-    st.err = 0;
-    st.width = 0;
-    st.height = 0;
-    st.fmt = 0;
+    char *data;
+    int letter;
+    picture.err = 0;
+    picture.width = 0;
+    picture.height = 0;
+    picture.fmt = 0;
+    /* What kind is it? */
     type = 2;
     /* SHC regalloc barrier */
-    if (0U) { ((volatile int *)&st)[10] = 0; ((volatile int *)&st)[11] = 0; ((volatile int *)&st)[30] = flag; ((volatile int *)&st)[31] = flag; ((volatile int *)&st)[40] = (int)buf; ((volatile int *)&st)[50] = (int)src; ((volatile int *)&st)[51] = (int)path; ((volatile int *)&st)[52] = (int)path; ((volatile int *)&st)[53] = (int)path; }
+    if (0U) {
+        ((volatile int *)&picture)[10] = 0;
+        ((volatile int *)&picture)[11] = 0;
+        ((volatile int *)&picture)[30] = flag;
+        ((volatile int *)&picture)[31] = flag;
+        ((volatile int *)&picture)[40] = (int)buffer;
+        ((volatile int *)&picture)[50] = (int)source;
+        ((volatile int *)&picture)[51] = (int)path;
+        ((volatile int *)&picture)[52] = (int)path;
+        ((volatile int *)&picture)[53] = (int)path;
+    } /* SHC regalloc barrier */
 
     if (path != 0) {
-        p = path;
-        while ((c = *p) != 0 && (char)c != '.') p++;
-        if (*p != 0) {
-            p++;
-            if (text_has_prefix_nocase(p, k_str_jpg_extension)) {
-                type = 0;
+        data = path;
+        while ((letter = *data) != 0 && (char)letter != '.')
+            data++;
+        if (*data != 0) {
+            data++;
+            if (text_has_prefix_nocase(data, k_str_jpg_extension)) {
+                type = IMAGE_JPEG;
             } else {
-                while (p[1] != 0) p++;
-                if (*p == 'Z' || *p == 'z') {
-                    type = 1;
+                while (data[1] != 0)
+                    data++;
+                if (*data == 'Z' || *data == 'z') {
+                    type = IMAGE_TEXTURE;
                 }
             }
         }
     } else {
         if (flag != 0) {
-            type = 1;
+            type = IMAGE_TEXTURE;
         } else {
-            st.tmp = src;
-            if (text_has_prefix_nocase(st.tmp + 6, k_str_jfif_magic)) {
-                type = 0;
+            picture.tmp = source;
+            if (text_has_prefix_nocase(picture.tmp + 6, k_str_jfif_magic)) {
+                type = IMAGE_JPEG;
             }
         }
     }
 
+    /* Load and unpack it. */
     switch (type) {
-    case 0: {
-        JpgWork *work = (JpgWork *)(((unsigned int)buf + 31) & ~31);
+    case IMAGE_JPEG: {
+        JpgWork *work = (JpgWork *)(((unsigned int)buffer + SC_ALIGN_32) & ~SC_ALIGN_32);
         char *in = (char *)work + 0x380;
         char *out = in;
-        unsigned int sz;
+        unsigned int file_size;
         if (path != 0) {
             if (!file_load(in, path, 0, flag)) {
                 debug_log_stub(k_msg_image_read_failed);
-                st.err = -1;
+                picture.err = -1;
             }
-            sz = (unsigned int)g_file_read_size;
-            out += ((sz + 0x400) >> 2) << 2;
+            file_size = (unsigned int)g_file_read_size;
+            out += ((file_size + 0x400) >> 2) << 2;
         } else {
-            sz = 0x20000;
-            in = src;
+            file_size = 0x20000;
+            in = source;
         }
-        if (st.err == 0) {
-            jpeg_decode(in, sz, out, work);
+        if (picture.err == 0) {
+            jpeg_decode(in, file_size, out, work);
             if (work->err == 0) {
-                st.width = work->width;
-                st.height = work->height;
+                picture.width = work->width;
+                picture.height = work->height;
             } else {
                 debug_log_stub(k_msg_image_unpack_failed);
-                st.err = -2;
+                picture.err = -2;
             }
         }
-        st.fmt = 0x903;
+        picture.fmt = SC_TEXTURE_YUV;
         pixels = out;
         break;
     }
-    case 1: {
-        char *in = (char *)(((unsigned int)buf + 31) & ~31);
-        p = in;
+    case IMAGE_TEXTURE: {
+        char *in = (char *)(((unsigned int)buffer + SC_ALIGN_32) & ~SC_ALIGN_32);
+        data = in;
         if (path != 0) {
             if (!file_load(in, path, 0, flag)) {
                 debug_log_stub(k_msg_image_read_failed);
-                st.err = -1;
+                picture.err = -1;
             }
-            p += ((g_file_read_size + 0x400) / 4) * 4;
+            data += ((g_file_read_size + 0x400) / 4) * 4;
         } else {
-            in = src;
+            in = source;
         }
-        lz_decompress(in, p);
+        lz_decompress(in, data);
     }
+    /* The header tells the size, the format and where the pixels start. */
     decode:
-        if (text_has_prefix_nocase(p, k_str_gbix_magic)) {
-            GbixHdr *g = (GbixHdr *)p;
-            st.width = g->w;
-            st.height = g->h;
-            pixels = p + 32;
-            st.fmt = g->fmt;
-        } else if (text_has_prefix_nocase(p, k_str_pvrt_magic)) {
-            PvrtHdr *pv = (PvrtHdr *)p;
-            st.width = pv->w;
-            st.height = pv->h;
-            pixels = p + 16;
-            st.fmt = pv->fmt;
+        if (text_has_prefix_nocase(data, k_str_gbix_magic)) {
+            GbixHdr *gbix = (GbixHdr *)data;
+            picture.width = gbix->w;
+            picture.height = gbix->h;
+            pixels = data + 32;
+            picture.fmt = gbix->fmt;
+        } else if (text_has_prefix_nocase(data, k_str_pvrt_magic)) {
+            PvrtHdr *pvrt_header = (PvrtHdr *)data;
+            picture.width = pvrt_header->w;
+            picture.height = pvrt_header->h;
+            pixels = data + 16;
+            picture.fmt = pvrt_header->fmt;
         } else {
-            int magic = ((TimHdr *)p)->magic;
+            int magic = ((TimHdr *)data)->magic;
             magic &= 0xff;
             if (magic == 16) {
-            int flags = ((TimHdr *)p)->flags;
-            switch (flags & 7) {
-            case 0: {
-                TimHdr *tim = (TimHdr *)p;
-                st.width = tim->w0;
-                st.height = tim->h0;
-                pixels = p + 64;
-                st.fmt = 0xd00;
-                break;
-            }
-            case 1: {
-                TimHdr *tim = (TimHdr *)p;
-                st.width = tim->w1;
-                st.height = tim->h1;
-                pixels = (char *)tim + 0x220;
-                st.fmt = 0xf00;
-                break;
-            }
-            case 2: {
-                TimHdr *tim = (TimHdr *)p;
-                st.width = tim->w2;
-                st.height = tim->h2;
-                pixels = p + 20;
-                st.fmt = 0x900;
-                break;
-            }
-            default:
-                debug_log_stub(k_msg_tim_24bit_unsupported);
-                st.err = -3;
-                break;
-            }
+                int flags = ((TimHdr *)data)->flags;
+                switch (flags & 7) {
+                case 0: {
+                    TimHdr *tim = (TimHdr *)data;
+                    picture.width = tim->w0;
+                    picture.height = tim->h0;
+                    pixels = data + 64;
+                    picture.fmt = 0xd00;
+                    break;
+                }
+                case 1: {
+                    TimHdr *tim = (TimHdr *)data;
+                    picture.width = tim->w1;
+                    picture.height = tim->h1;
+                    pixels = (char *)tim + 0x220;
+                    picture.fmt = 0xf00;
+                    break;
+                }
+                case 2: {
+                    TimHdr *tim = (TimHdr *)data;
+                    picture.width = tim->w2;
+                    picture.height = tim->h2;
+                    pixels = data + 20;
+                    picture.fmt = 0x900;
+                    break;
+                }
+                default:
+                    debug_log_stub(k_msg_tim_24bit_unsupported);
+                    picture.err = -3;
+                    break;
+                }
             } else {
-            for (;;) { break; }
-            debug_log_stub(k_msg_image_unknown_data);
-            st.err = -3;
+                for (;;) {
+                    break;
+                }
+                debug_log_stub(k_msg_image_unknown_data);
+                picture.err = -3;
             }
         }
         break;
     default:
-        p = (char *)(((unsigned int)buf + 31) & ~31);
+        data = (char *)(((unsigned int)buffer + SC_ALIGN_32) & ~SC_ALIGN_32);
         if (path != 0) {
-            if (!file_load(p, path, 0, flag)) {
+            if (!file_load(data, path, 0, flag)) {
                 debug_log_stub(k_msg_image_read_failed);
-                st.err = -1;
+                picture.err = -1;
             }
         } else {
-            p = src;
+            data = source;
         }
         goto decode;
     }
 
     {
         register ImgInfo *info = &g_image_decoded;
-        info->width = st.width;
-        info->height = st.height;
+        info->width = picture.width;
+        info->height = picture.height;
         info->pixels = pixels;
-        info->err = st.err;
-        info->fmt = st.fmt;
+        info->err = picture.err;
+        info->fmt = picture.fmt;
     }
-    return st.err;
+    return picture.err;
 }

@@ -52,7 +52,8 @@ void njInitTexMemList(NJS_TEXMEMLIST *list, Uint32 max)
     _nj_tex_count = 0;
 }
 
-void njEntryTexMemList(NJS_TEXMEMLIST **out, NJS_TEXINFO *info, Uint32 globalIndex, Uint32 flag, Uint32 bank)
+void njEntryTexMemList(NJS_TEXMEMLIST **out, NJS_TEXINFO *info, Uint32 globalIndex, Uint32 flag,
+                       Uint32 bank)
 {
     Uint32 i;
 

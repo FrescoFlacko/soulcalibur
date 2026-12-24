@@ -1,8 +1,15 @@
 /* @unit 8c072ea0-8c0731c0 -round=zero -speed */
+/* Per-frame update of the fire cavern, and the start of its creature. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 
-typedef struct { char unk_00[48]; unsigned address; } Texture;
-typedef struct { unsigned parameter, isp, tsp, texture; } Packet;
+typedef struct {
+    char unk_00[48];
+    unsigned address;
+} Texture;
+typedef struct {
+    unsigned parameter, isp, tsp, texture;
+} Packet;
 typedef struct Task {
     struct Task *next, *prev, *parent;
     short children, depth, id, phase;
@@ -69,85 +76,105 @@ extern Task *task_create(int, int, void (*)(void), void *);
 extern void stage_flame33_flicker_update(void), stage_creature_update(void), task_run_all(void);
 extern float rand_lfsr_unit(void);
 
+#define WIDTH_RANGE 3.0518507e-06f
+#define WIDTH_LEAST 0.9f
+#define HEIGHT_RANGE 3.0518507e-06f
+#define HEIGHT_LEAST 0.9f
+#define COLOR 0xc0ffe8e8
+#define TIME_RANGE 66.0f
+#define DEPTH 0.05f
+
 /* Joins the scene of its parent, with a glow of its own when they are on. */
 void stage_creature_init(void)
 {
-    Task *t = g_task_current, *n;
-    Fighter *f = g_task_current_work;
-    Task *parent = t->parent;
+    Task *task = g_task_current, *flame_task;
+    Fighter *rat = g_task_current_work;
+    Task *parent = task->parent;
     int count = 0;
-    Scene *s;
-    Glow *g;
-    int *p;
+    Scene *scene;
+    Glow *flame;
+    int *model_slot;
     Task **tasks;
     float y, z, x;
-    f->seed = rand();
-    s = (Scene *)(parent + 1);
+    rat->seed = rand();
+    scene = (Scene *)(parent + 1);
     if (mission_has_deadly_rats()) {
-        n = task_create(2, 1, stage_flame33_flicker_update, k_task_name_stage_flame_flicker);
-        if (n) {
-            g = (Glow *)(n + 1);
-            n->unk_38 = 1;
-            x = t->x;
-            y = t->y;
-            z = t->z;
-            g->x = n->x = x;
-            g->y = n->y = y;
-            g->z = n->z = z;
-            if (0) { *(float *)12 = y; *(float *)16 = y; *(float *)20 = z; } /* SHC regalloc barrier */
-            g->w = n->w = 1.0f;
+        flame_task = task_create(SC_TASK_KIND_SPRITE_FACING, 1, stage_flame33_flicker_update,
+                                 k_task_name_stage_flame_flicker);
+        if (flame_task) {
+            flame = (Glow *)(flame_task + 1);
+            flame_task->unk_38 = 1;
+            x = task->x;
+            y = task->y;
+            z = task->z;
+            flame->x = flame_task->x = x;
+            flame->y = flame_task->y = y;
+            flame->z = flame_task->z = z;
+            if (0) {
+                *(float *)12 = y;
+                *(float *)16 = y;
+                *(float *)20 = z;
+            } /* SHC regalloc barrier */
+            flame->w = flame_task->w = 1.0f;
             y = 184.49999f;
-            g->u = y;
-            g->v = y;
-            g->sx = (float)(rand() & 0x7fff) * 3.0518507e-06f + 0.9f;
-            g->sy = (float)(rand() & 0x7fff) * 3.0518507e-06f + 0.9f;
-            g->sz = g_stage_effect_depth * 1.1f;
-            g->ta_list = 2;
-            g->reload_view = 1;
-            g->on_ground = 1;
-            g->flip = rand() & 1;
-            g->wide_uvs = 0;
-            g->frame = 0;
-            g->packet = &g->own;
-            g->uvs = s->uvs;
-            g->fade_ease = 1;
-            g->own.parameter = 0xa0840009;
-            g->own.isp = 0xca400000;
-            g->own.tsp = s->texture->address | 0x8491a0c0;
-            g->own.texture = s->mode;
-            g->color = g->color0 = 0xc0ffe8e8;
-            g->offset_color = 0;
-            g->rate = (float)(rand() & 0x7fff) * 3.0518507e-06f + 0.45f;
-            g->time = rand_lfsr_unit() * 66.0f;
-            g->depth = 0.05f;
-            g->flicker = rand_lfsr_unit();
+            flame->u = y;
+            flame->v = y;
+            flame->sx = (float)(rand() & SC_RAND_MAX) * WIDTH_RANGE + WIDTH_LEAST;
+            flame->sy = (float)(rand() & SC_RAND_MAX) * HEIGHT_RANGE + HEIGHT_LEAST;
+            flame->sz = g_stage_effect_depth * 1.1f;
+            flame->ta_list = 2;
+            flame->reload_view = 1;
+            flame->on_ground = 1;
+            flame->flip = rand() & 1;
+            flame->wide_uvs = 0;
+            flame->frame = 0;
+            flame->packet = &flame->own;
+            flame->uvs = scene->uvs;
+            flame->fade_ease = 1;
+            flame->own.parameter = SC_PVR_TA_SPRITE_STRIPS_2;
+            flame->own.isp = SC_PVR_ISP_SPRITE;
+            flame->own.tsp = scene->texture->address | SC_PVR_TSP_ADD;
+            flame->own.texture = scene->mode;
+            flame->color = flame->color0 = COLOR;
+            flame->offset_color = 0;
+            flame->rate = (float)(rand() & SC_RAND_MAX) * 3.0518507e-06f + 0.45f;
+            flame->time = rand_lfsr_unit() * TIME_RANGE;
+            flame->depth = DEPTH;
+            flame->flicker = rand_lfsr_unit();
         }
     }
-    f->unk_50 = 0;
-    for (p = s->models; *p; p++, count = count + 1) ;
-    *p = f->model[1];
-    s->motions[count] = f->model[0];
-    tasks = s->tasks;
+    rat->unk_50 = 0;
+    for (model_slot = scene->models; *model_slot; model_slot++, count = count + 1)
+        ;
+    *model_slot = rat->model[1];
+    scene->motions[count] = rat->model[0];
+    tasks = scene->tasks;
     tasks += count;
-    f->slot = count;
-    *tasks = t;
-    s->kinds[count] = f->kind;
-    f->steps = g_creature_walk_steps;
-    f->buffer = (s->heap + 31) & ~31;
-    s->heap = f->buffer + 0x640;
-    t->x = (float)(rand() & 0x7fff) * 3.051851e-05f;
-    t->y = 0.03f;
-    t->z = rand_lfsr_unit() * 1.0f;
-    t->w = 1.0f;
-    f->unk_58 = (float)(rand() & 0x7fff) * 3.051851e-05f;
-    f->unk_88 = 0.14166667f;
-    f->unk_84 = rand_lfsr_unit() * 0.05f + 0.005f;
-    f->unk_64 = rand_lfsr_unit() * 0.05f - 0.025f;
-    t->phase = 12;
-    t->state = 1;
-    t->run = stage_creature_update;
+    rat->slot = count;
+    *tasks = task;
+    scene->kinds[count] = rat->kind;
+    rat->steps = g_creature_walk_steps;
+    rat->buffer = (scene->heap + SC_ALIGN_32) & ~SC_ALIGN_32;
+    scene->heap = rat->buffer + 0x640;
+    task->x = (float)(rand() & SC_RAND_MAX) * SC_RAND_TO_UNIT;
+    task->y = 0.03f;
+    task->z = rand_lfsr_unit() * 1.0f;
+    task->w = 1.0f;
+    rat->unk_58 = (float)(rand() & SC_RAND_MAX) * SC_RAND_TO_UNIT;
+    rat->unk_88 = 0.14166667f;
+    rat->unk_84 = rand_lfsr_unit() * 0.05f + 0.005f;
+    rat->unk_64 = rand_lfsr_unit() * 0.05f - 0.025f;
+    task->phase = 12;
+    task->state = 1;
+    task->run = stage_creature_update;
     /* SHC regalloc barrier */
-    if (0) { rand(); rand_lfsr_unit(); rand_lfsr_unit(); *(int *)4 = 0; *(int *)8 = 0; }
+    if (0) {
+        rand();
+        rand_lfsr_unit();
+        rand_lfsr_unit();
+        *(int *)4 = 0;
+        *(int *)8 = 0;
+    } /* SHC regalloc barrier */
 }
 
 void stage_fire_cavern_update(void)

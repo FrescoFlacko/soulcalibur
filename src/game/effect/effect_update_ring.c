@@ -1,51 +1,70 @@
 /* @unit 8c0b1140-8c0b1820 -round=zero -speed */
+#include "game/sc_ui_defs.h"
+/* Moves and draws the ring of a hit; also starts a halo. */
 #include <machine.h>
 
-typedef struct { char zz; } Zz;
-typedef struct { float x, y, z, w; } Vec4;
-typedef struct { float m[3][4]; Vec4 place; } Mtx;
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
+
+typedef struct {
+    char zz;
+} Zz;
+typedef struct {
+    float x, y, z, w;
+} Vec4;
+typedef struct {
+    float m[3][4];
+    Vec4 place;
+} Mtx;
 
 typedef struct {
     char unk_0000[0x5C0C];
-    int side;                       /* 0x5C0C */
+    int side; /* 0x5C0C */
 } Fighter;
 
 /* A ring that grows from a hit. */
 typedef struct {
-    Fighter *fighter;               /* 0x00 */
-    int time;                       /* 0x04 */
-    int kind;                       /* 0x08 */
+    Fighter *fighter; /* 0x00 */
+    int time; /* 0x04 */
+    int kind; /* 0x08 */
     int unk_0C[4];
-    Mtx matrix;                     /* 0x1C */
-    int gray;                       /* 0x5C */
+    Mtx matrix; /* 0x1C */
+    int gray; /* 0x5C */
     int gray_step;
-    int back;                       /* 0x64 */
+    int back; /* 0x64 */
 } Ring;
 
-typedef struct { float m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23, m30, m31, m32, m33; } Light;
+typedef struct {
+    float m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23, m30, m31, m32, m33;
+} Light;
 
 /* The same on the ground, with the matrix that casts its light. */
 typedef struct {
-    Fighter *fighter;               /* 0x00 */
-    int time;                       /* 0x04 */
-    int kind;                       /* 0x08 */
+    Fighter *fighter; /* 0x00 */
+    int time; /* 0x04 */
+    int kind; /* 0x08 */
     int unk_0C[4];
-    Mtx matrix;                     /* 0x1C */
-    Light light;                /* 0x5C */
-    int gray;                       /* 0x9C */
+    Mtx matrix; /* 0x1C */
+    Light light; /* 0x5C */
+    int gray; /* 0x9C */
     int gray_step;
-    int back;                       /* 0xA4 */
+    int back; /* 0xA4 */
 } Halo;
 
-typedef struct { unsigned int v; } Uv;
+typedef struct {
+    unsigned int v;
+} Uv;
 
 /* A strip vertex as the graphics chip reads it, with 16-bit texture coordinates. */
 typedef struct {
     unsigned int parameter;
     float x, y, z;
-    Uv uv;                /* 0x10 */
+    Uv uv; /* 0x10 */
     int unk_14;
-    unsigned int color;             /* 0x18 */
+    unsigned int color; /* 0x18 */
     unsigned int offset;
 } Vertex;
 
@@ -56,32 +75,34 @@ typedef struct {
 
 typedef struct {
     unsigned char texture, palette;
-    Uv uv0, uv1, uv2, uv3;    /* 0x04 */
+    Uv uv0, uv1, uv2, uv3; /* 0x04 */
 } Image;
 
 typedef struct {
     int unk_00[7];
-    unsigned int address;           /* 0x1C */
+    unsigned int address; /* 0x1C */
     int unk_20[2];
 } Texture;
 
 typedef struct {
     char unk_00[0x10];
-    float view_scale;                   /* 0x10 */
+    float view_scale; /* 0x10 */
     int unk_14;
-    float screen_scale_x, screen_scale_y;           /* 0x18 */
+    float screen_scale_x, screen_scale_y; /* 0x18 */
     char unk_20[0x6F4 - 0x20];
-    unsigned int *list;             /* 0x6F4 */
+    unsigned int *list; /* 0x6F4 */
 } Graphics;
 
 typedef struct {
     char unk_000[0xC4];
-    int side;                       /* 0x0C4 */
+    int side; /* 0x0C4 */
     char unk_0C8[0x460 - 0xC8];
-    int split;                      /* 0x460 */
+    int split; /* 0x460 */
 } System;
 
-#define GRAY(x) ((unsigned char)(x) << 24 | (unsigned char)(x) << 16 | (unsigned char)(x) << 8 | (unsigned char)(x))
+#define GRAY(x)                                                                      \
+    ((unsigned char)(x) << 24 | (unsigned char)(x) << 16 | (unsigned char)(x) << 8 | \
+     (unsigned char)(x))
 
 extern Vec4 g_effect_points[];
 extern Vec4 g_effect_ring_shapes[][32];
@@ -100,7 +121,8 @@ extern void math_mtx_copy_rot(Light *out, Mtx *in);
 extern void math_matrix_scale_axes(Mtx *matrix, Vec4 *scale);
 extern void math_project_points(void *source, Vec4 *points, int count);
 
-void effect_draw_ring_band(Vec4 *points, Image *image, int palette, unsigned int color, int phase, Ring *ring);
+void effect_draw_ring_band(Vec4 *points, Image *image, int palette, unsigned int color, int phase,
+                           Ring *ring);
 
 /* One frame of a ring; -1 when it is over. */
 int effect_update_ring(Ring *ring)
@@ -121,7 +143,7 @@ int effect_update_ring(Ring *ring)
         shape = (ring->time - 1) / 2;
     view = &g_effect_scratch_matrix;
     math_mtx_mul(view, &g_view_matrix, &ring->matrix);
-    ld_ext((void *) view);
+    ld_ext((void *)view);
     ((Zz *)shape)->zz;
     math_project_points(g_effect_ring_shapes[shape], points, 64);
     gray = ring->gray >> 12;
@@ -145,41 +167,43 @@ int effect_update_ring(Ring *ring)
 }
 
 /* Draw the band between two rows of 32 points. */
-void effect_draw_ring_band(register Vec4 *points, register Image *image, int palette, register unsigned int color, int phase, Ring *ring)
+void effect_draw_ring_band(register Vec4 *points, register Image *image, int palette,
+                           register unsigned int color, int phase, Ring *ring)
 {
     unsigned int *list;
     register Header *header;
     Vertex *vertex;
     Vertex *next;
-    register Vec4 *a;
-    register Vec4 *b;
+    register Vec4 *inner;
+    register Vec4 *outer;
     Vec4 *second;
     register Texture *texture;
     System *system;
     register int i;
 
-    list = g_vertex_buffer_desc + 2;
-    *((unsigned int *) 0xFF000038) = (*((unsigned int *) 0xFF00003C) = *list >> 24);
-    header = (Header *) ((*list & 0x3FFFFFF) | 0xE0000000);
+    list = g_vertex_buffer_desc + SC_LIST_TRANSLUCENT;
+    QACR0 = (QACR1 = *list >> 24);
+    header = (Header *)((*list & QUEUE_OFFSET) | STORE_QUEUE);
     if (palette == -1)
         palette = image->palette;
     header->parameter = 0x8080000B;
     header->mode = 0x8EC00000;
     header->tsp = 0x8491A0ED;
     texture = &g_effect_textures[image->texture];
-    header->texture = ((texture->address >> 3) & 0x1FFFFF) | (palette << 21) | 0x28000000;
+    header->texture =
+        ((texture->address >> 3) & SC_TCW_ADDRESS) | (palette << 21) | SC_TCW_PALETTE_4BIT;
     prefetch(header);
     header++;
-    vertex = (Vertex *) header;
-    b = second = points + 32;
+    vertex = (Vertex *)header;
+    outer = second = points + 32;
     i = 32;
     phase &= 3;
-    a = points;
-    vertex->parameter = (next = vertex + 1)->parameter = 0xE0000000;
-    vertex->x = a->x;
-    vertex->y = a->y;
-    vertex->z = a->w;
-    if ((char) (i & 1))
+    inner = points;
+    vertex->parameter = (next = vertex + 1)->parameter = SC_TA_VERTEX;
+    vertex->x = inner->x;
+    vertex->y = inner->y;
+    vertex->z = inner->w;
+    if ((char)(i & 1))
         vertex->uv = image[phase].uv0;
     else
         vertex->uv = image[phase].uv1;
@@ -187,11 +211,11 @@ void effect_draw_ring_band(register Vec4 *points, register Image *image, int pal
     vertex->offset = next->offset = 0;
     prefetch(vertex);
     vertex++;
-    a->x;
+    inner->x;
     while (i > 0) {
-        vertex->x = b->x;
-        vertex->y = b->y;
-        vertex->z = b->w;
+        vertex->x = outer->x;
+        vertex->y = outer->y;
+        vertex->z = outer->w;
         if (i & 1) {
             vertex->uv = image[phase].uv2;
             phase = 3 & (phase + 1);
@@ -200,16 +224,16 @@ void effect_draw_ring_band(register Vec4 *points, register Image *image, int pal
         vertex->color = color;
         prefetch(vertex);
         vertex++;
-        a++;
-        b++;
+        inner++;
+        outer++;
         i--;
         if (i == 0) {
-            a = points;
-            b = second;
+            inner = points;
+            outer = second;
         }
-        vertex->x = a->x;
-        vertex->y = a->y;
-        vertex->z = a->w;
+        vertex->x = inner->x;
+        vertex->y = inner->y;
+        vertex->z = inner->w;
         if (i & 1)
             vertex->uv = image[phase].uv0;
         else
@@ -218,10 +242,10 @@ void effect_draw_ring_band(register Vec4 *points, register Image *image, int pal
         prefetch(vertex);
         vertex++;
     }
-    vertex->parameter = 0xF0000000;
-    vertex->x = b->x;
-    vertex->y = b->y;
-    vertex->z = b->w;
+    vertex->parameter = SC_TA_VERTEX_END;
+    vertex->x = outer->x;
+    vertex->y = outer->y;
+    vertex->z = outer->w;
     if (i & 1)
         vertex->uv = image[phase].uv2;
     else
@@ -230,12 +254,12 @@ void effect_draw_ring_band(register Vec4 *points, register Image *image, int pal
     prefetch(vertex);
     vertex++;
     system = &g_system;
-    if (!system->split || (((int *) ring)[-2] & 1) == system->side) {
+    if (!system->split || (((int *)ring)[-2] & 1) == system->side) {
         unsigned int word;
 
-        word = 0xFC000000;
+        word = QUEUE_AREA;
         word &= *list;
-        word |= (unsigned int) vertex & 0x3FFFFFF;
+        word |= (unsigned int)vertex & QUEUE_OFFSET;
         *list = word;
     }
 }

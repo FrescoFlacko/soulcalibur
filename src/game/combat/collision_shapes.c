@@ -1,91 +1,160 @@
 /* @unit 8c04dc00-8c050840 @fill NOP:00 -round=zero -speed */
+/* Hit detection: places the attack and body shapes on the bones and tests them. Also body push-out and the
+   ring's edges. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 
-typedef struct { float x, y, z; } Vec;
-typedef struct { float unk_00[12]; Vec pos; float unk_3C; } Matrix;
-typedef struct { float unk_00[4]; Vec pos; float unk_1C; } Sphere;
-typedef struct { float unk_00[6]; Vec a, b, c, d; } Quad;
-typedef struct { signed char type; char unk_01; unsigned short count; int unk_04; } Shapes;
-typedef struct { int unk_00; Shapes *shapes; } Node;
+typedef struct {
+    float x, y, z;
+} Vec;
+typedef struct {
+    float unk_00[12];
+    Vec pos;
+    float unk_3C;
+} Matrix;
+typedef struct {
+    float unk_00[4];
+    Vec pos;
+    float unk_1C;
+} Sphere;
+typedef struct {
+    float unk_00[6];
+    Vec a, b, c, d;
+} Quad;
+typedef struct {
+    signed char type;
+    char unk_01;
+    unsigned short count;
+    int unk_04;
+} Shapes;
+typedef struct {
+    int unk_00;
+    Shapes *shapes;
+} Node;
 typedef struct {
     char unk_0000[12];
     Node nodes1[25];
     Node nodes2[23];
     char unk_018C[23584];
-    Matrix *matrices;
+    Matrix *pose_matrices;
     char unk_5DB0[6924];
     Vec pos;
     float unk_78C8;
-    Vec pos2;
+    Vec last_pos;
 } Model;
 
-#define SHIFT(v) (v).x += x; (v).y += y; (v).z += z
+#define SHIFT(v) \
+    (v).x += x;  \
+    (v).y += y;  \
+    (v).z += z
 
-#define SHIFT_NODES(list, total) { \
-    Node *node = list; \
-    int i; \
-    for (i = 0; i < total; i++, node++) { \
-        Shapes *s = node->shapes; \
-        int n; \
-        if (!s) continue; \
-        n = s->count; \
-        switch (s->type) { \
-        case 0: { \
-            Sphere *p = (Sphere *)(s + 1); \
-            for (; n > 0; n--, p++) { SHIFT(p->pos); } \
-            break; } \
-        case 1: { \
-            Quad *q = (Quad *)(s + 1); \
-            for (; n > 0; n--, q++) { SHIFT(q->a); SHIFT(q->b); SHIFT(q->c); SHIFT(q->d); } \
-            break; } \
-        } \
-    } \
-}
+#define SHIFT_NODES(list, total)               \
+    {                                          \
+        Node *node = list;                     \
+        int i;                                 \
+        for (i = 0; i < total; i++, node++) {  \
+            Shapes *s = node->shapes;          \
+            int n;                             \
+            if (!s)                            \
+                continue;                      \
+            n = s->count;                      \
+            switch (s->type) {                 \
+            case 0: {                          \
+                Sphere *p = (Sphere *)(s + 1); \
+                for (; n > 0; n--, p++) {      \
+                    SHIFT(p->pos);             \
+                }                              \
+                break;                         \
+            }                                  \
+            case 1: {                          \
+                Quad *q = (Quad *)(s + 1);     \
+                for (; n > 0; n--, q++) {      \
+                    SHIFT(q->a);               \
+                    SHIFT(q->b);               \
+                    SHIFT(q->c);               \
+                    SHIFT(q->d);               \
+                }                              \
+                break;                         \
+            }                                  \
+            }                                  \
+        }                                      \
+    }
+
+/* The bones, and the extra points that move with them. */
+#define MODEL_BONES 106
+#define NODES_2 23
+#define NODES_1 25
 
 /* Moves a character, with its bone matrices and collision shapes, by x, y, z. */
-void model_translate_all(Model *m, float x, float y, float z)
+void model_translate_all(Model *model, float x, float y, float z)
 {
-    Matrix *t = m->matrices;
+    Matrix *bone = model->pose_matrices;
     unsigned k;
 
-    SHIFT(m->pos);
-    SHIFT(m->pos2);
-    for (k = 0; k < 106; k++, t++) { SHIFT(t->pos); }
-    SHIFT_NODES(m->nodes2, 23)
-    SHIFT_NODES(m->nodes1, 25)
+    SHIFT(model->pos);
+    SHIFT(model->last_pos);
+    for (k = 0; k < MODEL_BONES; k++, bone++) {
+        SHIFT(bone->pos);
+    }
+    SHIFT_NODES(model->nodes2, NODES_2)
+    SHIFT_NODES(model->nodes1, NODES_1)
 }
 
-typedef struct { Vec4 x, y, z, t; } Bone;
+typedef struct {
+    Vec4 x, y, z, t;
+} Bone;
 /* A hit ball and a hit quad: two triangles over four corners. */
-typedef struct { Vec3 local; float r; Vec3 pos; float *power; } Ball;
+typedef struct {
+    Vec3 local;
+    float r;
+    Vec3 pos;
+    float *power;
+} Ball;
 typedef Vec3 Edge[2];
-typedef struct { Edge local, edge[2]; } Wall;
-typedef struct { signed char type, bone; unsigned short count; Bone *move; union { char recs[4]; Ball balls[1]; Wall walls[1]; } u; } List;
-typedef struct { int hits; List *list; } Slot;
+typedef struct {
+    Edge local, edge[2];
+} Wall;
+typedef struct {
+    signed char type, bone;
+    unsigned short count;
+    Bone *move;
+    union {
+        char recs[4];
+        Ball balls[1];
+        Wall walls[1];
+    } u;
+} List;
+typedef struct {
+    int hits;
+    List *list;
+} Slot;
 /* A bone against the ring's edge. */
-typedef struct { int side; float angle, area, dist; } Hit;
+typedef struct {
+    int side;
+    float angle, area, dist;
+} Hit;
 typedef struct Actor {
-    float mass;
-    int unk_0004, unk_0008;
+    float push_share;
+    int ring_edge_mode, unk_0008;
     Slot attack[25];
     Slot body[50];
-    int body_mask, attack_mask, target_mask, unk_0270, unk_0274;
+    int body_mask, attack_mask, target_mask, push_mode, node_flag_bits;
     float body_top, body_bottom;
-    float edge, edge_angle;
+    float edge_distance, edge_angle;
     float push_x, push_z;
-    float max_push;
+    float recovery_ramp;
     Hit hits[1];
     char unk_02A4[0x5968];
-    int no;
+    int side;
     char unk_5C10[0x118];
-    int character;
+    int style;
     char unk_5D2C[0xc];
-    struct Actor *foe;
+    struct Actor *opponent;
     char unk_5D3C[0x70];
-    Bone *bones;
-    Bone *body_bone, *prev;
+    Bone *pose_matrices;
+    Bone *root_matrix, *last_pose_matrices;
     char unk_5DB8[0x1ec4];
-    int unk_7C7C;
+    int throw_role;
     char unk_7C80[0xa5c];
 } Actor;
 typedef struct {
@@ -96,15 +165,54 @@ typedef struct {
     float x, z, top, bottom, radius, power;
 } Reach;
 /* One straight side of the ring: its ends, share of the turn, scale to a distance, outward normal. */
-typedef struct { float x0, z0, x1, z1, span, half, scale, nx, nz, angle; } Side;
+typedef struct {
+    float x0, z0, x1, z1, span, half, scale, nx, nz, angle;
+} Side;
 
 extern Actor g_fighters[2];
-typedef struct { Reach reach[2]; int moved, unk_6C; float power; int hold[2]; Side *sides; int count; float turn; float push[2][2]; } Work;
+typedef struct {
+    Reach reach[2];
+    int moved, unk_6C;
+    float power;
+    int hold[2];
+    Side *sides;
+    int count;
+    float turn;
+    float push[2][2];
+} Work;
 extern Work g_collision_work;
 extern int g_system_game_frame;
 
-#define COPY(d, s) (d).x = (s).x; (d).y = (s).y; (d).z = (s).z
-#define TIP(d, m) (d).x = (m).t.x + (m).x.x * 85.0f / 1000.0f; (d).y = (m).t.y + 85.0f * (m).x.y / 1000.0f; (d).z = (m).t.z + 85.0f * (m).x.z / 1000.0f
+#define COPY(d, s) \
+    (d).x = (s).x; \
+    (d).y = (s).y; \
+    (d).z = (s).z
+#define TIP(d, m)                                \
+    (d).x = (m).t.x + (m).x.x * 85.0f / 1000.0f; \
+    (d).y = (m).t.y + 85.0f * (m).x.y / 1000.0f; \
+    (d).z = (m).t.z + 85.0f * (m).x.z / 1000.0f
+
+/* Shapes. The first 16 are the balls of the body, 16 to 22 the walls of the weapon, 23 and 24 the clash walls. */
+#define SHAPE_SLOTS 25
+#define WHIP_FORM_SHIFT 28
+#define WHIP_TIP_BONE 104
+#define WHIP_TIP_WALL 21
+#define WHIP_TIP_X 0.085f
+#define WHIP_TIP_HALF_WIDTH 0.1f
+#define LOWEST_START 32767.0f
+#define SPAN_FLOOR_MARGIN (-0.01f)
+#define FOOT_BONE_1 15
+#define FOOT_BONE_2 18
+#define UPPER_BODY_BONE 3
+#define SWEEP_NUDGE 0.05f /* makes sure a swept face has some width */
+#define BODY_SHAPES 16
+#define BODY_SHAPE_BITS 0xffff
+#define FIRST_WALL_BIT 0x10000
+#define FIRST_CLASH_SHAPE 23
+#define FIRST_CLASH_BIT 0x800000
+#define FARTHEST 1.0e10f
+#define SHAPES_BODY_2P 3 /* side 1, kind 1 */
+#define PUSH_RECOVERY 0.125f
 
 /* Places an actor's hit shapes on its bones, once a frame unless forced. */
 void hitbox_update_world_shapes(int id, Bone *bones, Slot *slots, unsigned flags, int force)
@@ -112,7 +220,7 @@ void hitbox_update_world_shapes(int id, Bone *bones, Slot *slots, unsigned flags
     int side = id & 1;
     int frame = g_system_game_frame;
     int kind = id >> 1;
-    int state = g_fighters[side].character;
+    int state = g_fighters[side].style;
     Slot *base = slots;
     int last = -1;
     int two = 2;
@@ -120,100 +228,109 @@ void hitbox_update_world_shapes(int id, Bone *bones, Slot *slots, unsigned flags
     List *list;
     Ball *ball;
     Wall *wall;
-    float hi, lo, y;
+    float highest, lowest, y;
     int i, n;
-    Vec4 v, u;
+    Vec4 local_pos, second_corner;
 
-    if (0 == force && frame == g_collision_work.reach[side].seen[kind]) return;
+    if (0 == force && frame == g_collision_work.reach[side].seen[kind])
+        return;
     reach = &g_collision_work.reach[side];
     reach->seen[kind] = frame;
     frame = frame & 1;
-    hi = -1.0f;
-    lo = 32767.0f;
-    if (!kind && state == 11) {
+    highest = -1.0f;
+    lowest = LOWEST_START;
+    if (!kind && state == SC_CHAR_IVY) {
         slots[19].list->count = 0;
-        flags >>= 28;
+        flags >>= WHIP_FORM_SHIFT;
         switch (flags) {
         case 0:
         case 1:
-            slots[21].list->bone = 104;
-            slots[21].list->count = two;
-            slots[21].list->u.walls[0].local[0].x = 0.085f;
-            slots[21].list->u.walls[0].local[0].y = -0.1f;
-            slots[21].list->u.walls[0].local[0].z = -0.1f;
-            slots[21].list->u.walls[0].local[1].x = 0.085f;
-            slots[21].list->u.walls[0].local[1].y = 0.1f;
-            slots[21].list->u.walls[0].local[1].z = 0.1f;
-            slots[21].list->u.walls[1].local[0].x = 0.085f;
-            slots[21].list->u.walls[1].local[0].y = 0.1f;
-            slots[21].list->u.walls[1].local[0].z = -0.1f;
-            slots[21].list->u.walls[1].local[1].x = 0.085f;
-            if (0) flags++; /* SHC regalloc barrier */
-            slots[21].list->u.walls[1].local[1].y = -0.1f;
-            slots[21].list->u.walls[1].local[1].z = 0.1f;
-            if (0) bones++; /* SHC regalloc barrier */
+            slots[WHIP_TIP_WALL].list->bone = WHIP_TIP_BONE;
+            slots[WHIP_TIP_WALL].list->count = two;
+            slots[WHIP_TIP_WALL].list->u.walls[0].local[0].x = WHIP_TIP_X;
+            slots[WHIP_TIP_WALL].list->u.walls[0].local[0].y = -WHIP_TIP_HALF_WIDTH;
+            slots[WHIP_TIP_WALL].list->u.walls[0].local[0].z = -WHIP_TIP_HALF_WIDTH;
+            slots[WHIP_TIP_WALL].list->u.walls[0].local[1].x = WHIP_TIP_X;
+            slots[WHIP_TIP_WALL].list->u.walls[0].local[1].y = WHIP_TIP_HALF_WIDTH;
+            slots[WHIP_TIP_WALL].list->u.walls[0].local[1].z = WHIP_TIP_HALF_WIDTH;
+            slots[WHIP_TIP_WALL].list->u.walls[1].local[0].x = WHIP_TIP_X;
+            slots[WHIP_TIP_WALL].list->u.walls[1].local[0].y = WHIP_TIP_HALF_WIDTH;
+            slots[WHIP_TIP_WALL].list->u.walls[1].local[0].z = -WHIP_TIP_HALF_WIDTH;
+            slots[WHIP_TIP_WALL].list->u.walls[1].local[1].x = WHIP_TIP_X;
+            if (0)
+                flags++; /* SHC regalloc barrier */
+            slots[WHIP_TIP_WALL].list->u.walls[1].local[1].y = -WHIP_TIP_HALF_WIDTH;
+            slots[WHIP_TIP_WALL].list->u.walls[1].local[1].z = WHIP_TIP_HALF_WIDTH;
+            if (0)
+                bones++; /* SHC regalloc barrier */
             break;
         default:
             slots[21].list->count = 0;
         }
     }
-    for (i = 25; i > 0; i--, slots++) {
+    for (i = SHAPE_SLOTS; i > 0; i--, slots++) {
         slots->hits = 0;
-        if (!(list = slots->list)) continue;
-        if ((n = list->count) <= 0) continue;
+        if (!(list = slots->list))
+            continue;
+        if ((n = list->count) <= 0)
+            continue;
         list->move = &bones[list->bone];
         if (last != list->bone) {
             last = list->bone;
-            ld_ext((float (*)[4])list->move);
+            ld_ext((float(*)[4])list->move);
         }
         switch (list->type) {
         case 0:
             ball = (Ball *)list->u.recs;
             for (; n-- > 0; ball++) {
-                v.x = ball->local.x;
-                v.y = ball->local.y;
-                if (0) flags++; /* SHC regalloc barrier */
-                v.z = ball->local.z;
-                v.w = 1.0f;
-                ftrv((float *)&v, (float *)&v);
-                ball->pos.x = v.x;
-                ball->pos.y = y = v.y;
-                ball->pos.z = v.z;
-                if (y > hi) hi = y;
-                else if (lo > y) lo = y;
+                local_pos.x = ball->local.x;
+                local_pos.y = ball->local.y;
+                if (0)
+                    flags++; /* SHC regalloc barrier */
+                local_pos.z = ball->local.z;
+                local_pos.w = 1.0f;
+                ftrv((float *)&local_pos, (float *)&local_pos);
+                ball->pos.x = local_pos.x;
+                ball->pos.y = y = local_pos.y;
+                ball->pos.z = local_pos.z;
+                if (y > highest)
+                    highest = y;
+                else if (lowest > y)
+                    lowest = y;
             }
             break;
         case 1:
             wall = (Wall *)list->u.recs;
-            if (0) bones++; /* SHC regalloc barrier */
+            if (0)
+                bones++; /* SHC regalloc barrier */
             while (n--) {
-                v.x = wall->local[0].x;
-                v.y = wall->local[0].y;
-                v.z = wall->local[0].z;
-                v.w = 1.0f;
-                ftrv((float *)&v, (float *)&v);
-                u.x = wall->local[1].x;
-                u.y = wall->local[1].y;
-                u.z = wall->local[1].z;
-                u.w = 1.0f;
-                ftrv((float *)&u, (float *)&u);
-                COPY(wall->edge[frame][0], v);
-                COPY(wall->edge[frame][1], u);
+                local_pos.x = wall->local[0].x;
+                local_pos.y = wall->local[0].y;
+                local_pos.z = wall->local[0].z;
+                local_pos.w = 1.0f;
+                ftrv((float *)&local_pos, (float *)&local_pos);
+                second_corner.x = wall->local[1].x;
+                second_corner.y = wall->local[1].y;
+                second_corner.z = wall->local[1].z;
+                second_corner.w = 1.0f;
+                ftrv((float *)&second_corner, (float *)&second_corner);
+                COPY(wall->edge[frame][0], local_pos);
+                COPY(wall->edge[frame][1], second_corner);
                 wall++;
             }
             break;
         }
     }
-    reach->top = hi;
-    reach->bottom = lo;
+    reach->top = highest;
+    reach->bottom = lowest;
     if (kind) {
-        g_fighters[side].body_top = hi;
-        g_fighters[side].body_bottom = lo;
+        g_fighters[side].body_top = highest;
+        g_fighters[side].body_bottom = lowest;
     }
-    if (kind == 0 && state == 11) {
-        Bone *b;
+    if (kind == 0 && state == SC_CHAR_IVY) {
+        Bone *bone;
 
-        b = (&g_fighters[side])->bones;
+        bone = (&g_fighters[side])->pose_matrices;
         slots = &base[19];
         list = slots->list;
         switch (flags) {
@@ -224,31 +341,34 @@ void hitbox_update_world_shapes(int id, Bone *bones, Slot *slots, unsigned flags
             break;
         case 1:
             list->count = two;
-            COPY(list->u.walls[0].edge[frame][0], b[96].t);
-            COPY(list->u.walls[0].edge[frame][1], b[100].t);
-            COPY(list->u.walls[1].edge[frame][0], b[100].t);
-            TIP(list->u.walls[1].edge[frame][1], b[104]);
+            COPY(list->u.walls[0].edge[frame][0], bone[96].t);
+            COPY(list->u.walls[0].edge[frame][1], bone[100].t);
+            COPY(list->u.walls[1].edge[frame][0], bone[100].t);
+            TIP(list->u.walls[1].edge[frame][1], bone[104]);
             break;
         case 2:
             list->count = two;
-            COPY(list->u.walls[0].edge[frame][0], b[96].t);
-            COPY(list->u.walls[0].edge[frame][1], b[98].t);
-            COPY(list->u.walls[1].edge[frame][0], b[98].t);
-            COPY(list->u.walls[1].edge[frame][1], b[100].t);
+            COPY(list->u.walls[0].edge[frame][0], bone[96].t);
+            COPY(list->u.walls[0].edge[frame][1], bone[98].t);
+            COPY(list->u.walls[1].edge[frame][0], bone[98].t);
+            COPY(list->u.walls[1].edge[frame][1], bone[100].t);
             list = slots[2].list;
             list->count = two;
-            COPY(list->u.walls[0].edge[frame][0], b[100].t);
-            COPY(list->u.walls[0].edge[frame][1], b[102].t);
-            COPY(list->u.walls[1].edge[frame][0], b[102].t);
-            TIP(list->u.walls[1].edge[frame][1], b[104]);
-            if (0) g_system_game_frame++; /* SHC regalloc barrier */
+            COPY(list->u.walls[0].edge[frame][0], bone[100].t);
+            COPY(list->u.walls[0].edge[frame][1], bone[102].t);
+            COPY(list->u.walls[1].edge[frame][0], bone[102].t);
+            TIP(list->u.walls[1].edge[frame][1], bone[104]);
+            if (0)
+                g_system_game_frame++; /* SHC regalloc barrier */
             break;
         }
     }
 }
 
 #define sqrt(x) _builtin_sqrtf(x)
-typedef struct { float m[4][4]; } Mat;
+typedef struct {
+    float m[4][4];
+} Mat;
 /* A triangle in its own plane: the world-to-plane matrix, the lengths of its
    two sides, its corners and what the inside test needs. */
 typedef struct {
@@ -270,166 +390,172 @@ extern void math_mtx_copy_transpose_rot(Mat *out, Mat *in);
 /* How high and how low an actor reaches: `kind` says with what. */
 void fighter_get_height_span(int side, int kind, float *top, float *bottom)
 {
-    Reach *r = &g_collision_work.reach[side];
-    Actor *a = &g_fighters[side];
-    float hi, lo, v;
+    Reach *reach = &g_collision_work.reach[side];
+    Actor *actor = &g_fighters[side];
+    float highest, lowest, height;
     switch (kind) {
     case 0:
-        hi = r->top;
-        lo = -0.01f;
+        highest = reach->top;
+        lowest = SPAN_FLOOR_MARGIN;
         break;
     case 1:
-        hi = r->top;
-        lo = a->bones[15].t.y;
-        v = a->bones[18].t.y;
-        if (lo > v) lo = v;
-        if (lo > a->bones[14].t.y) lo = a->bones[14].t.y;
+        highest = reach->top;
+        lowest = actor->pose_matrices[FOOT_BONE_1].t.y;
+        height = actor->pose_matrices[FOOT_BONE_2].t.y;
+        if (lowest > height)
+            lowest = height;
+        if (lowest > actor->pose_matrices[14].t.y)
+            lowest = actor->pose_matrices[14].t.y;
         break;
     case 2:
-        hi = a->bones[3].t.y;
-        lo = r->bottom;
+        highest = actor->pose_matrices[UPPER_BODY_BONE].t.y;
+        lowest = reach->bottom;
         break;
     case 3:
-        hi = r->top;
-        lo = a->bones[14].t.y;
+        highest = reach->top;
+        lowest = actor->pose_matrices[14].t.y;
         break;
     }
-    if (lo > hi) {
-        v = hi;
-        hi = lo;
-        lo = v;
+    if (lowest > highest) {
+        height = highest;
+        highest = lowest;
+        lowest = height;
     }
-    *top = hi;
-    *bottom = lo;
+    *top = highest;
+    *bottom = lowest;
 }
 
 /* Whether two balls touch. */
-int collide_ball_ball(Vec3 *a, float ra, Vec3 *b, float rb)
+int collide_ball_ball(Vec3 *pos_a, float radius_a, Vec3 *pos_b, float radius_b)
 {
     float x, y, z;
-    ra += rb;
-    rb = -ra;
-    x = a->x - b->x;
-    if (x > ra || x < rb) return 0;
+    radius_a += radius_b;
+    radius_b = -radius_a;
+    x = pos_a->x - pos_b->x;
+    if (x > radius_a || x < radius_b)
+        return 0;
     x = x * x;
-    y = a->y - b->y;
-    if (y > ra || y < rb) return 0;
+    y = pos_a->y - pos_b->y;
+    if (y > radius_a || y < radius_b)
+        return 0;
     y = y * y;
-    z = a->z - b->z;
-    if (z > ra || z < rb) return 0;
+    z = pos_a->z - pos_b->z;
+    if (z > radius_a || z < radius_b)
+        return 0;
     z = z * z;
-    rb = rb * rb;
-    ra = x + y + z;
-    return ra <= rb;
+    radius_b = radius_b * radius_b;
+    radius_a = x + y + z;
+    return radius_a <= radius_b;
 }
 
 /* Whether a ball reaches the origin. */
-int collide_ball_origin(Vec3 *a, float ra)
+int collide_ball_origin(Vec3 *pos, float radius)
 {
     Vec3 zero;
 
     zero.x = 0.0f;
     zero.y = 0.0f;
     zero.z = 0.0f;
-    return collide_ball_ball(a, ra, &zero, 0.0f);
+    return collide_ball_ball(pos, radius, &zero, 0.0f);
 }
 
 /* How deep two balls overlap, 0 when they do not touch. */
-float collide_ball_ball_depth(Vec3 *a, Vec3 *b, float ra, float rb)
+float collide_ball_ball_depth(Vec3 *pos_a, Vec3 *pos_b, float radius_a, float radius_b)
 {
-    float d, t;
+    float distance, delta;
 
-    ra = ra + rb;
-    rb = -ra;
-    d = a->x - b->x;
-    if (d > ra || d < rb)
+    radius_a = radius_a + radius_b;
+    radius_b = -radius_a;
+    distance = pos_a->x - pos_b->x;
+    if (distance > radius_a || distance < radius_b)
         return 0.0f;
-    d = d * d;
-    t = a->y - b->y;
-    if (t > ra || t < rb)
+    distance = distance * distance;
+    delta = pos_a->y - pos_b->y;
+    if (delta > radius_a || delta < radius_b)
         return 0.0f;
-    d = d + t * t;
-    t = a->z - b->z;
-    if (t > ra || t < rb)
+    distance = distance + delta * delta;
+    delta = pos_a->z - pos_b->z;
+    if (delta > radius_a || delta < radius_b)
         return 0.0f;
-    d = d + t * t;
-    rb = rb * rb;
-    if (d <= rb)
-        return ra - sqrt(d);
+    distance = distance + delta * delta;
+    radius_b = radius_b * radius_b;
+    if (distance <= radius_b)
+        return radius_a - sqrt(distance);
     return 0.0f;
 }
 
 /* Whether a ball touches either of two faces. */
-int collide_ball_faces(Face *tri, Vec3 *pos, float r)
+int collide_ball_faces(Face *face, Vec3 *centre, float radius)
 {
-    int i, k;
-    float *s;
-    Vec4 v;
-    float t, r2, x, y, z;
+    int i, outside;
+    float *size;
+    Vec4 local;
+    float along, radius_sq, x, y, z;
 
-    r2 = r * r;
-    for (i = 1; i >= 0; i--, tri++) {
-        s = tri->size;
-        if (s[0] == 0.0f || s[1] == 0.0f)
+    radius_sq = radius * radius;
+    for (i = 1; i >= 0; i--, face++) {
+        size = face->size;
+        if (size[0] == 0.0f || size[1] == 0.0f)
             goto next;
-        if (tri->scale == 0.0f)
+        if (face->scale == 0.0f)
             goto next;
-        ld_ext((float (*)[4])tri);
-        ftrv((float *)pos, (float *)&v);
-        z = v.z;
+        ld_ext((float(*)[4])face);
+        ftrv((float *)centre, (float *)&local);
+        z = local.z;
         if (z < 0.0f)
             z = -z;
-        if (z > r)
+        if (z > radius)
             goto next;
-        x = v.x * tri->scale;
-        y = v.y * tri->scale;
-        if (x < 0.0f || x > tri->size[0])
+        x = local.x * face->scale;
+        y = local.y * face->scale;
+        if (x < 0.0f || x > face->size[0])
             goto edge;
-        if (y < 0.0f || y > tri->size[1])
+        if (y < 0.0f || y > face->size[1])
             goto edge;
-        s = tri->size;
-        if (x * ((Vec3 *)s)->y + y * ((Vec3 *)s)->x <= tri->area) goto hit;
+        size = face->size;
+        if (x * ((Vec3 *)size)->y + y * ((Vec3 *)size)->x <= face->area)
+            goto hit;
     edge:
-        k = (y < 0.0f) << 1;
-        k |= x < 0.0f;
-        switch (k) {
+        outside = (y < 0.0f) << 1;
+        outside |= x < 0.0f;
+        switch (outside) {
         case 0:
-            if (math_point_line_dist_sq(&tri->p[0], &tri->p[1], pos, &t) > r2)
+            if (math_point_line_dist_sq(&face->p[0], &face->p[1], centre, &along) > radius_sq)
                 goto next;
-            if (t < 0.0f) {
-                if (collide_ball_ball(&tri->p[0], r, pos, 0.0f) == 0)
+            if (along < 0.0f) {
+                if (collide_ball_ball(&face->p[0], radius, centre, 0.0f) == 0)
                     goto next;
-            } else if (t > 1.0f) {
-                if (collide_ball_ball(&tri->p[1], r, pos, 0.0f) == 0)
+            } else if (along > 1.0f) {
+                if (collide_ball_ball(&face->p[1], radius, centre, 0.0f) == 0)
                     goto next;
             }
             break;
         case 2:
-            v.x = v.y = v.z = 0.0f;
-            if (math_point_line_dist_sq((Vec3 *)&v, &tri->p[0], pos, &t) > r2)
+            local.x = local.y = local.z = 0.0f;
+            if (math_point_line_dist_sq((Vec3 *)&local, &face->p[0], centre, &along) > radius_sq)
                 goto next;
-            if (t < 0.0f) {
-                if (collide_ball_origin(pos, r) == 0)
+            if (along < 0.0f) {
+                if (collide_ball_origin(centre, radius) == 0)
                     goto next;
-            } else if (t > 1.0f) {
-                if (collide_ball_ball(&tri->p[1], r, pos, 0.0f) == 0)
+            } else if (along > 1.0f) {
+                if (collide_ball_ball(&face->p[1], radius, centre, 0.0f) == 0)
                     goto next;
             }
             break;
         case 1:
-            v.x = v.y = v.z = 0.0f;
-            if (math_point_line_dist_sq((Vec3 *)&v, &tri->p[1], pos, &t) > r2)
+            local.x = local.y = local.z = 0.0f;
+            if (math_point_line_dist_sq((Vec3 *)&local, &face->p[1], centre, &along) > radius_sq)
                 goto next;
-            if (t < 0.0f) {
-                if (collide_ball_origin(pos, r) == 0)
+            if (along < 0.0f) {
+                if (collide_ball_origin(centre, radius) == 0)
                     goto next;
-            } else if (t > 1.0f) {
-                if (collide_ball_ball(&tri->p[1], r, pos, 0.0f) == 0)
+            } else if (along > 1.0f) {
+                if (collide_ball_ball(&face->p[1], radius, centre, 0.0f) == 0)
                     goto next;
             }
             break;
         case 3:
-            if (collide_ball_origin(pos, r) == 0)
+            if (collide_ball_origin(centre, radius) == 0)
                 goto next;
             break;
         default:
@@ -443,335 +569,365 @@ int collide_ball_faces(Face *tri, Vec3 *pos, float r)
 }
 
 /* Sets up the two faces that share edge `b`; a bit is set for each usable one. */
-int collide_setup_face_pair(Face *tri, Vec4 *a, Vec4 *b, Vec4 *c)
+int collide_setup_face_pair(Face *tri, Vec4 *edge_a, Vec4 *edge_b, Vec4 *edge_c)
 {
     int flags = 3;
     int i, bit, mask;
-    Vec4 v0, v1, v2, n;
+    Vec4 unit_a, unit_b, unit_c, normal;
     Mat inv;
-    Face *t;
+    Face *face;
     float x;
 
-    if (a->x == 0.0f && a->y == 0.0f && a->z == 0.0f) {
+    if (edge_a->x == 0.0f && edge_a->y == 0.0f && edge_a->z == 0.0f) {
         flags = 2;
         tri->size[0] = 0.0f;
     } else {
-        v0 = *a;
-        if (!((tri->size[0] = sqrt(math_vec3_normalize(&v0))) > 0.0f))
+        unit_a = *edge_a;
+        if (!((tri->size[0] = sqrt(math_vec3_normalize(&unit_a))) > 0.0f))
             flags = 2;
     }
-    t = tri + 1;
-    if (b->x == 0.0f && b->y == 0.0f && b->z == 0.0f) {
+    face = tri + 1;
+    if (edge_b->x == 0.0f && edge_b->y == 0.0f && edge_b->z == 0.0f) {
         flags &= ~3;
         tri->size[1] = 0.0f;
-        t->size[0] = 0.0f;
+        face->size[0] = 0.0f;
     } else {
-        v1 = *b;
-        if (!((t->size[0] = tri->size[1] = sqrt(math_vec3_normalize(&v1))) > 0.0f))
+        unit_b = *edge_b;
+        if (!((face->size[0] = tri->size[1] = sqrt(math_vec3_normalize(&unit_b))) > 0.0f))
             flags &= ~3;
     }
-    if (c->x == 0.0f && c->y == 0.0f && c->z == 0.0f) {
+    if (edge_c->x == 0.0f && edge_c->y == 0.0f && edge_c->z == 0.0f) {
         flags &= ~2;
-        t->size[1] = 0.0f;
+        face->size[1] = 0.0f;
     } else {
-        v2 = *c;
-        if (!((t->size[1] = sqrt(math_vec3_normalize(&v2))) > 0.0f))
+        unit_c = *edge_c;
+        if (!((face->size[1] = sqrt(math_vec3_normalize(&unit_c))) > 0.0f))
             flags &= ~2;
     }
     for (i = 1, bit = 1; i >= 0; i--, bit <<= 1) {
         tri->area = 0.0f;
-        t = tri;
+        face = tri;
         if (!(flags & bit))
             goto next;
         mask = ~bit;
-        if (a->x == b->x && a->y == b->y && a->z == b->z) {
+        if (edge_a->x == edge_b->x && edge_a->y == edge_b->y && edge_a->z == edge_b->z) {
             flags &= mask;
             tri->size[0] = 0.0f;
             goto next;
         }
-        t->xx = v0.x;
-        t->xy = v0.y;
-        t->xz = v0.z;
-        math_vec3_cross(&n, &v0, &v1);
-        if (!(math_vec3_normalize(&n) > 0.0f)) {
+        face->xx = unit_a.x;
+        face->xy = unit_a.y;
+        face->xz = unit_a.z;
+        math_vec3_cross(&normal, &unit_a, &unit_b);
+        if (!(math_vec3_normalize(&normal) > 0.0f)) {
             flags &= mask;
             tri->size[0] = 0.0f;
             goto next;
         }
-        t->zx = n.x;
-        t->zy = n.y;
-        t->zz = n.z;
-        math_vec3_cross(&n, &v0, &n);
-        t->yx = n.x;
-        t->yy = n.y;
-        t->yz = n.z;
-        if (n.x == 0.0f && n.y == 0.0f && n.z == 0.0f) {
+        face->zx = normal.x;
+        face->zy = normal.y;
+        face->zz = normal.z;
+        math_vec3_cross(&normal, &unit_a, &normal);
+        face->yx = normal.x;
+        face->yy = normal.y;
+        face->yz = normal.z;
+        if (normal.x == 0.0f && normal.y == 0.0f && normal.z == 0.0f) {
             flags &= mask;
             tri->size[0] = 0.0f;
             goto next;
         }
-        t->xw = t->yw = t->zw = t->x = t->y = t->z = 0.0f;
-        t->w = 1.0f;
-        n.x = v1.x;
-        n.y = v1.y;
-        n.z = v1.z;
-        n.w = 0.0f;
-        ld_ext((float (*)[4])t);
-        ftrv((float *)&n, (float *)&n);
-        if (n.y == 0.0f) {
+        face->xw = face->yw = face->zw = face->x = face->y = face->z = 0.0f;
+        face->w = 1.0f;
+        normal.x = unit_b.x;
+        normal.y = unit_b.y;
+        normal.z = unit_b.z;
+        normal.w = 0.0f;
+        ld_ext((float(*)[4])face);
+        ftrv((float *)&normal, (float *)&normal);
+        if (normal.y == 0.0f) {
             flags &= mask;
             tri->size[0] = 0.0f;
         } else
-            tri->scale = 1.0f / n.y;
-        x = -n.x;
-        n.x = n.y;
-        n.y = x;
-        n.z = 0.0f;
-        n.w = 0.0f;
-        math_mtx_copy_transpose_rot(&inv, (Mat *)t);
+            tri->scale = 1.0f / normal.y;
+        x = -normal.x;
+        normal.x = normal.y;
+        normal.y = x;
+        normal.z = 0.0f;
+        normal.w = 0.0f;
+        math_mtx_copy_transpose_rot(&inv, (Mat *)face);
         ld_ext(inv.m);
-        ftrv((float *)&n, (float *)&n);
-        t->xx = n.x;
-        t->xy = n.y;
-        t->xz = n.z;
+        ftrv((float *)&normal, (float *)&normal);
+        face->xx = normal.x;
+        face->xy = normal.y;
+        face->xz = normal.z;
         tri->area = tri->size[0] * tri->size[1];
     next:
         tri++;
-        a = b;
-        b = c;
-        v0 = v1;
-        v1 = v2;
+        edge_a = edge_b;
+        edge_b = edge_c;
+        unit_a = unit_b;
+        unit_b = unit_c;
     }
     return flags;
 }
 
 /* Stores the corners of the two faces, then sets them up. */
-int collide_store_face_pair(Face *tri, Vec4 *a, Vec4 *b, Vec4 *c)
+int collide_store_face_pair(Face *tri, Vec4 *corner_a, Vec4 *corner_b, Vec4 *corner_c)
 {
-    Face *t = tri + 1;
+    Face *face = tri + 1;
 
-    tri->p[0].x = a->x;
-    tri->p[0].y = a->y;
-    tri->p[0].z = a->z;
-    tri->p[1].x = t->p[0].x = b->x;
-    tri->p[1].y = t->p[0].y = b->y;
-    tri->p[1].z = t->p[0].z = b->z;
-    t->p[1].x = c->x;
-    t->p[1].y = c->y;
-    t->p[1].z = c->z;
-    return collide_setup_face_pair(tri, a, b, c);
+    tri->p[0].x = corner_a->x;
+    tri->p[0].y = corner_a->y;
+    tri->p[0].z = corner_a->z;
+    tri->p[1].x = face->p[0].x = corner_b->x;
+    tri->p[1].y = face->p[0].y = corner_b->y;
+    tri->p[1].z = face->p[0].z = corner_b->z;
+    face->p[1].x = corner_c->x;
+    face->p[1].y = corner_c->y;
+    face->p[1].z = corner_c->z;
+    return collide_setup_face_pair(tri, corner_a, corner_b, corner_c);
 }
 
 /* Whether any of `n` edges crosses a face. */
-int collide_edges_face(Face *tri, Vec4 *a, Vec4 *b, int n)
+int collide_edges_face(Face *tri, Vec4 *start, Vec4 *end, int n)
 {
     Vec4 p, q;
     float *size;
-    float sy, scale;
-    register float sx, area;
-    float t, x, y;
+    float size_y, scale;
+    register float size_x, area;
+    float share, x, y;
     int s, k;
 
-    sx = *(size = tri->size);
-    if (sx == 0.0f || (sy = size[1]) == 0.0f) return 0;
-    if ((scale = tri->scale) == 0.0f) return 0;
+    size_x = *(size = tri->size);
+    if (size_x == 0.0f || (size_y = size[1]) == 0.0f)
+        return 0;
+    if ((scale = tri->scale) == 0.0f)
+        return 0;
     /* The original keeps these three in memory; taking their addresses does that. */
-    { float *u = &sy, *v = &scale, **w = &size; }
-    ld_ext((float (*)[4])tri);
+    {
+        float *u = &size_y, *v = &scale, **w = &size;
+    }
+    ld_ext((float(*)[4])tri);
     area = tri->area;
     while (n-- > 0) {
-        ftrv((float *)a, (float *)&p);
-        ftrv((float *)b, (float *)&q);
+        ftrv((float *)start, (float *)&p);
+        ftrv((float *)end, (float *)&q);
         s = p.z < 0.0f;
         k = q.z < 0.0f;
-        if (p.z == q.z) goto next;
-        if (!(s ^ k)) goto next;
-        t = p.z / (p.z - q.z);
-        x = (p.x + t * (q.x - p.x)) * scale;
-        y = (p.y + t * (q.y - p.y)) * scale;
-        if (x < 0.0f || y < 0.0f) goto next;
-        if (x > sx) goto next;
-        if (y > sy) goto next;
-        if (x * sy + y * sx > area) goto next;
+        if (p.z == q.z)
+            goto next;
+        if (!(s ^ k))
+            goto next;
+        share = p.z / (p.z - q.z);
+        x = (p.x + share * (q.x - p.x)) * scale;
+        y = (p.y + share * (q.y - p.y)) * scale;
+        if (x < 0.0f || y < 0.0f)
+            goto next;
+        if (x > size_x)
+            goto next;
+        if (y > size_y)
+            goto next;
+        if (x * size_y + y * size_x > area)
+            goto next;
         return 1;
     next:
-        a++;
-        b++;
+        start++;
+        end++;
     }
     return 0;
 }
 
 /* Sets up the faces of a quad, nudged along its motion when it is degenerate. */
-int collide_setup_swept_quad(Face *tri, Edge *e, Bone *move)
+int collide_setup_swept_quad(Face *tri, Edge *edge, Bone *move)
 {
-    Vec4 a, b, c;
-    Vec4 *v;
-    Vec3 *o = &e[0][1];
-    float ox = o->x;
-    register float oy = o->y;
-    register float oz = o->z;
+    Vec4 side_a, side_b, diagonal;
+    Vec4 *nudged;
+    Vec3 *origin = &edge[0][1];
+    float origin_x = origin->x;
+    register float origin_y = origin->y;
+    register float origin_z = origin->z;
     float x, y, z;
 
-    a.x = e[0][0].x - ox;
-    a.y = e[0][0].y - oy;
-    a.z = e[0][0].z - oz;
-    b.x = e[1][0].x - ox;
-    b.y = e[1][0].y - oy;
-    b.z = e[1][0].z - oz;
-    c.x = e[1][1].x - ox;
-    c.y = e[1][1].y - oy;
-    c.z = e[1][1].z - oz;
-    a.w = b.w = c.w = 0.0f;
-    if (!collide_store_face_pair(tri, &a, &b, &c)) {
-        v = (g_system_game_frame & 1) ? &b : &a;
+    side_a.x = edge[0][0].x - origin_x;
+    side_a.y = edge[0][0].y - origin_y;
+    side_a.z = edge[0][0].z - origin_z;
+    side_b.x = edge[1][0].x - origin_x;
+    side_b.y = edge[1][0].y - origin_y;
+    side_b.z = edge[1][0].z - origin_z;
+    diagonal.x = edge[1][1].x - origin_x;
+    diagonal.y = edge[1][1].y - origin_y;
+    diagonal.z = edge[1][1].z - origin_z;
+    side_a.w = side_b.w = diagonal.w = 0.0f;
+    if (!collide_store_face_pair(tri, &side_a, &side_b, &diagonal)) {
+        nudged = (g_system_game_frame & 1) ? &side_b : &side_a;
         x = move->y.x;
         y = move->y.y;
         z = move->y.z;
-        v->x = x * 0.05f + v->x;
-        v->y = y * 0.05f + v->y;
-        v->z = z * 0.05f + v->z;
-        if (!collide_store_face_pair(tri, &a, &b, &c)) return 0;
+        nudged->x = x * SWEEP_NUDGE + nudged->x;
+        nudged->y = y * SWEEP_NUDGE + nudged->y;
+        nudged->z = z * SWEEP_NUDGE + nudged->z;
+        if (!collide_store_face_pair(tri, &side_a, &side_b, &diagonal))
+            return 0;
     }
     return 1;
 }
 
 /* Whether an edge of a quad crosses either face; (x, y, z) is their origin. */
-int collide_quad_edges_faces(Face *tri, Edge *e, float x, float y, float z)
+int collide_quad_edges_faces(Face *tri, Edge *edge, float x, float y, float z)
 {
-    Vec4 a[5], b[5];
-    int r;
+    Vec4 starts[5], ends[5];
+    int hit;
 
-    a[4].x = a[2].x = a[0].x = e[0][0].x - x;
-    a[4].y = a[2].y = a[0].y = e[0][0].y - y;
-    a[4].z = a[2].z = a[0].z = e[0][0].z - z;
-    a[3].x = b[0].x = e[0][1].x - x;
-    a[3].y = b[0].y = e[0][1].y - y;
-    a[3].z = b[0].z = e[0][1].z - z;
-    b[2].x = a[1].x = e[1][0].x - x;
-    b[2].y = a[1].y = e[1][0].y - y;
-    b[2].z = a[1].z = e[1][0].z - z;
-    b[4].x = b[3].x = b[1].x = e[1][1].x - x;
-    b[4].y = b[3].y = b[1].y = e[1][1].y - y;
-    b[4].z = b[3].z = b[1].z = e[1][1].z - z;
-    a[0].w = a[1].w = a[2].w = a[3].w = a[4].w = 0.0f;
-    b[0].w = b[1].w = b[2].w = b[3].w = b[4].w = 0.0f;
-    r = collide_edges_face(tri, a, b, 5);
-    if (r) return 1;
-    return collide_edges_face(tri + 1, a, b, 5);
+    starts[4].x = starts[2].x = starts[0].x = edge[0][0].x - x;
+    starts[4].y = starts[2].y = starts[0].y = edge[0][0].y - y;
+    starts[4].z = starts[2].z = starts[0].z = edge[0][0].z - z;
+    starts[3].x = ends[0].x = edge[0][1].x - x;
+    starts[3].y = ends[0].y = edge[0][1].y - y;
+    starts[3].z = ends[0].z = edge[0][1].z - z;
+    ends[2].x = starts[1].x = edge[1][0].x - x;
+    ends[2].y = starts[1].y = edge[1][0].y - y;
+    ends[2].z = starts[1].z = edge[1][0].z - z;
+    ends[4].x = ends[3].x = ends[1].x = edge[1][1].x - x;
+    ends[4].y = ends[3].y = ends[1].y = edge[1][1].y - y;
+    ends[4].z = ends[3].z = ends[1].z = edge[1][1].z - z;
+    starts[0].w = starts[1].w = starts[2].w = starts[3].w = starts[4].w = 0.0f;
+    ends[0].w = ends[1].w = ends[2].w = ends[3].w = ends[4].w = 0.0f;
+    hit = collide_edges_face(tri, starts, ends, 5);
+    if (hit)
+        return 1;
+    return collide_edges_face(tri + 1, starts, ends, 5);
 }
 
 /* Marks which hit balls and hit quads of two sides touch each other. */
-void hitbox_test_attack_pairs(Slot *a, Slot *b, int ma, int mb)
+void hitbox_test_attack_pairs(Slot *slots_a, Slot *slots_b, int mask_a, int mask_b)
 {
-    Slot *p;
+    Slot *slot_a;
     unsigned bit;
     int i;
-    int n;
+    int left_a;
     register float x;
     unsigned hit;
-    Slot *q;
-    float r;
+    Slot *slot_b;
+    float power_a;
     int j;
     unsigned bit2;
-    Ball *v;
-    int m;
-    Wall *w2;
-    float f;
-    Slot *p2;
-    unsigned bitw;
+    Ball *ball_b;
+    int left_b;
+    Wall *wall_b;
+    float depth;
+    Slot *attacker;
+    unsigned wall_bit;
     int pass;
     int i2;
-    Ball *u;
-    Slot *q2;
-    int n2;
-    Wall *w;
+    Ball *ball_a;
+    Slot *walls_b;
+    int walls_left;
+    Wall *wall_a;
     register float y;
-    Slot *s;
+    Slot *target;
     int j2;
-    unsigned b2;
-    int m2;
+    unsigned target_bit;
+    int balls_left;
     register unsigned hit2;
     Face tri[2];
-    Ball *u2;
-    Slot *t;
-    int k;
-    float g;
+    Ball *ball;
+    Slot *swap_slots;
+    int swap_mask;
+    float power;
     register float z;
-    Vec4 d;
-    p = a;
-    if (ma & 0xffff) {
-        for (bit = 1, i = 0; i < 16; i++, p++, bit <<= 1) {
-if (0) bit++; /* SHC regalloc barrier */
-            if (!(ma & bit) || !p->list) continue;
-            n = p->list->count;
-            u = p->list->u.balls;
-if (0) u++; /* SHC regalloc barrier */
+    Vec4 offset;
+    slot_a = slots_a;
+    if (mask_a & BODY_SHAPE_BITS) {
+        for (bit = 1, i = 0; i < BODY_SHAPES; i++, slot_a++, bit <<= 1) {
+            if (0)
+                bit++; /* SHC regalloc barrier */
+            if (!(mask_a & bit) || !slot_a->list)
+                continue;
+            left_a = slot_a->list->count;
+            ball_a = slot_a->list->u.balls;
+            if (0)
+                ball_a++; /* SHC regalloc barrier */
             hit = 0;
-            for (; n > 0; n--, u++) {
-                r = *u->power;
-if (0) i++; /* SHC regalloc barrier */
-                for (bit2 = 1, q = b, j = 0; j < 16; j++, q++, bit2 <<= 1) {
-                    if (!(mb & bit2) || (hit & bit2) || !q->list) continue;
-                    v = q->list->u.balls;
-                    m = q->list->count;
-                    for (; m > 0; m--, v++) {
-                        f = collide_ball_ball_depth(&u->pos, &v->pos, u->r, v->r);
-                        if (f > 0.0f) {
+            for (; left_a > 0; left_a--, ball_a++) {
+                power_a = *ball_a->power;
+                if (0)
+                    i++; /* SHC regalloc barrier */
+                for (bit2 = 1, slot_b = slots_b, j = 0; j < BODY_SHAPES;
+                     j++, slot_b++, bit2 <<= 1) {
+                    if (!(mask_b & bit2) || (hit & bit2) || !slot_b->list)
+                        continue;
+                    ball_b = slot_b->list->u.balls;
+                    left_b = slot_b->list->count;
+                    for (; left_b > 0; left_b--, ball_b++) {
+                        depth = collide_ball_ball_depth(&ball_a->pos, &ball_b->pos, ball_a->r,
+                                                        ball_b->r);
+                        if (depth > 0.0f) {
                             hit |= bit2;
-                            p->hits |= bit2;
-                            q->hits |= bit;
-                            g = *v->power;
-                            if (g > r) g = r;
-                            f *= g;
-                            if (f > g_collision_work.power) g_collision_work.power = f;
+                            slot_a->hits |= bit2;
+                            slot_b->hits |= bit;
+                            power = *ball_b->power;
+                            if (power > power_a)
+                                power = power_a;
+                            depth *= power;
+                            if (depth > g_collision_work.power)
+                                g_collision_work.power = depth;
                         }
                     }
                 }
             }
         }
     }
-    p2 = a + 16;
-    bitw = 0x10000;
+    attacker = slots_a + BODY_SHAPES;
+    wall_bit = FIRST_WALL_BIT;
     for (pass = 0; pass <= 1; pass++) {
-        for (i2 = 16, q2 = b + 16; i2 < 23; i2++, p2++, bitw <<= 1) {
-            if (!(ma & bitw) || !p2->list) continue;
-            n2 = p2->list->count;
-            w = p2->list->u.walls;
+        for (i2 = BODY_SHAPES, walls_b = slots_b + BODY_SHAPES; i2 < FIRST_CLASH_SHAPE;
+             i2++, attacker++, wall_bit <<= 1) {
+            if (!(mask_a & wall_bit) || !attacker->list)
+                continue;
+            walls_left = attacker->list->count;
+            wall_a = attacker->list->u.walls;
             hit2 = 0;
-            for (; n2 > 0; n2--, w++) {
-                if (!collide_setup_swept_quad(tri, w->edge, p2->list->move)) continue;
-                x = w->edge[0][1].x;
-                y = w->edge[0][1].y;
-                z = w->edge[0][1].z;
-if (0) hit2++; /* SHC regalloc barrier */
-                if (mb & 0xffff) {
-                    for (s = b, j2 = 0, b2 = 1; j2 < 16; j2++, b2 <<= 1, s++) {
-                        if ((hit2 & b2) || !(mb & b2) || !s->list) continue;
-                        m2 = s->list->count;
-                        u2 = s->list->u.balls;
-                        for (; m2 > 0; m2--, u2++) {
-                            d.x = u2->pos.x - x;
-                            d.y = u2->pos.y - y;
-                            d.z = u2->pos.z - z;
-                            d.w = 0.0f;
-                            if (collide_ball_faces(tri, (Vec3 *)&d, u2->r) != 0) {
-                                hit2 |= b2;
-                                p2->hits |= b2;
-                                s->hits |= bitw;
+            for (; walls_left > 0; walls_left--, wall_a++) {
+                if (!collide_setup_swept_quad(tri, wall_a->edge, attacker->list->move))
+                    continue;
+                x = wall_a->edge[0][1].x;
+                y = wall_a->edge[0][1].y;
+                z = wall_a->edge[0][1].z;
+                if (0)
+                    hit2++; /* SHC regalloc barrier */
+                if (mask_b & BODY_SHAPE_BITS) {
+                    for (target = slots_b, j2 = 0, target_bit = 1; j2 < BODY_SHAPES;
+                         j2++, target_bit <<= 1, target++) {
+                        if ((hit2 & target_bit) || !(mask_b & target_bit) || !target->list)
+                            continue;
+                        balls_left = target->list->count;
+                        ball = target->list->u.balls;
+                        for (; balls_left > 0; balls_left--, ball++) {
+                            offset.x = ball->pos.x - x;
+                            offset.y = ball->pos.y - y;
+                            offset.z = ball->pos.z - z;
+                            offset.w = 0.0f;
+                            if (collide_ball_faces(tri, (Vec3 *)&offset, ball->r) != 0) {
+                                hit2 |= target_bit;
+                                attacker->hits |= target_bit;
+                                target->hits |= wall_bit;
                                 break;
                             }
                         }
                     }
                 }
-                for (s = q2, b2 = 0x10000, j2 = 16; j2 < 23; j2++, s++, b2 <<= 1) {
-                    if (!(mb & b2) || !s->list) continue;
-                    if ((p2->hits & b2) || (s->hits & bitw)) continue;
-                    m2 = s->list->count;
-                    w2 = s->list->u.walls;
-                    for (; m2 > 0; m2--, w2++) {
-                        if (collide_quad_edges_faces(tri, w2->edge, x, y, z) != 0) {
-                            p2->hits |= b2;
-                            s->hits |= bitw;
+                for (target = walls_b, target_bit = FIRST_WALL_BIT, j2 = BODY_SHAPES;
+                     j2 < FIRST_CLASH_SHAPE; j2++, target++, target_bit <<= 1) {
+                    if (!(mask_b & target_bit) || !target->list)
+                        continue;
+                    if ((attacker->hits & target_bit) || (target->hits & wall_bit))
+                        continue;
+                    balls_left = target->list->count;
+                    wall_b = target->list->u.walls;
+                    for (; balls_left > 0; balls_left--, wall_b++) {
+                        if (collide_quad_edges_faces(tri, wall_b->edge, x, y, z) != 0) {
+                            attacker->hits |= target_bit;
+                            target->hits |= wall_bit;
                             break;
                         }
                     }
@@ -779,111 +935,114 @@ if (0) hit2++; /* SHC regalloc barrier */
             }
         }
         if (pass == 0) {
-            bitw = 0x10000;
-            p2 = q2;
-            t = a;
-            a = b;
-            b = t;
-            k = ma;
-            ma = mb;
-            mb = k;
+            wall_bit = FIRST_WALL_BIT;
+            attacker = walls_b;
+            swap_slots = slots_a;
+            slots_a = slots_b;
+            slots_b = swap_slots;
+            swap_mask = mask_a;
+            mask_a = mask_b;
+            mask_b = swap_mask;
         }
     }
 }
 
 /* The same for the two quads that only meet each other. */
-void hitbox_test_weapon_clash(Slot *a, Slot *b)
+void hitbox_test_weapon_clash(Slot *first, Slot *second)
 {
-  int bit2;
-  Face tri[2];
-  register Slot *p;
-  register int bit;
-  int pass;
-  p = &a[23];
-  bit = 0x800000;
-  for (pass = 0; pass <= 1; pass++)
-  {
-    Slot *pb;
-    int i;
-    for (i = 23, pb = b + i; i < 25; i++, p++, bit <<= 1)
-    {
-      Wall *w;
-      int n;
-      if (!p->list)
-        continue;
-      n = p->list->count;
-      w = p->list->u.walls;
-      for (; n > 0; n--, w++)
-      {
-int j; Slot *q; register float z; register float y; register float x; Vec3 *o;
-        if (!collide_setup_swept_quad(tri, w->edge, p->list->move))
-          continue;
-        o = &w->edge[0][1];
-        x = o->x;
-        y = o->y;
-        z = o->z;
-        for (q = pb, bit2 = 0x800000, j = 23; j < 25; j++, q++, bit2 <<= 1)
-        {
-          int m;
-          Wall *w2;
-          if (!q->list || (p->hits & bit2) || (q->hits & bit))
-            continue;
-          m = q->list->count;
-          w2 = q->list->u.walls;
-          for (; m > 0; m--, w2++)
-          {
-            if (collide_quad_edges_faces(tri, w2->edge, x, y, z) != 0)
-            {
-              p->hits |= bit2;
-              q->hits |= bit;
-              break;
+    int other_bit;
+    Face tri[2];
+    register Slot *slot;
+    register int bit;
+    int pass;
+    slot = &first[23];
+    bit = FIRST_CLASH_BIT;
+    for (pass = 0; pass <= 1; pass++) {
+        Slot *other_slots;
+        int i;
+        for (i = FIRST_CLASH_SHAPE, other_slots = second + i; i < SHAPE_SLOTS;
+             i++, slot++, bit <<= 1) {
+            Wall *wall;
+            int left;
+            if (!slot->list)
+                continue;
+            left = slot->list->count;
+            wall = slot->list->u.walls;
+            for (; left > 0; left--, wall++) {
+                int j;
+                Slot *other;
+                register float z;
+                register float y;
+                register float x;
+                Vec3 *origin;
+                if (!collide_setup_swept_quad(tri, wall->edge, slot->list->move))
+                    continue;
+                origin = &wall->edge[0][1];
+                x = origin->x;
+                y = origin->y;
+                z = origin->z;
+                for (other = other_slots, other_bit = FIRST_CLASH_BIT, j = FIRST_CLASH_SHAPE;
+                     j < SHAPE_SLOTS; j++, other++, other_bit <<= 1) {
+                    int other_left;
+                    Wall *other_wall;
+                    if (!other->list || (slot->hits & other_bit) || (other->hits & bit))
+                        continue;
+                    other_left = other->list->count;
+                    other_wall = other->list->u.walls;
+                    for (; other_left > 0; other_left--, other_wall++) {
+                        if (collide_quad_edges_faces(tri, other_wall->edge, x, y, z) != 0) {
+                            slot->hits |= other_bit;
+                            other->hits |= bit;
+                            break;
+                        }
+                    }
+                }
             }
-          }
-
         }
 
-      }
-
+        if (pass == 0) {
+            Slot *swap;
+            bit = FIRST_CLASH_BIT;
+            slot = other_slots;
+            swap = first;
+            first = second;
+            second = swap;
+        }
     }
-
-    if (pass == 0)
-    {
-      Slot *t;
-      bit = 0x800000;
-      p = pb;
-      t = a;
-      a = b;
-      b = t;
-    }
-  }
-
 }
 
 void hitbox_update_and_test_all(void)
 {
-  Actor *a = &g_fighters[0];
-  Actor *b = &g_fighters[1];
-  int ka;
-  int kb;
-  g_hitbox_best_distance = 1.0e10f;
-  hitbox_update_world_shapes(0, a->bones, a->attack, a->unk_0274, 0);
-  hitbox_update_world_shapes(1, b->bones, b->attack, b->unk_0274, 0);
-  ka = a->attack_mask;
-  if (ka && (!(ka & 2)))
-    hitbox_test_attack_pairs(a->attack, b->attack, ka, b->target_mask);
-  kb = b->attack_mask;
-  if (kb && (!(kb & 2)))
-    hitbox_test_attack_pairs(b->attack, a->attack, kb, a->target_mask);
-  hitbox_test_weapon_clash(a->attack, b->attack);
-  g_hitbox_best_distance = -1.0f;
-  hitbox_update_world_shapes(2, a->bones, a->body, 0, 0);
-  hitbox_update_world_shapes(3, b->bones, b->body, 0, 0);
-  if (!((ka | kb) & 2))
-    hitbox_test_attack_pairs(a->body, b->body, a->body_mask, b->body_mask);
+    Actor *actor_1 = &g_fighters[0];
+    Actor *actor_2 = &g_fighters[1];
+    int attacks_1;
+    int attacks_2;
+    g_hitbox_best_distance = FARTHEST;
+    hitbox_update_world_shapes(0, actor_1->pose_matrices, actor_1->attack, actor_1->node_flag_bits,
+                               0);
+    hitbox_update_world_shapes(1, actor_2->pose_matrices, actor_2->attack, actor_2->node_flag_bits,
+                               0);
+    attacks_1 = actor_1->attack_mask;
+    if (attacks_1 && (!(attacks_1 & 2)))
+        hitbox_test_attack_pairs(actor_1->attack, actor_2->attack, attacks_1, actor_2->target_mask);
+    attacks_2 = actor_2->attack_mask;
+    if (attacks_2 && (!(attacks_2 & 2)))
+        hitbox_test_attack_pairs(actor_2->attack, actor_1->attack, attacks_2, actor_1->target_mask);
+    hitbox_test_weapon_clash(actor_1->attack, actor_2->attack);
+    g_hitbox_best_distance = -1.0f;
+    hitbox_update_world_shapes(2, actor_1->pose_matrices, actor_1->body, 0, 0);
+    hitbox_update_world_shapes(SHAPES_BODY_2P, actor_2->pose_matrices, actor_2->body, 0, 0);
+    if (!((attacks_1 | attacks_2) & 2))
+        hitbox_test_attack_pairs(actor_1->body, actor_2->body, actor_1->body_mask,
+                                 actor_2->body_mask);
 }
 
-typedef struct { int a, b; } Pair;
-typedef struct { int a; } One;
+typedef struct {
+    int a, b;
+} Pair;
+typedef struct {
+    int a;
+} One;
 extern int k_ring_check_bones[];
 extern float g_fighter_axis_angle, g_ring_edge_margin;
 extern int g_match_rule;
@@ -894,176 +1053,247 @@ extern void math_vec3_store_normalized(Vec4 *out, float x, float y, float z);
 int ring_check_fighter_bones(Actor *a, int mode, int *bone);
 
 #define MOVE(a, x, z) model_translate_all((Model *)(a), x, 0.0f, z)
-#define PLACE(a, r) \
-    if (a->unk_0004 > 0) { \
+#define PLACE(a, r)                                                                \
+    if (a->ring_edge_mode > 0) {                                                   \
         a->unk_0008 = r.wall = ring_check_fighter_bones(a, 1, k_ring_check_bones); \
-    } else if (a->unk_0004 == 0) { \
-        r.wall = 0; \
-        a->unk_0008 = ring_check_fighter_bones(a, 0, k_ring_check_bones); \
-    } else { \
-        a->unk_0008 = r.wall = 1; \
-        ring_check_fighter_bones(a, -1, k_ring_check_bones); \
+    } else if (a->ring_edge_mode == 0) {                                           \
+        r.wall = 0;                                                                \
+        a->unk_0008 = ring_check_fighter_bones(a, 0, k_ring_check_bones);          \
+    } else {                                                                       \
+        a->unk_0008 = r.wall = 1;                                                  \
+        ring_check_fighter_bones(a, -1, k_ring_check_bones);                       \
     }
+
+/* A fighter that is already pushed keeps its direction while that is within a sixteenth of a turn of straight away. */
+#define PUSH_KEEP_LOW 0.4375f
+#define PUSH_KEEP_HIGH 0.5625f
+#define BOTH_FIGHTERS 3
+#define PUSH_COUNT_WRAP 16
+#define RING_EDGE_MARGIN 0.05f
 
 /* Keeps the two characters apart and inside the ring. */
 int fighter_resolve_push_out(int mode)
 {
     float turn;
-    float s;
-    register Bone *pa;
-    float c;
-    float top_b;
-    float vc;
-    register float q;
-    register float p;
-    register Reach *ra;
-    register Reach *rb;
-    register float d;
-    register Actor *w;
-    register float dx;
-    float dz;
-    register Actor *b;
+    float sine;
+    register Bone *root_1;
+    float cosine;
+    float top_2;
+    float move_cosine;
+    register float power_2;
+    register float power_1;
+    register Reach *reach_1;
+    register Reach *reach_2;
+    register float hit_depth;
+    register Actor *f;
+    register float delta_x;
+    float delta_z;
+    register Actor *second;
     register float share;
     int move;
-    float vs;
+    float move_sine;
     register float grow;
     float reach;
     float rest;
-    register Actor *a;
-    float bottom_a;
-    volatile int kb;
-    register float m;
-    volatile int ka;
+    register Actor *first;
+    float bottom_1;
+    volatile int mode_2;
+    register float other_share;
+    volatile int mode_1;
     register int i;
-    float bottom_b;
-    register Reach *r;
+    float bottom_2;
+    register Reach *own;
     register float dist;
-    float top_a;
+    float top_1;
     register float x;
     register float z;
     register float half;
-    Bone *pb;
+    Bone *root_2;
     float far;
-if (0) mode++; if (0) mode++; /* SHC regalloc barrier */
+    if (0)
+        mode++;
+    if (0)
+        mode++; /* SHC regalloc barrier */
 
-    a = &g_fighters[0]; b = &g_fighters[1];
-    ra = g_collision_work.reach; rb = ra + 1;
-    a->push_x = a->push_z = 0.0f;
-    b->push_x = b->push_z = 0.0f;
+    first = &g_fighters[0];
+    second = &g_fighters[1];
+    reach_1 = g_collision_work.reach;
+    reach_2 = reach_1 + 1;
+    first->push_x = first->push_z = 0.0f;
+    second->push_x = second->push_z = 0.0f;
     g_collision_work.moved = 0;
     turn = g_fighter_axis_angle;
-    grow = 0.125f;
-    if (a->unk_0270 == 0) { if ((ra->power += grow) > 1.0f) ra->power = 1.0f; }
-    if (b->unk_0270 == 0) { if ((rb->power += grow) > 1.0f) rb->power = 1.0f; }
+    grow = PUSH_RECOVERY;
+    if (first->push_mode == 0) {
+        if ((reach_1->power += grow) > 1.0f)
+            reach_1->power = 1.0f;
+    }
+    if (second->push_mode == 0) {
+        if ((reach_2->power += grow) > 1.0f)
+            reach_2->power = 1.0f;
+    }
     if (mode) {
         move = 0;
-        if (a->unk_7C7C == 0 && b->unk_7C7C == 0) {
-            if (a->unk_0270 >= 0 && b->unk_0270 >= 0) {
-                pa = a->body_bone; pb = b->body_bone;
-                dx = pa->t.x - pb->t.x; dz = pa->t.z - pb->t.z;
-                dist = _builtin_sqrtf(dx * dx + dz * dz);
-                reach = ra->radius + rb->radius;
+        if (first->throw_role == SC_THROW_NONE && second->throw_role == SC_THROW_NONE) {
+            if (first->push_mode >= 0 && second->push_mode >= 0) {
+                root_1 = first->root_matrix;
+                root_2 = second->root_matrix;
+                delta_x = root_1->t.x - root_2->t.x;
+                delta_z = root_1->t.z - root_2->t.z;
+                dist = _builtin_sqrtf(delta_x * delta_x + delta_z * delta_z);
+                reach = reach_1->radius + reach_2->radius;
                 if (reach > dist) {
-                    fighter_get_height_span(0, ka = a->unk_0270, &top_a, &bottom_a);
-                    fighter_get_height_span(1, kb = b->unk_0270, &top_b, &bottom_b);
-                    if (top_a > bottom_b && top_b > bottom_a) {
-                        ra->touch = rb->touch = 1;
+                    fighter_get_height_span(0, mode_1 = first->push_mode, &top_1, &bottom_1);
+                    fighter_get_height_span(1, mode_2 = second->push_mode, &top_2, &bottom_2);
+                    if (top_1 > bottom_2 && top_2 > bottom_1) {
+                        reach_1->touch = reach_2->touch = 1;
                         dist = reach - dist;
-                        p = ra->power; q = rb->power;
-                        if (p != q) { if (p > q) p = q; dist *= p; }
-                        
-                share = a->mass; m = b->mass; share = share / (share + m);
-                        if (ra->count != 0 || ka == 1) {
-                            rest = ra->turn - turn;
+                        power_1 = reach_1->power;
+                        power_2 = reach_2->power;
+                        if (power_1 != power_2) {
+                            if (power_1 > power_2)
+                                power_1 = power_2;
+                            dist *= power_1;
+                        }
+
+                        share = first->push_share;
+                        other_share = second->push_share;
+                        share = share / (share + other_share);
+                        if (reach_1->count != 0 || mode_1 == 1) {
+                            rest = reach_1->turn - turn;
                             rest -= math_floor(rest);
-                            if (!(rest < 0.4375f) && !(rest > 0.5625f)) ra->turn = turn;
-                            fsca((int)(ra->turn * 65536.0f), &s, &c);
+                            if (!(rest < PUSH_KEEP_LOW) && !(rest > PUSH_KEEP_HIGH))
+                                reach_1->turn = turn;
+                            fsca((int)(reach_1->turn * SC_ANGLE_UNITS), &sine, &cosine);
                         } else {
-                            ra->turn = turn;
-                            fsca((int)(turn * 65536.0f), &s, &c);
+                            reach_1->turn = turn;
+                            fsca((int)(turn * SC_ANGLE_UNITS), &sine, &cosine);
                         }
                         share *= dist;
                         rest = dist - share;
-if (0) { register int d = ra->wall; rb->wall = d; } /* SHC regalloc barrier */
-                        x = share; x *= c; z = share; z *= s;
-                        if (x != 0.0f || z != 0.0f) MOVE(a, x, z);
+                        if (0) {
+                            register int hit_depth = reach_1->wall;
+                            reach_2->wall = hit_depth;
+                        } /* SHC regalloc barrier */
+                        x = share;
+                        x *= cosine;
+                        z = share;
+                        z *= sine;
+                        if (x != 0.0f || z != 0.0f)
+                            MOVE(first, x, z);
                         half = turn + 0.5f;
-                        if (rb->count != 0 || kb == 1) {
-                            dist = rb->turn - turn + 0.5f;
+                        if (reach_2->count != 0 || mode_2 == 1) {
+                            dist = reach_2->turn - turn + 0.5f;
                             dist -= math_floor(dist);
-                            if (!(dist < 0.4375f) && !(dist > 0.5625f)) rb->turn = half;
-                            fsca((int)(rb->turn * 65536.0f), &s, &c);
+                            if (!(dist < PUSH_KEEP_LOW) && !(dist > PUSH_KEEP_HIGH))
+                                reach_2->turn = half;
+                            fsca((int)(reach_2->turn * SC_ANGLE_UNITS), &sine, &cosine);
                         } else {
-                            rb->turn = half;
-                            fsca((int)((turn + 0.5f) * 65536.0f), &s, &c);
+                            reach_2->turn = half;
+                            fsca((int)((turn + 0.5f) * SC_ANGLE_UNITS), &sine, &cosine);
                         }
-                        x = rest; x *= c; z = rest; z *= s;
-                        if (x != 0.0f || z != 0.0f) MOVE(b, x, z);
-                        move = 3;
+                        x = rest;
+                        x *= cosine;
+                        z = rest;
+                        z *= sine;
+                        if (x != 0.0f || z != 0.0f)
+                            MOVE(second, x, z);
+                        move = BOTH_FIGHTERS;
                         g_collision_work.moved = 1;
                     } else {
-                        ra->touch = rb->touch = 0;
+                        reach_1->touch = reach_2->touch = 0;
                     }
                 } else {
-                    ra->touch = rb->touch = 0;
+                    reach_1->touch = reach_2->touch = 0;
                 }
             } else {
-                ra->touch = rb->touch = 0;
+                reach_1->touch = reach_2->touch = 0;
             }
             hitbox_update_and_test_all();
-            if (a->unk_0270 == 1) ra->power = grow;
-            if (b->unk_0270 == 1) rb->power = grow;
-            d = g_collision_work.power;
-            if (d > 0.0f) {
-                share = a->mass; m = b->mass; share = share / (share + m);
-                w = a; r = ra; ra->push_x /= 2.0f; ra->push_z /= 2.0f;
-                rb->push_x /= 2.0f; rb->push_z /= 2.0f;
-                for (i = 0; i <= 1; r++, i++, w++) {
-                    if (r->count == 0) r->turn = turn;
-                    
-                    fsca((int)(r->turn * 65536.0f), &vs, &vc);
-                    far = d * share;
-                    vs = vs * far; vc = vc * far;
-                    r->count = r->touch == 0 ? (r->count + 1) % 16 : 1;
-                    x = r->push_x += vc;
-                    z = r->push_z += vs;
+            if (first->push_mode == 1)
+                reach_1->power = grow;
+            if (second->push_mode == 1)
+                reach_2->power = grow;
+            hit_depth = g_collision_work.power;
+            if (hit_depth > 0.0f) {
+                share = first->push_share;
+                other_share = second->push_share;
+                share = share / (share + other_share);
+                f = first;
+                own = reach_1;
+                reach_1->push_x /= 2.0f;
+                reach_1->push_z /= 2.0f;
+                reach_2->push_x /= 2.0f;
+                reach_2->push_z /= 2.0f;
+                for (i = 0; i <= 1; own++, i++, f++) {
+                    if (own->count == 0)
+                        own->turn = turn;
+
+                    fsca((int)(own->turn * SC_ANGLE_UNITS), &move_sine, &move_cosine);
+                    far = hit_depth * share;
+                    move_sine = move_sine * far;
+                    move_cosine = move_cosine * far;
+                    own->count = own->touch == 0 ? (own->count + 1) % PUSH_COUNT_WRAP : 1;
+                    x = own->push_x += move_cosine;
+                    z = own->push_z += move_sine;
                     share = 1.0f - share;
                     turn += 0.5f;
-                    if (x != 0.0f || z != 0.0f) MOVE(w, x, z);
+                    if (x != 0.0f || z != 0.0f)
+                        MOVE(f, x, z);
                 }
-if (0) ; /* SHC regalloc barrier */
+                if (0)
+                    ; /* SHC regalloc barrier */
                 goto place;
             } else {
-if (move & 1) ; else { ra->count = 0; }
-if (0) fighter_get_height_span(0, 0, &top_a, &bottom_a); /* SHC regalloc barrier */
-if (0) { top_a++; bottom_a++; top_b++; bottom_b++; }
-if (0) if (ka) ;
-if (move & 2) ; else rb->count = 0;
-if (0) fighter_get_height_span(0, 0, &top_b, &bottom_b); /* SHC regalloc barrier */
-            goto still;
+                if (move & 1)
+                    ;
+                else {
+                    reach_1->count = 0;
+                }
+                if (0)
+                    fighter_get_height_span(0, 0, &top_1, &bottom_1); /* SHC regalloc barrier */
+                if (0) {
+                    top_1++;
+                    bottom_1++;
+                    top_2++;
+                    bottom_2++;
+                } /* SHC regalloc barrier */
+                if (0)
+                    if (mode_1)
+                        ; /* SHC regalloc barrier */
+                if (move & 2)
+                    ;
+                else
+                    reach_2->count = 0;
+                if (0)
+                    fighter_get_height_span(0, 0, &top_2, &bottom_2); /* SHC regalloc barrier */
+                goto still;
             }
         }
         hitbox_update_and_test_all();
     }
-    if (!g_system_paused.a) ra->touch = rb->touch = rb->count = ra->count = 0;
+    if (!g_system_paused.a)
+        reach_1->touch = reach_2->touch = reach_2->count = reach_1->count = 0;
 still:
-    ra->push_x = 0.0f; ra->push_z = 0.0f;
-    rb->push_x = 0.0f; rb->push_z = 0.0f;
-    d = 0.0f;
+    reach_1->push_x = 0.0f;
+    reach_1->push_z = 0.0f;
+    reach_2->push_x = 0.0f;
+    reach_2->push_z = 0.0f;
+    hit_depth = 0.0f;
 place:
-    PLACE(a, g_collision_work.reach[0])
-    PLACE(b, g_collision_work.reach[1])
-    ra->x = a->body_bone->t.x;
-    ra->z = a->body_bone->t.z;
-    rb->x = a->body_bone->t.x;
-    rb->z = a->body_bone->t.z;
-    return mode ? (int)d : 0;
+    PLACE(first, g_collision_work.reach[0])
+    PLACE(second, g_collision_work.reach[1])
+    reach_1->x = first->root_matrix->t.x;
+    reach_1->z = first->root_matrix->t.z;
+    reach_2->x = first->root_matrix->t.x;
+    reach_2->z = first->root_matrix->t.z;
+    return mode ? (int)hit_depth : 0;
 }
 
 float ring_get_relative_angle(float x, float z)
 {
-    float t = math_atan2_turns(z, x) + g_collision_work.turn;
-    return t - math_floor(t);
+    float turn = math_atan2_turns(z, x) + g_collision_work.turn;
+    return turn - math_floor(turn);
 }
 
 int ring_find_edge_index(float x, float z)
@@ -1071,15 +1301,15 @@ int ring_find_edge_index(float x, float z)
     Side *s = g_collision_work.sides;
     int n = g_collision_work.count;
     int i;
-    float a, t;
-    t = z;
-    a = x;
-    t = math_atan2_turns(t, a) + g_collision_work.turn;
-    a = t - math_floor(t);
+    float unused_x, turn;
+    turn = z;
+    unused_x = x;
+    turn = math_atan2_turns(turn, unused_x) + g_collision_work.turn;
+    unused_x = turn - math_floor(turn);
     i = 0;
     while (n > 0) {
-        a -= s->span;
-        if (!(a > 0.0f))
+        unused_x -= s->span;
+        if (!(unused_x > 0.0f))
             break;
         n--;
         s++;
@@ -1088,77 +1318,102 @@ int ring_find_edge_index(float x, float z)
     return i;
 }
 
-float math_triangle_area_2d(float ax, float ay, float bx, float by, float px, float py)
+float math_triangle_area_2d(float x1, float y1, float x2, float y2, float x3, float y3)
 {
-    return ax * (by - py) + bx * (py - ay) + px * (ay - by);
+    return x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2);
 }
 
-int ring_push_actor_inside(Actor *a, int mode, float x, float z, float px, float pz)
+/* Keeps a point of a fighter on the right side of the ring's edge. Mode 0 only tells whether the point is outside. A
+ * positive mode pushes the fighter back in, along its own movement as far as possible, and takes the opponent along
+ * during a throw. A negative mode pushes the other way, off the ring. Tries at most two edges, for corners. */
+int ring_push_actor_inside(Actor *actor, int mode, float x, float z, float from_x, float from_z)
 {
     Side *last = 0;
     int i = 0;
     int hit;
     float zero = 0.0f;
     do {
-        Side *s;
-        float d;
-        s = &g_collision_work.sides[ring_find_edge_index(x, z)];
-        if (last == s) break;
-        d = math_triangle_area_2d(s->x0, s->z0, s->x1, s->z1, x, z);
-        last = s;
+        Side *edge;
+        float depth;
+        edge = &g_collision_work.sides[ring_find_edge_index(x, z)];
+        if (last == edge)
+            break;
+        depth = math_triangle_area_2d(edge->x0, edge->z0, edge->x1, edge->z1, x, z);
+        last = edge;
         if (mode < 0) {
-            if (mode >= 0) break;
-            if (!(d < 0.0f)) break;
+            if (mode >= 0)
+                break;
+            if (!(depth < 0.0f))
+                break;
         }
         if (mode == 0) {
-if (0) { int q = a->no; a->no = q; } /* SHC regalloc barrier */
-            if (!(d > 0.0f)) break;
+            if (0) {
+                int q = actor->side;
+                actor->side = q;
+            } /* SHC regalloc barrier */
+            if (!(depth > 0.0f))
+                break;
             return 1;
         }
         if (mode > 0) {
-            float k, vx, vz, e;
-            Vec4 v, n;
-            k = g_collision_work.hold[a->no] >= 0 ? 1.0f : 0.5f;
-            d = d * s->scale + 0.05f;
-            if (!(d > 0.0f)) break;
-            v.x = vx = s->nx * d;
-            v.z = vz = s->nz * d;
-            d = d * d;
-            v.y = v.w = 0.0f;
-            math_vec3_store_normalized(&n, px - x, 0.0f, pz - z);
-            n.w = 0.0f;
+            float ease, move_x, move_z, e;
+            Vec4 push, toward;
+            ease = g_collision_work.hold[actor->side] >= 0 ? 1.0f : 0.5f;
+            depth = depth * edge->scale + RING_EDGE_MARGIN;
+            if (!(depth > 0.0f))
+                break;
+            push.x = move_x = edge->nx * depth;
+            push.z = move_z = edge->nz * depth;
+            depth = depth * depth;
+            push.y = push.w = 0.0f;
+            math_vec3_store_normalized(&toward, from_x - x, 0.0f, from_z - z);
+            toward.w = 0.0f;
             {
-                float t = fipr((float *)&v, (float *)&n);
-                if (t != 0.0f) {
-                    d /= t;
-                    n.x *= d;
-                    n.z *= d;
-                    vx = n.x + k * (v.x - n.x);
-                    vz = n.z + k * (v.z - n.z);
+                float along = fipr((float *)&push, (float *)&toward);
+                if (along != 0.0f) {
+                    depth /= along;
+                    toward.x *= depth;
+                    toward.z *= depth;
+                    move_x = toward.x + ease * (push.x - toward.x);
+                    move_z = toward.z + ease * (push.z - toward.z);
                 }
             }
-            if (vx == 0.0f && vz == 0.0f) break;
-            a->push_x = vx; a->push_z = vz; MOVE(a, vx, vz);
-            x += vx;
-            z += vz;
+            if (move_x == 0.0f && move_z == 0.0f)
+                break;
+            actor->push_x = move_x;
+            actor->push_z = move_z;
+            MOVE(actor, move_x, move_z);
+            x += move_x;
+            z += move_z;
             hit = 1;
-            if (g_collision_work.moved != 0 || (g_fighters[0].unk_7C7C != 0 && g_fighters[1].unk_7C7C != 0)) {
-                { Actor *b = a->foe; b->push_x = vx; b->push_z = vz; MOVE(b, vx, vz); };
+            if (g_collision_work.moved != 0 || (g_fighters[0].throw_role != SC_THROW_NONE &&
+                                                g_fighters[1].throw_role != SC_THROW_NONE)) {
+                {
+                    Actor *other = actor->opponent;
+                    other->push_x = move_x;
+                    other->push_z = move_z;
+                    MOVE(other, move_x, move_z);
+                };
             }
         } else {
-            float vx, vz;
-            d = d * s->scale + -0.05f;
-            if (d > 0.0f) d = -d;
-if (0) i -= 1; /* SHC regalloc barrier */
-            vx = s->nx * d;
-            vz = s->nz * d;
-            if (vx == 0.0f && vz == 0.0f) break;
-            a->push_x = vx; a->push_z = vz; MOVE(a, vx, vz);
-            x += vx;
-            z += vz;
+            float move_x, move_z;
+            depth = depth * edge->scale + -RING_EDGE_MARGIN;
+            if (depth > 0.0f)
+                depth = -depth;
+            if (0)
+                i -= 1; /* SHC regalloc barrier */
+            move_x = edge->nx * depth;
+            move_z = edge->nz * depth;
+            if (move_x == 0.0f && move_z == 0.0f)
+                break;
+            actor->push_x = move_x;
+            actor->push_z = move_z;
+            MOVE(actor, move_x, move_z);
+            x += move_x;
+            z += move_z;
             hit = 1;
         }
-        } while (++i <= 1);
+    } while (++i <= 1);
     return hit;
 }
 
@@ -1174,95 +1429,146 @@ float ring_edge_distance(float x, float z)
     return CC(ring_find_edge_index(x, z), x, z);
 }
 
-typedef struct { int bone; float dist; } Near;
+typedef struct {
+    int bone;
+    float dist;
+} Near;
+
+/* How far a foot may pass the edge of the ring. An attack with that leg gives it a hold of a few frames. */
+#define ATTACK_FOOT_PUSH 0.125f
+#define ATTACK_FOOT_HOLD 4
+#define FOOT_PUSH_RECOVERY 0.25f
+#define BONE_OUTSIDE_RADIUS 0.512f
+#define FOOT_ON_FLOOR_HEIGHT 0.1f
+#define EDGE_FOUND_MARGIN (-0.05f)
 
 /* Finds the bones past the ring's edge and pushes the character back in. */
-int ring_check_fighter_bones(Actor *a, int mode, int *bone)
+int ring_check_fighter_bones(Actor *actor, int mode, int *bone)
 {
     Bone *bones;
-    Hit *h;
+    Hit *hit;
     unsigned mask;
     int found;
     int i;
-    int n;
-    int m;
+    int edge;
+    int next_edge;
     int count;
-    Side *s;
-    float d;
-    float e;
+    Side *side;
+    float edge_dist;
+    float next_edge_dist;
     float x;
-    float px;
-    float pz;
+    float root_x;
+    float root_z;
     float z;
     float turn;
     float dist;
     int j;
     Bone *prev;
     Bone *body;
-    float bx;
-    float f;
-    float bz;
+    float body_x;
+    float keep;
+    float body_z;
     Near near[32];
-    
 
-    bones = a->bones;
-    h = a->hits;
+
+    bones = actor->pose_matrices;
+    hit = actor->hits;
     mask = 0;
     found = -1;
-    
 
-    if (a->attack_mask & 0x5040) {
-        g_collision_work.push[a->no][0] = 0.125f;
-        g_collision_work.hold[a->no] = 4;
+
+    if (actor->attack_mask & SC_HIT_SHAPES_FOOT_1) {
+        g_collision_work.push[actor->side][0] = ATTACK_FOOT_PUSH;
+        g_collision_work.hold[actor->side] = ATTACK_FOOT_HOLD;
     } else {
-        if ((g_collision_work.push[a->no][0] += 0.25f) > a->max_push) g_collision_work.push[a->no][0] = a->max_push;
-        if (--g_collision_work.hold[a->no] < 0) g_collision_work.hold[a->no] = 0;
+        if ((g_collision_work.push[actor->side][0] += FOOT_PUSH_RECOVERY) > actor->recovery_ramp)
+            g_collision_work.push[actor->side][0] = actor->recovery_ramp;
+        if (--g_collision_work.hold[actor->side] < 0)
+            g_collision_work.hold[actor->side] = 0;
     }
-    if (a->attack_mask & 0xa080) {
-        g_collision_work.push[a->no][1] = 0.125f;
-        g_collision_work.hold[a->no] = 4;
+    if (actor->attack_mask & SC_HIT_SHAPES_FOOT_2) {
+        g_collision_work.push[actor->side][1] = ATTACK_FOOT_PUSH;
+        g_collision_work.hold[actor->side] = ATTACK_FOOT_HOLD;
     } else {
-        if ((g_collision_work.push[a->no][1] += 0.25f) > a->max_push) g_collision_work.push[a->no][1] = a->max_push;
-        if (--g_collision_work.hold[a->no] < 0) g_collision_work.hold[a->no] = 0;
+        if ((g_collision_work.push[actor->side][1] += FOOT_PUSH_RECOVERY) > actor->recovery_ramp)
+            g_collision_work.push[actor->side][1] = actor->recovery_ramp;
+        if (--g_collision_work.hold[actor->side] < 0)
+            g_collision_work.hold[actor->side] = 0;
     }
     while ((i = *bone++) >= 0) {
-        if (0) { i++; i++; } /* SHC regalloc barrier */
-        if (0) { h++; h++; h++; h++; }
-        if (0) { mask++; mask++; mask++; mask++; }
-        if (0) { near[0].bone = near[1].bone; near[0].bone = near[1].bone; near[0].bone = near[1].bone; near[0].bone = near[1].bone; }
+        if (0) {
+            i++;
+            i++;
+        } /* SHC regalloc barrier */
+        if (0) {
+            hit++;
+            hit++;
+            hit++;
+            hit++;
+        } /* SHC regalloc barrier */
+        if (0) {
+            mask++;
+            mask++;
+            mask++;
+            mask++;
+        } /* SHC regalloc barrier */
+        if (0) {
+            near[0].bone = near[1].bone;
+            near[0].bone = near[1].bone;
+            near[0].bone = near[1].bone;
+            near[0].bone = near[1].bone;
+        } /* SHC regalloc barrier */
         x = bones[i].t.x;
         z = bones[i].t.z;
-        if (x > 0.512f || x < -0.512f || z > 0.512f || z < -0.512f) {
+        if (x > BONE_OUTSIDE_RADIUS || x < -BONE_OUTSIDE_RADIUS || z > BONE_OUTSIDE_RADIUS ||
+            z < -BONE_OUTSIDE_RADIUS) {
             /* SHC regalloc barrier */
-            h->side = n = ring_find_edge_index(x, z); while (0) ; s = &g_collision_work.sides[n];
-while (0) ;
-            h->area = dist = math_triangle_area_2d(s->x0, s->z0, s->x1, s->z1, x, z);
-            h->angle = s->angle;
-            h->dist = dist * s->scale;
+            hit->side = edge = ring_find_edge_index(x, z);
+            while (0)
+                ;
+            side = &g_collision_work.sides[edge];
+            while (0)
+                ; /* SHC regalloc barrier */
+            hit->area = dist = math_triangle_area_2d(side->x0, side->z0, side->x1, side->z1, x, z);
+            hit->angle = side->angle;
+            hit->dist = dist * side->scale;
             if (mode < 0) {
-                if (!(bones[i].t.y < -0.1f)) dist = 0.0f;
-                else dist = -dist;
+                if (!(bones[i].t.y < -FOOT_ON_FLOOR_HEIGHT))
+                    dist = 0.0f;
+                else
+                    dist = -dist;
             } else {
-                if (bones[i].t.y > 0.1f) {
-                    if ((i == 16 && (a->attack_mask & 0x5040)) || (i == 19 && (a->attack_mask & 0xa080))) {
-                        if (h->dist > -0.05f) found = i;
+                if (bones[i].t.y > FOOT_ON_FLOOR_HEIGHT) {
+                    if ((i == SC_NODE_FOOT_1 && (actor->attack_mask & SC_HIT_SHAPES_FOOT_1)) ||
+                        (i == SC_NODE_FOOT_2 && (actor->attack_mask & SC_HIT_SHAPES_FOOT_2))) {
+                        if (hit->dist > EDGE_FOUND_MARGIN)
+                            found = i;
                         goto next;
                     }
                 }
             }
-            if (!(mask & (1 << n))) {
-                mask |= 1 << n;
-                { int k = n; near[k].bone = i; near[k].dist = dist; }
-            } else if (dist > near[n].dist) {
-                { int k = n; near[k].bone = i; near[k].dist = dist; }
+            if (!(mask & (1 << edge))) {
+                mask |= 1 << edge;
+                {
+                    int k = edge;
+                    near[k].bone = i;
+                    near[k].dist = dist;
+                }
+            } else if (dist > near[edge].dist) {
+                {
+                    int k = edge;
+                    near[k].bone = i;
+                    near[k].dist = dist;
+                }
             }
-            if (h->dist > -0.05f) found = i;
+            if (hit->dist > EDGE_FOUND_MARGIN)
+                found = i;
         }
     next:
-        h++;
+        hit++;
     }
     if (mode != 0 && found >= 0) {
-        prev = a->prev;
+        prev = actor->last_pose_matrices;
         j = 0;
         body = &bones[1];
         for (; mask; j++, mask >>= 1) {
@@ -1271,59 +1577,75 @@ while (0) ;
                 x = bones[i].t.x;
                 z = bones[i].t.z;
                 if (i != 1) {
-                    bx = body->t.x; bz = body->t.z; f = g_collision_work.push[a->no][i != 16];
-                    if (0) { bx++; bx++; bz++; f++; } /* SHC regalloc barrier */
-                    x = bx + f * (x - bx);
-                    z = bz + f * (z - bz);
+                    body_x = body->t.x;
+                    body_z = body->t.z;
+                    keep = g_collision_work.push[actor->side][i != SC_NODE_FOOT_1];
+                    if (0) {
+                        body_x++;
+                        body_x++;
+                        body_z++;
+                        keep++;
+                    } /* SHC regalloc barrier */
+                    x = body_x + keep * (x - body_x);
+                    z = body_z + keep * (z - body_z);
                 }
-                ring_push_actor_inside(a, mode, x, z, prev[i].t.x, prev[i].t.z);
+                ring_push_actor_inside(actor, mode, x, z, prev[i].t.x, prev[i].t.z);
             }
         }
         found = mode < 0 ? 1 : -1;
     }
-    px = a->body_bone->t.x;
-    pz = a->body_bone->t.z; 
-    if (0) pz++; /* SHC regalloc barrier */
-    n = ring_find_edge_index(px, pz);
-    d = ring_edge_distance_at(px, pz, n);
-    
-    turn = ring_get_relative_angle(px, pz) - g_collision_work.turn;
+    root_x = actor->root_matrix->t.x;
+    root_z = actor->root_matrix->t.z;
+    if (0)
+        root_z++; /* SHC regalloc barrier */
+    edge = ring_find_edge_index(root_x, root_z);
+    edge_dist = ring_edge_distance_at(root_x, root_z, edge);
+
+    turn = ring_get_relative_angle(root_x, root_z) - g_collision_work.turn;
     count = g_collision_work.count;
-    s = &g_collision_work.sides[n];
-    if (s->half - turn < s->span / 2.0f) {
-        m = n + 1;
-        if (m >= count) m = 0;
+    side = &g_collision_work.sides[edge];
+    if (side->half - turn < side->span / 2.0f) {
+        next_edge = edge + 1;
+        if (next_edge >= count)
+            next_edge = 0;
     } else {
-        m = n - 1;
-        if (m < 0) m = count - 1;
+        next_edge = edge - 1;
+        if (next_edge < 0)
+            next_edge = count - 1;
     }
-    
-    e = ring_edge_distance_at(px, pz, m);
-    if (0) a->edge = turn; /* SHC regalloc barrier */
-    if ((d < 0.0f && e < 0.0f) || (!(d < 0.0f) && !(e < 0.0f))) {
-        if (e > d) { d = e; n = m; }
+
+    next_edge_dist = ring_edge_distance_at(root_x, root_z, next_edge);
+    if (0)
+        actor->edge_distance = turn; /* SHC regalloc barrier */
+    if ((edge_dist < 0.0f && next_edge_dist < 0.0f) ||
+        (!(edge_dist < 0.0f) && !(next_edge_dist < 0.0f))) {
+        if (next_edge_dist > edge_dist) {
+            edge_dist = next_edge_dist;
+            edge = next_edge;
+        }
     }
-    a->edge = -d;
-    a->edge_angle = g_collision_work.sides[n].angle;
+    actor->edge_distance = -edge_dist;
+    actor->edge_angle = g_collision_work.sides[edge].angle;
     return found >= 0;
 }
 
 int ring_is_outside(float x, float z)
 {
     Side *s = &g_collision_work.sides[ring_find_edge_index(x, z)];
-    float d = math_triangle_area_2d(s->x0, s->z0, s->x1, s->z1, x, z);
-    return d > 0.0f;
+    float area = math_triangle_area_2d(s->x0, s->z0, s->x1, s->z1, x, z);
+    return area > 0.0f;
 }
 
 int ring_is_outside_stage(float x, float z)
 {
-    int i; float d;
+    int i;
+    float distance;
     switch (g_match_rule) {
     default:
         return ring_is_outside(x, z);
-    case 8:
-        d = ring_edge_distance(x, z);
-        return d > -g_ring_edge_margin;
+    case SC_RULE_MISSION:
+        distance = ring_edge_distance(x, z);
+        return distance > -g_ring_edge_margin;
     }
 }
 
@@ -1331,10 +1653,11 @@ int ring_find_crossed_edge(float x, float z)
 {
     int i;
     Side *s;
-    float d;
+    float area;
     s = &g_collision_work.sides[i = ring_find_edge_index(x, z)];
-    d = math_triangle_area_2d(s->x0, s->z0, s->x1, s->z1, x, z);
-    if (d > 0.0f) return i;
+    area = math_triangle_area_2d(s->x0, s->z0, s->x1, s->z1, x, z);
+    if (area > 0.0f)
+        return i;
     return -1;
 }
 

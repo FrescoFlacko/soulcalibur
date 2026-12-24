@@ -1,5 +1,6 @@
 /* @unit 8c0fcbc0-8c0fce60 @fill NOP:00 -round=zero -speed */
 /* Draw the light beams of a scene and pulse its light. */
+#include "game/sc_ui_defs.h"
 typedef struct {
     float x, y;
     float w, h;
@@ -64,52 +65,61 @@ extern void render_rect_translucent_textured(TaRect *r);
 /* Defined earlier in the original file, so its address is reloaded for every use.  An address of
    plain data is treated the same way, which an external function's is not. */
 extern const char opening_draw_light_beam;
-#define DRAW_BEAM ((void (*)(Beam *, BeamWork *))&opening_draw_light_beam)
+#define DRAW_BEAM ((void (*)(Beam *, BeamWork *)) & opening_draw_light_beam)
 
-#define DEBUG_LOG if (0) debug_log_stub     /* compiled out, but it still keeps the two calls before it apart */
+#define DEBUG_LOG \
+    if (0)        \
+    debug_log_stub /* compiled out, but it still keeps the two calls before it apart */
 
-void opening_update_light_beams(BeamWork *g)
+void opening_update_light_beams(BeamWork *beam_work)
 {
-    BeamSet *beam = g->beam;
-    int t = g->time;
-    Beam *b;
+    BeamSet *beams = beam_work->beam;
+    int time = beam_work->time;
+    Beam *beam;
     int i;
-    SceneDefs *d;
+    SceneDefs *scene_defs;
 
     {
-        unsigned int c[4];
-        TaRect r;
-        TexEntry *tex;
+        unsigned int white[4];
+        TaRect rect;
+        TexEntry *texture;
 
-        r = g_opening_light_beam_rect;
-        tex = &g_texture_table[g->tex[0]];
-        c[0] = c[1] = c[2] = c[3] = 0xFFFFFFFF;
-        r.color = c;
-        r.tsp = 0x949020DB;
-        r.tcw = (tex->address >> 3 & 0x1FFFFF) | tex->format;
-        render_rect_translucent_textured(&r);
+        rect = g_opening_light_beam_rect;
+        texture = &g_texture_table[beam_work->tex[0]];
+        white[0] = white[1] = white[2] = white[3] = 0xFFFFFFFF;
+        rect.color = white;
+        rect.tsp = 0x949020DB;
+        rect.tcw = (texture->address >> 3 & SC_TCW_ADDRESS) | texture->format;
+        render_rect_translucent_textured(&rect);
     }
     for (i = 0; i < 16; i++) {
-        b = &beam->b[i];
-        if (t >= b->start && t <= b->end) {
-            DRAW_BEAM(b, g);
-            b->x += b->vx;
-            b->y += b->vy;
+        beam = &beams->b[i];
+        if (time >= beam->start && time <= beam->end) {
+            DRAW_BEAM(beam, beam_work);
+            beam->x += beam->vx;
+            beam->y += beam->vy;
         }
     }
-    if ((d = &g_opening_scene_light_beams, g->time < 120) && g->time > 30) {
-        LightDef l;
+    if ((scene_defs = &g_opening_scene_light_beams, beam_work->time < 120) &&
+        beam_work->time > 30) {
+        LightDef light_def;
 
-        l = d->light;
-        l.unk_3C = ((unsigned short)(int)(math_sin_turns(g->time / 10.0f) * 20.0f + 20.0f) * 4096 + 50) / 100;
-        stage_light_set(&l);
+        light_def = scene_defs->light;
+        light_def.unk_3C =
+            ((unsigned short)(int)(math_sin_turns(beam_work->time / 10.0f) * 20.0f + 20.0f) * 4096 +
+             50) /
+            100;
+        stage_light_set(&light_def);
         DEBUG_LOG();
     } else {
-        LightDef l;
+        LightDef light_def;
 
-        l = d->light;
-        l.unk_3C = ((unsigned short)(int)(math_sin_turns(g->time / 10.0f) * 5.0f + 10.0f) * 4096 + 50) / 100;
-        stage_light_set(&l);
+        light_def = scene_defs->light;
+        light_def.unk_3C =
+            ((unsigned short)(int)(math_sin_turns(beam_work->time / 10.0f) * 5.0f + 10.0f) * 4096 +
+             50) /
+            100;
+        stage_light_set(&light_def);
         DEBUG_LOG();
     }
     stage_light_update(g_stage_light_sets);

@@ -30,7 +30,10 @@ typedef struct {
 #define BUD_OP_REWRITEEXECFILE 20
 typedef long (*BU_COMPLETECALLBACK)(long, long, long, unsigned long);
 typedef long (*BU_PROGRESSCALLBACK)(long, long, long, long);
-typedef struct { char padding[40]; long drive; } BU_FILE;
+typedef struct {
+    char padding[40];
+    long drive;
+} BU_FILE;
 void *memset(void *, int, unsigned int);
 void *vmsfb_init(void);
 int vmsfb_create(void (*)(void), void *, unsigned int);
@@ -81,10 +84,10 @@ extern VMS_COMMAND buVmsCmd[8];
 long vmsfs_mount(long drive);
 long vmsfs_connect(long drive);
 long vmsfs_unmount(long drive);
-long vmsfs_format(long drive, const char *label, long icon,
-                    const BUS_TIME *timestamp, long erase_blocks);
+long vmsfs_format(long drive, const char *label, long icon, const BUS_TIME *timestamp,
+                  long erase_blocks);
 long vmsfs_fsetattr(long drive, const char *name, unsigned short header_offset,
-                      unsigned char copy_flag);
+                    unsigned char copy_flag);
 long vmsfs_frename(long drive, const char *old_name, const char *new_name);
 long vmsfs_fdelete(long drive, const char *name);
 long vmsfs_fdelete_ex(long drive, const char **names, long count);
@@ -94,18 +97,15 @@ long vmsfs_fread(BU_FILE *file, void *buffer, long count);
 long vmsfs_fwrite(BU_FILE *file, const void *buffer, long count);
 long vmsfs_read_disk_image(long drive, void *buffer); /* vmsfs_read_disk_image */
 long vmsfs_write_disk_image(long drive, const void *buffer); /* vmsfs_write_disk_image */
-long vmsfs_load_file(long drive, const char *name, void *buffer,
-                       unsigned long block_count);
-long vmsfs_load_file_ex(long drive, const char *name, void *buffer,
-                          unsigned long first_block, unsigned long block_count);
-long vmsfs_save_file(long drive, const char *name, const void *buffer,
-                       unsigned long block_count, BUS_TIME *timestamp, long flags);
+long vmsfs_load_file(long drive, const char *name, void *buffer, unsigned long block_count);
+long vmsfs_load_file_ex(long drive, const char *name, void *buffer, unsigned long first_block,
+                        unsigned long block_count);
+long vmsfs_save_file(long drive, const char *name, const void *buffer, unsigned long block_count,
+                     BUS_TIME *timestamp, long flags);
 long vmsfs_save_exec_file(long drive, const char *name, const void *buffer,
-                            unsigned long block_count, BUS_TIME *timestamp,
-                            long flags);
-long vmsfs_rewrite_exec_file(long drive, const char *name,
-                               const void *buffer, unsigned long first_block,
-                               unsigned long block_count);
+                          unsigned long block_count, BUS_TIME *timestamp, long flags);
+long vmsfs_rewrite_exec_file(long drive, const char *name, const void *buffer,
+                             unsigned long first_block, unsigned long block_count);
 
 /* vmsfs_c_init */
 int vmsfs_c_init(int drives)
@@ -245,25 +245,21 @@ void vmsfs_c_fiber_main(int drive)
             break;
         case BUD_OP_FORMATDISK:
             command->drive = command->argument0;
-            result = vmsfs_format(command->argument0, command->label,
-                                  command->argument2, &command->time,
-                                  command->argument4);
+            result = vmsfs_format(command->argument0, command->label, command->argument2,
+                                  &command->time, command->argument4);
             break;
         case BUD_OP_CLOSEFILE:
             command->drive = ((BU_FILE *)command->argument0)->drive;
-            result = vmsfs_fclose((BU_FILE *)command->argument0,
-                                  command->argument1);
+            result = vmsfs_fclose((BU_FILE *)command->argument0, command->argument1);
             break;
         case BUD_OP_READFILE:
             command->drive = ((BU_FILE *)command->argument0)->drive;
-            result =
-                vmsfs_fread((BU_FILE *)command->argument0,
-                            (void *)command->argument1, command->argument2);
+            result = vmsfs_fread((BU_FILE *)command->argument0, (void *)command->argument1,
+                                 command->argument2);
             break;
         case BUD_OP_WRITEFILE:
             command->drive = ((BU_FILE *)command->argument0)->drive;
-            result = vmsfs_fwrite((BU_FILE *)command->argument0,
-                                  (const void *)command->argument1,
+            result = vmsfs_fwrite((BU_FILE *)command->argument0, (const void *)command->argument1,
                                   command->argument2);
             break;
         case BUD_OP_DELETEFILE:
@@ -272,68 +268,58 @@ void vmsfs_c_fiber_main(int drive)
             break;
         case BUD_OP_RENAMEFILE:
             command->drive = command->argument0;
-            result = vmsfs_frename(command->argument0, command->name,
-                                   command->new_name);
+            result = vmsfs_frename(command->argument0, command->name, command->new_name);
             break;
         case BUD_OP_SETFILEATTR:
             command->drive = command->argument0;
-            result = vmsfs_fsetattr(command->argument0, command->name,
-                                    command->argument2, command->argument3);
+            result = vmsfs_fsetattr(command->argument0, command->name, command->argument2,
+                                    command->argument3);
             break;
         case BUD_OP_DEFRAGDISK:
             command->drive = command->argument0;
-            result = vmsfs_xdefrag(command->argument0,
-                                   (void *)command->argument1);
+            result = vmsfs_xdefrag(command->argument0, (void *)command->argument1);
             break;
         case BUD_OP_READIMAGE:
             command->drive = command->argument0;
-            result = vmsfs_read_disk_image(command->argument0,
-                                           (void *)command->argument1);
+            result = vmsfs_read_disk_image(command->argument0, (void *)command->argument1);
             break;
         case BUD_OP_WRITEIMAGE:
             command->drive = command->argument0;
-            result = vmsfs_write_disk_image(command->argument0,
-                                            (const void *)command->argument1);
+            result = vmsfs_write_disk_image(command->argument0, (const void *)command->argument1);
             break;
         case BUD_OP_LOADFILE:
             command->drive = command->argument0;
-            result = vmsfs_load_file(command->argument0, command->name,
-                                     (void *)command->argument2,
+            result = vmsfs_load_file(command->argument0, command->name, (void *)command->argument2,
                                      command->argument3);
             break;
         case BUD_OP_SAVEFILE:
             command->drive = command->argument0;
-            result = vmsfs_save_file(command->argument0, command->name,
-                                     (const void *)command->argument2,
-                                     command->argument3, &command->time,
-                                     command->argument5);
+            result =
+                vmsfs_save_file(command->argument0, command->name, (const void *)command->argument2,
+                                command->argument3, &command->time, command->argument5);
             break;
         case BUD_OP_SAVEEXECFILE:
             command->drive = command->argument0;
             result = vmsfs_save_exec_file(command->argument0, command->name,
-                                          (const void *)command->argument2,
-                                          command->argument3, &command->time,
-                                          command->argument5);
+                                          (const void *)command->argument2, command->argument3,
+                                          &command->time, command->argument5);
             break;
         case BUD_OP_LOADFILEEX:
             command->drive = command->argument0;
             result =
-                vmsfs_load_file_ex(command->argument0, command->name,
-                                   (void *)command->argument2,
+                vmsfs_load_file_ex(command->argument0, command->name, (void *)command->argument2,
                                    command->argument3, command->argument4);
             break;
         case BUD_OP_DELETEFILEEX:
             command->drive = command->argument0;
-            result = vmsfs_fdelete_ex(command->argument0,
-                                      (const char **)command->argument1,
+            result = vmsfs_fdelete_ex(command->argument0, (const char **)command->argument1,
                                       command->argument2);
             break;
         case BUD_OP_REWRITEEXECFILE:
             command->drive = command->argument0;
-            result = vmsfs_rewrite_exec_file(
-                command->argument0, command->name,
-                (const void *)command->argument2, command->argument3,
-                command->argument4);
+            result = vmsfs_rewrite_exec_file(command->argument0, command->name,
+                                             (const void *)command->argument2, command->argument3,
+                                             command->argument4);
             break;
         case BUD_OP_NOP:
         default:
@@ -368,8 +354,7 @@ void vmsfs_c_execcallback(int drive, int operation, int result)
     VMS_COMMAND *command = &buVmsCmd[drive];
 
     if (command->completed != NULL) {
-        command->completed(drive, operation, result,
-                           command->callback_argument);
+        command->completed(drive, operation, result, command->callback_argument);
     }
 }
 

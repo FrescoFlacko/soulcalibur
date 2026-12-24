@@ -115,7 +115,8 @@ typedef struct {
 
 extern SD_SYS_WRK *sdgWrkPtr;
 extern void sdSysErrTrap();
-extern Sint32 sdMemBlkGetStat(), sdMemBlkSetStat(), sdMemBlkSetAdr(), sdMemBlkSetSz(), sdMemBlkSetCallback();
+extern Sint32 sdMemBlkGetStat(), sdMemBlkSetStat(), sdMemBlkSetAdr(), sdMemBlkSetSz(),
+    sdMemBlkSetCallback();
 
 Sint32 sdMemBlkSetPrm(SD_MEMBLK *blk, void *src, Sint32 size, void (*func)(), void *arg)
 {

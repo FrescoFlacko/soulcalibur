@@ -1,8 +1,14 @@
 /* @unit 8c013e80-8c013f00 -round=zero -speed */
+/* Clears what a fight leaves behind: brightness, flash, vibration, effects and subtitles. */
 #include "game/fighter.h"
 
 extern Fighter g_fighters[2];
-typedef struct { char pad_0000[0x2F4]; float brightness; char pad_2F8[0xC]; float scene_brightness; } ViewState;
+typedef struct {
+    char pad_0000[0x2F4];
+    float brightness;
+    char pad_2F8[0xC];
+    float scene_brightness;
+} ViewState;
 extern ViewState g_system;
 extern void flash_light_reset(void);
 extern void vibration_cancel(Fighter *obj);

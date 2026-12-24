@@ -70,28 +70,23 @@ long kdGetStatus(long device, long seqno);
 long kdIsChanged(long device);
 void kdRecognizeChanged(long device);
 long kdSetGetMediaInfo(long device, long func, long pt);
-long kdSetBlockRead(long device, long func, long pt, long phase,
-                      long block);
-long kdSetBlockWrite(long device, long func, long pt, long phase,
-                       long block, const void *src, long size);
-long kdSetGetLastError(long device, long func, long pt, long phase,
-                         long block);
+long kdSetBlockRead(long device, long func, long pt, long phase, long block);
+long kdSetBlockWrite(long device, long func, long pt, long phase, long block, const void *src,
+                     long size);
+long kdSetGetLastError(long device, long func, long pt, long phase, long block);
 void kdSetHandler(unsigned long no, void (*handler)(void));
-long kdDevGetControllerInfo(KDS_CONTROLLERINFO *sinfo,
-                              const KDS_DEVICEINFO *info);
+long kdDevGetControllerInfo(KDS_CONTROLLERINFO *sinfo, const KDS_DEVICEINFO *info);
 long kdDevGetLCDInfo(KDS_LCDINFO *sinfo, const KDS_DEVICEINFO *info);
 long kdDevGetStorageInfo(KDS_STORAGEINFO *sinfo, const KDS_DEVICEINFO *info);
 long kdDevGetTimerInfo(KDS_TIMERINFO *sinfo, const KDS_DEVICEINFO *info);
 long kdDevGetSIPInfo(KDS_SIPINFO *sinfo, const KDS_DEVICEINFO *info);
 long kdDevGetGunInfo(KDS_GUNINFO *sinfo, const KDS_DEVICEINFO *info);
-long kdDevGetVibrationInfo(KDS_VIBRATIONINFO *sinfo,
-                             const KDS_DEVICEINFO *info);
+long kdDevGetVibrationInfo(KDS_VIBRATIONINFO *sinfo, const KDS_DEVICEINFO *info);
 const unsigned char *kdDevGetFD(const KDS_DEVICEINFO *dev, unsigned long func);
-long kdSetBlockReadEx(long device, long func, long pt, long phase,
-                        long block, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
-long kdSetBlockWriteEx(long device, long func, long pt, long phase,
-                         long block, const void *src, long size,
-                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetBlockReadEx(long device, long func, long pt, long phase, long block,
+                      void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetBlockWriteEx(long device, long func, long pt, long phase, long block, const void *src,
+                       long size, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
 typedef struct {
     unsigned long send_count;
     unsigned long recv_count;
@@ -106,8 +101,7 @@ typedef struct {
     unsigned short vover_count[2];
 } KDS_SYSTEMINFO;
 long kdInitSystem(void *recvbuf, void *sendbuf);
-long kdInitSystemEx(long *devmap, void **recvbuf, void *sendbuf,
-                      long num);
+long kdInitSystemEx(long *devmap, void **recvbuf, void *sendbuf, long num);
 void kdExitSystem(void);
 const KDS_SYSTEMINFO *kdGetSystemInfo(void);
 long kdSendFrame(void);
@@ -123,24 +117,28 @@ long kdSetDeviceKill(long device);
 long kdSetGetCondition(long device, long func);
 long kdSetARControl(long device, const void *buf);
 long kdSetFT4Control(long device, const void *buf);
-long kdSetSetCondition(long device, long func, const void *buf,
-                         long size);
+long kdSetSetCondition(long device, long func, const void *buf, long size);
 long kdSetTransmitAgain(long device);
 long kdSetResetPattern(long port);
-long kdSetCallback(long device, void (*func)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *), long seqno);
+long kdSetCallback(long device, void (*func)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *),
+                   long seqno);
 long kdSetDeviceRequestEx(long device, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
-long kdSetAllStatusRequestEx(long device, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetAllStatusRequestEx(long device,
+                             void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
 long kdSetDeviceResetEx(long device, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
 long kdSetDeviceKillEx(long device, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
-long kdSetGetConditionEx(long device, long func, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetGetConditionEx(long device, long func,
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
 long kdSetGetMediaInfoEx(long device, long func, long pt,
-                           void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
-long kdSetGetLastErrorEx(long device, long func, long pt, long phase,
-                           long block, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
-long kdSetARControlEx(long device, const void *buf, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
-long kdSetFT4ControlEx(long device, const void *buf, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
-long kdSetSetConditionEx(long device, long func, const void *buf,
-                           long size, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetGetLastErrorEx(long device, long func, long pt, long phase, long block,
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetARControlEx(long device, const void *buf,
+                      void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetFT4ControlEx(long device, const void *buf,
+                       void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
+long kdSetSetConditionEx(long device, long func, const void *buf, long size,
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *));
 void kdSetGunCallback(long (*func)(void));
 void kdSetGunTrigger(unsigned long port);
 void kdGetGunPosition(long *x, long *y);
@@ -216,8 +214,7 @@ struct mp_context {
 };
 extern char *_mp_SemaphoreAddress;
 extern struct mp_context *_mp;
-long mpdrv_init(void *sendbuf, long send_bytes, void *recvbuf,
-                  long recv_bytes);
+long mpdrv_init(void *sendbuf, long send_bytes, void *recvbuf, long recv_bytes);
 long mpdrv_init_ex(long *devmap, void **recvbuf, void *sendbuf, long num);
 long mpdrv_exit(void);
 long mpdrv_frame_send(void);
@@ -251,24 +248,21 @@ void mpdrv_recognize(long device);
 void mpdrv_get_version(long *major, long *minor); /* mpdrv_get_version */
 void mpdrv_dpf(const char *format, ...);
 void mpdrv_swapmode(long value);
-long mpdrv_setcmd_force(long device, unsigned char command, const void *data,
-                          long count, const void *extra, long extra_count);
+long mpdrv_setcmd_force(long device, unsigned char command, const void *data, long count,
+                        const void *extra, long extra_count);
 long mpdrv_set_dreq(long device); /* mpdrv_set_dreq */
 long mpdrv_set_allstatreq(long device); /* mpdrv_set_allstatreq */
 long mpdrv_set_dreset(long device); /* mpdrv_set_dreset */
 long mpdrv_set_dkill(long device); /* mpdrv_set_dkill */
 long mpdrv_set_getcond(long device, long func); /* mpdrv_set_getcond */
 long mpdrv_set_getminfo(long device, long func, long pt);
-long mpdrv_set_bread(long device, long func, long pt, long phase,
-                       long block);
-long mpdrv_set_bwrite(long device, long func, long pt, long phase,
-                        long block, const void *src, long size);
-long mpdrv_set_getlerr(long device, long func, long pt, long phase,
-                         long block);
+long mpdrv_set_bread(long device, long func, long pt, long phase, long block);
+long mpdrv_set_bwrite(long device, long func, long pt, long phase, long block, const void *src,
+                      long size);
+long mpdrv_set_getlerr(long device, long func, long pt, long phase, long block);
 long mpdrv_set_arctrl(long device, const void *buf); /* mpdrv_set_arctrl */
 long mpdrv_set_ft4ctrl(long device, const void *buf); /* mpdrv_set_ft4ctrl */
-long mpdrv_set_setcond(long device, long func, const void *buf,
-                         long size);
+long mpdrv_set_setcond(long device, long func, const void *buf, long size);
 long mpdrv_set_transagain(long device); /* mpdrv_set_transagain */
 long mpdrv_set_dreq_ns(long device);
 long mpdrv_set_allstatreq_ns(long device);
@@ -276,21 +270,17 @@ long mpdrv_set_dreset_ns(long device);
 long mpdrv_set_dkill_ns(long device);
 long mpdrv_set_getcond_ns(long device, long func);
 long mpdrv_set_getminfo_ns(long device, long func, long pt);
-long mpdrv_set_bread_ns(long device, long func, long pt, long phase,
-                          long block);
-long mpdrv_set_bwrite_ns(long device, long func, long pt, long phase,
-                           long block, const void *src, long size);
-long mpdrv_set_getlerr_ns(long device, long func, long pt, long phase,
-                            long block);
+long mpdrv_set_bread_ns(long device, long func, long pt, long phase, long block);
+long mpdrv_set_bwrite_ns(long device, long func, long pt, long phase, long block, const void *src,
+                         long size);
+long mpdrv_set_getlerr_ns(long device, long func, long pt, long phase, long block);
 long mpdrv_set_arctrl_ns(long device, const void *buf);
 long mpdrv_set_ft4ctrl_ns(long device, const void *buf);
-long mpdrv_set_setcond_ns(long device, long func, const void *buf,
-                            long size);
+long mpdrv_set_setcond_ns(long device, long func, const void *buf, long size);
 long mpdrv_set_hreset(long port); /* mpdrv_set_hreset */
 void syChainDeleteHandler(long chain);
 void *memset(void *s, int c, unsigned long n);
-typedef void (*kd_err_func)(long where, long err, long vbin_count,
-                            long detail);
+typedef void (*kd_err_func)(long where, long err, long vbin_count, long detail);
 struct kd_callback {
     long device;
     long seqno;
@@ -371,18 +361,14 @@ void kdExecGun(void)
         return;
     }
     port = kdgGunReadPort - 1;
-    table =
-        ((unsigned long)kdgSDCKBEnableWork & 0x1fffffff & ~(32 - 1UL)) +
-        32;
+    table = ((unsigned long)kdgSDCKBEnableWork & 0x1fffffff & ~(32 - 1UL)) + 32;
     command = (unsigned long *)(table | 0xa0000000);
-    *command =
-        0x80000000 | (2 << 8) | ((port) << 16);
+    *command = 0x80000000 | (2 << 8) | ((port) << 16);
     kdgDmaType = 1;
     _mp->reg[1] = table;
     _mp->reg[6] = 1;
     func = 0x00000001;
-    mpdrv_setcmd_force(port * (24 / 4), 9, &func, 1,
-                       ((void *)0), 0);
+    mpdrv_setcmd_force(port * (24 / 4), 9, &func, 1, ((void *)0), 0);
     kdgGunReqPort = kdgGunReadPort;
 }
 
@@ -420,13 +406,13 @@ void maple_refresh_device_cache(void)
 void maple_setup_interrupt_state(void)
 {
     kdgChainHandlerId[0] = syChainAddHandler(0x0900, (void (*)(void *))kdVbInHandler,
-                                   k_kd_chain_priorities[0], ((void *)0));
-    kdgChainHandlerId[1] = syChainAddHandler(0x0a00,
-                                   kdDmaEndHandler0, k_kd_chain_priorities[1], ((void *)0));
-    kdgChainHandlerId[2] = syChainAddHandler(0x0a00,
-                                   kdDmaEndHandler1, k_kd_chain_priorities[2], ((void *)0));
-    kdgChainHandlerId[3] = syChainAddHandler(0x0a20, kdVbOverHandler,
-                                   k_kd_chain_priorities[3], ((void *)0));
+                                             k_kd_chain_priorities[0], ((void *)0));
+    kdgChainHandlerId[1] =
+        syChainAddHandler(0x0a00, kdDmaEndHandler0, k_kd_chain_priorities[1], ((void *)0));
+    kdgChainHandlerId[2] =
+        syChainAddHandler(0x0a00, kdDmaEndHandler1, k_kd_chain_priorities[2], ((void *)0));
+    kdgChainHandlerId[3] =
+        syChainAddHandler(0x0a20, kdVbOverHandler, k_kd_chain_priorities[3], ((void *)0));
     kdgErrFunc = ((void *)0);
     kdgSurface = 0;
     kdgBorder = 0;
@@ -523,8 +509,7 @@ long kdSendFrame(void)
         if (err >= 0) {
             maple_refresh_device_cache();
         } else if (kdgErrFunc != ((void *)0)) {
-            kdgErrFunc(1, (-6), kdgSystemInfo.vbin_count,
-                       err);
+            kdgErrFunc(1, (-6), kdgSystemInfo.vbin_count, err);
         }
     } else {
         err = mpdrv_frame_send();
@@ -540,8 +525,7 @@ long kdSendFrame(void)
             kdgSystemInfo.cannot_send_count++;
 
             if (kdgErrFunc != ((void *)0)) {
-                kdgErrFunc(1, (-7), kdgSystemInfo.vbin_count,
-                           err);
+                kdgErrFunc(1, (-7), kdgSystemInfo.vbin_count, err);
             }
         }
     }
@@ -565,8 +549,7 @@ long maple_scan_gun_triggers(void)
         dev = kdGetDevice(kd_root_devices[port]);
         info = kdGetDeviceInfo(kd_root_devices[port]);
         kdgTriggerOld[port] = kdgTriggerNew[port];
-        if ((info->function & 0x00000080) && !dev->connect &&
-            dev->response == 0x08) {
+        if ((info->function & 0x00000080) && !dev->connect && dev->response == 0x08) {
             response = dev->recvdata;
             response += 8;
             trigger = *response & 0x04;
@@ -645,8 +628,7 @@ void kdExitSystem(void)
     _builtin_set_imask(15);
     (*(volatile unsigned long *)0xa05f6920) &= ~(0x1000 | 0x2000);
     syChainDeleteHandler(kdgChainHandlerId[3]);
-    syChainDeleteHandler(
-        kdgChainHandlerId[4]);
+    syChainDeleteHandler(kdgChainHandlerId[4]);
     syChainDeleteHandler(kdgChainHandlerId[2]);
     syChainDeleteHandler(kdgChainHandlerId[1]);
     mpdrv_exit();
@@ -737,8 +719,7 @@ long kdSetGetMediaInfo(long device, long func, long pt)
 }
 
 /* kdSetBlockRead */
-long kdSetBlockRead(long device, long func, long pt, long phase,
-                      long block)
+long kdSetBlockRead(long device, long func, long pt, long phase, long block)
 {
     long seqno = mpdrv_set_bread(device, func, pt, phase, block);
     if (_mp->recv_pending) {
@@ -747,8 +728,8 @@ long kdSetBlockRead(long device, long func, long pt, long phase,
     return seqno;
 }
 
-long kdSetBlockWrite(long device, long func, long pt, long phase,
-                       long block, const void *src, long size)
+long kdSetBlockWrite(long device, long func, long pt, long phase, long block, const void *src,
+                     long size)
 {
     long seqno = mpdrv_set_bwrite(device, func, pt, phase, block, src, size);
     if (_mp->recv_pending) {
@@ -758,8 +739,7 @@ long kdSetBlockWrite(long device, long func, long pt, long phase,
 }
 
 /* kdSetGetLastError */
-long kdSetGetLastError(long device, long func, long pt, long phase,
-                         long block)
+long kdSetGetLastError(long device, long func, long pt, long phase, long block)
 {
     long seqno = mpdrv_set_getlerr(device, func, pt, phase, block);
     if (_mp->recv_pending) {
@@ -788,8 +768,7 @@ long kdSetFT4Control(long device, const void *buf)
     return seqno;
 }
 
-long kdSetSetCondition(long device, long func, const void *buf,
-                         long size)
+long kdSetSetCondition(long device, long func, const void *buf, long size)
 {
     long seqno = mpdrv_set_setcond(device, func, buf, size);
     if (_mp->recv_pending) {
@@ -852,8 +831,7 @@ const unsigned char *kdDevGetFD(const KDS_DEVICEINFO *dev, unsigned long func)
     return ((void *)0);
 }
 
-long kdDevGetControllerInfo(KDS_CONTROLLERINFO *sinfo,
-                              const KDS_DEVICEINFO *info)
+long kdDevGetControllerInfo(KDS_CONTROLLERINFO *sinfo, const KDS_DEVICEINFO *info)
 {
     const unsigned char *fd = kdDevGetFD(info, 0x00000001);
     if (fd == ((void *)0)) {
@@ -927,8 +905,7 @@ long kdDevGetGunInfo(KDS_GUNINFO *sinfo, const KDS_DEVICEINFO *info)
     return 0;
 }
 
-long kdDevGetVibrationInfo(KDS_VIBRATIONINFO *sinfo,
-                             const KDS_DEVICEINFO *info)
+long kdDevGetVibrationInfo(KDS_VIBRATIONINFO *sinfo, const KDS_DEVICEINFO *info)
 {
     const unsigned char *fd = kdDevGetFD(info, 0x00000100);
     if (fd == ((void *)0)) {
@@ -1042,10 +1019,10 @@ void kdSetHandler(unsigned long no, void (*handler)(void))
     }
 }
 
-long kdSetCallback(long device, void (*func)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *), long seqno)
+long kdSetCallback(long device, void (*func)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *),
+                   long seqno)
 {
-    struct kd_callback *callback =
-        &kdgCbTbl[(device * 2) + _mp->received];
+    struct kd_callback *callback = &kdgCbTbl[(device * 2) + _mp->received];
     callback->func = func;
     callback->seqno = seqno;
     callback->device = device;
@@ -1072,7 +1049,8 @@ long kdSetDeviceRequestEx(long device, void (*cbfunc)(long, long, KDS_DEVICE *, 
 }
 
 /* kdSetAllStatusRequestEx */
-long kdSetAllStatusRequestEx(long device, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetAllStatusRequestEx(long device,
+                             void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1128,7 +1106,8 @@ long kdSetDeviceKillEx(long device, void (*cbfunc)(long, long, KDS_DEVICE *, KDS
 }
 
 /* kdSetGetConditionEx */
-long kdSetGetConditionEx(long device, long func, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetGetConditionEx(long device, long func,
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1147,7 +1126,7 @@ long kdSetGetConditionEx(long device, long func, void (*cbfunc)(long, long, KDS_
 }
 
 long kdSetGetMediaInfoEx(long device, long func, long pt,
-                           void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1166,8 +1145,8 @@ long kdSetGetMediaInfoEx(long device, long func, long pt,
 }
 
 /* kdSetBlockReadEx */
-long kdSetBlockReadEx(long device, long func, long pt, long phase,
-                        long block, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetBlockReadEx(long device, long func, long pt, long phase, long block,
+                      void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1185,9 +1164,8 @@ long kdSetBlockReadEx(long device, long func, long pt, long phase,
     return seqno;
 }
 
-long kdSetBlockWriteEx(long device, long func, long pt, long phase,
-                         long block, const void *src, long size,
-                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetBlockWriteEx(long device, long func, long pt, long phase, long block, const void *src,
+                       long size, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1206,8 +1184,8 @@ long kdSetBlockWriteEx(long device, long func, long pt, long phase,
 }
 
 /* kdSetGetLastErrorEx */
-long kdSetGetLastErrorEx(long device, long func, long pt, long phase,
-                           long block, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetGetLastErrorEx(long device, long func, long pt, long phase, long block,
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1226,7 +1204,8 @@ long kdSetGetLastErrorEx(long device, long func, long pt, long phase,
 }
 
 /* kdSetARControlEx */
-long kdSetARControlEx(long device, const void *buf, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetARControlEx(long device, const void *buf,
+                      void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1245,7 +1224,8 @@ long kdSetARControlEx(long device, const void *buf, void (*cbfunc)(long, long, K
 }
 
 /* kdSetFT4ControlEx */
-long kdSetFT4ControlEx(long device, const void *buf, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetFT4ControlEx(long device, const void *buf,
+                       void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {
@@ -1263,8 +1243,8 @@ long kdSetFT4ControlEx(long device, const void *buf, void (*cbfunc)(long, long, 
     return seqno;
 }
 
-long kdSetSetConditionEx(long device, long func, const void *buf,
-                           long size, void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
+long kdSetSetConditionEx(long device, long func, const void *buf, long size,
+                         void (*cbfunc)(long, long, KDS_DEVICE *, KDS_DEVICEINFO *))
 {
     long seqno;
     if (!_builtin_tas(_mp_SemaphoreAddress)) {

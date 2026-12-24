@@ -1,4 +1,5 @@
 /* @unit 8c0b6900-8c0b6c00 @fill NOP:00 -round=zero -speed */
+/* Options: the text, range and effect of every option item. */
 #include "game/menu_item.h"
 
 extern int sprintf(char *text, char *format, ...);
@@ -138,7 +139,7 @@ void option_reset_item(int id)
     int *field;
 
     field = (int *)item;
-    field += 3;                     /* initial */
+    field += 3; /* initial */
     item->value = *field;
     option_item_step(item, 0);
 }

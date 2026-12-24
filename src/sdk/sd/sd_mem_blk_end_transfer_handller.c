@@ -114,7 +114,8 @@ typedef struct {
 } SD_SYS_WRK;
 
 extern SD_SYS_WRK *sdgWrkPtr;
-extern Sint32 sdMemBlkExecuteCallback(), sdMemBlkQueGetPushNum(), sdMemBlkQuePop(), sdMemBlkTransfer(), sdMemBlkDmaTransfer();
+extern Sint32 sdMemBlkExecuteCallback(), sdMemBlkQueGetPushNum(), sdMemBlkQuePop(),
+    sdMemBlkTransfer(), sdMemBlkDmaTransfer();
 
 void sdMemBlkEndTransferHandller(SD_MEMBLK *blk)
 {

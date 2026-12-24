@@ -1,4 +1,9 @@
 /* @unit 8c0de940-8c0debc0 -round=zero -speed */
+/* Opening: the background of the face-off, with black bars above and below. */
+#include "game/sc_ui_defs.h"
+
+#define BACKDROP_DEPTH 0.001f /* behind everything else */
+
 typedef struct {
     float x, y, z;
     float w, h;
@@ -33,104 +38,106 @@ extern unsigned int g_opening_gradient_colors[4];
 extern void render_draw_sprite_uv(Sprite *s);
 extern void render_gradient_box(Box *box, unsigned int *color, int a, int b);
 
-void opening_draw_fight_faceoff_background(int t)
+/* Draws the backgrounds of the face-off; t is the frame. Three close-ups with a part of a texture each, then the
+ * wide view with black bars above and below. */
+void opening_draw_fight_faceoff_background(int time)
 {
-    Sprite s;
-    SceneTextures *g = &g_opening_state;
-    Sprite *p = &s;
+    Sprite sprite;
+    SceneTextures *state = &g_opening_state;
+    Sprite *picture = &sprite;
 
-    if (t <= 17) {
-        p->x = 0.0f;
-        p->y = 0.0f;
-        p->z = 0.001f;
-        p->w = 640.0f;
-        p->h = 480.0f;
-        p->tex_w = 256;
-        p->tex_h = 256;
-        p->tex = g->tex2;
-        p->brightness = 1.0f;
-        p->alpha = -1;
-        p->u = 0.0f;
-        p->u_size = 0.5f;
-        p->v = 0.5f;
-        p->v_size = 1.0f;
-        render_draw_sprite_uv(p);
+    if (time <= 17) {
+        picture->x = 0.0f;
+        picture->y = 0.0f;
+        picture->z = BACKDROP_DEPTH;
+        picture->w = SC_SCREEN_WIDTH_F;
+        picture->h = SC_SCREEN_HEIGHT_F;
+        picture->tex_w = 256;
+        picture->tex_h = 256;
+        picture->tex = state->tex2;
+        picture->brightness = 1.0f;
+        picture->alpha = -1;
+        picture->u = 0.0f;
+        picture->u_size = 0.5f;
+        picture->v = 0.5f;
+        picture->v_size = 1.0f;
+        render_draw_sprite_uv(picture);
     }
-    if (t > 17 && t <= 33) {
-        p->x = 0.0f;
-        p->y = 0.0f;
-        p->z = 0.001f;
-        p->w = 640.0f;
-        p->h = 480.0f;
-        p->tex_w = 256;
-        p->tex_h = 256;
-        p->tex = g->tex0;
-        p->brightness = 1.0f;
-        p->alpha = -1;
-        p->u = 0.0f;
-        p->u_size = 1.0f;
-        p->v = 0.6f;
-        p->v_size = 0.8f;
-        render_draw_sprite_uv(p);
+    if (time > 17 && time <= 33) {
+        picture->x = 0.0f;
+        picture->y = 0.0f;
+        picture->z = BACKDROP_DEPTH;
+        picture->w = SC_SCREEN_WIDTH_F;
+        picture->h = SC_SCREEN_HEIGHT_F;
+        picture->tex_w = 256;
+        picture->tex_h = 256;
+        picture->tex = state->tex0;
+        picture->brightness = 1.0f;
+        picture->alpha = -1;
+        picture->u = 0.0f;
+        picture->u_size = 1.0f;
+        picture->v = 0.6f;
+        picture->v_size = 0.8f;
+        render_draw_sprite_uv(picture);
     }
-    if (t > 33 && t <= 114) {
-        p->x = 0.0f;
-        p->y = 0.0f;
-        p->z = 0.001f;
-        p->w = 640.0f;
-        p->h = 480.0f;
-        p->tex_w = 256;
-        p->tex_h = 256;
-        p->tex = g->tex0;
-        p->brightness = 1.0f;
-        p->alpha = -1;
-        p->u = 0.0f;
-        p->u_size = 1.0f;
-        p->v = 0.0f;
-        p->v_size = 0.5f;
-        render_draw_sprite_uv(p);
+    if (time > 33 && time <= 114) {
+        picture->x = 0.0f;
+        picture->y = 0.0f;
+        picture->z = BACKDROP_DEPTH;
+        picture->w = SC_SCREEN_WIDTH_F;
+        picture->h = SC_SCREEN_HEIGHT_F;
+        picture->tex_w = 256;
+        picture->tex_h = 256;
+        picture->tex = state->tex0;
+        picture->brightness = 1.0f;
+        picture->alpha = -1;
+        picture->u = 0.0f;
+        picture->u_size = 1.0f;
+        picture->v = 0.0f;
+        picture->v_size = 0.5f;
+        render_draw_sprite_uv(picture);
     }
-    if (t > 114) {
-        p->x = 0.0f;
-        p->y = 0.0f;
-        p->z = 0.001f;
-        p->w = 640.0f;
-        p->h = 326.0f;
-        p->tex_w = 256;
-        p->tex_h = 256;
-        p->tex = g->tex3;
-        p->brightness = 1.0f;
-        p->alpha = -1;
-        p->u = 0.0f;
-        p->u_size = 1.0f;
-        p->v = 0.0f;
-        p->v_size = 1.0f;
-        render_draw_sprite_uv(p);
+    if (time > 114) {
+        picture->x = 0.0f;
+        picture->y = 0.0f;
+        picture->z = BACKDROP_DEPTH;
+        picture->w = SC_SCREEN_WIDTH_F;
+        picture->h = 326.0f;
+        picture->tex_w = 256;
+        picture->tex_h = 256;
+        picture->tex = state->tex3;
+        picture->brightness = 1.0f;
+        picture->alpha = -1;
+        picture->u = 0.0f;
+        picture->u_size = 1.0f;
+        picture->v = 0.0f;
+        picture->v_size = 1.0f;
+        render_draw_sprite_uv(picture);
         {
-        Box *q = &g_opening_gradient_box;
-        q->x = 0.0f;
-        q->y = 0.0f;
-        q->z = 0.002f;
-        q->w = 640.0f;
-        q->h = 150.0f;
-        g_opening_gradient_colors[0] = 0xFF000000;
-        g_opening_gradient_colors[1] = 0xFF000000;
-        g_opening_gradient_colors[2] = 0xFF000000;
-        g_opening_gradient_colors[3] = 0xFF000000;
-        render_gradient_box(q, g_opening_gradient_colors, 0, 1);
+            Box *bar = &g_opening_gradient_box;
+            bar->x = 0.0f;
+            bar->y = 0.0f;
+            bar->z = 0.002f;
+            bar->w = SC_SCREEN_WIDTH_F;
+            bar->h = 150.0f;
+            g_opening_gradient_colors[0] = SC_COLOR_BLACK;
+            g_opening_gradient_colors[1] = SC_COLOR_BLACK;
+            g_opening_gradient_colors[2] = SC_COLOR_BLACK;
+            g_opening_gradient_colors[3] = SC_COLOR_BLACK;
+            render_gradient_box(bar, g_opening_gradient_colors, SC_LIST_OPAQUE, 1);
         }
         {
-        Box *q = &g_opening_gradient_box;
-        q->x = 0.0f;
-        q->y = 326.0f;
-        q->z = 100.001f;
-        q->w = 640.0f;
-        q->h = 200.0f;
-        g_opening_gradient_colors[0] = 0xFF000000;
-        g_opening_gradient_colors[1] = 0xFF000000;
-        g_opening_gradient_colors[2] = 0xFF000000;
-        g_opening_gradient_colors[3] = 0xFF000000;
-        render_gradient_box(q, g_opening_gradient_colors, 0, 1);
+            Box *bar = &g_opening_gradient_box;
+            bar->x = 0.0f;
+            bar->y = 326.0f;
+            bar->z = 100.001f;
+            bar->w = SC_SCREEN_WIDTH_F;
+            bar->h = 200.0f;
+            g_opening_gradient_colors[0] = SC_COLOR_BLACK;
+            g_opening_gradient_colors[1] = SC_COLOR_BLACK;
+            g_opening_gradient_colors[2] = SC_COLOR_BLACK;
+            g_opening_gradient_colors[3] = SC_COLOR_BLACK;
+            render_gradient_box(bar, g_opening_gradient_colors, SC_LIST_OPAQUE, 1);
         }
     }
 }

@@ -1,4 +1,5 @@
 /* @unit 8c0861a0-8c086400 @fill NOP:00 -round=zero -speed */
+/* Creates the swaying banners. */
 #include "game/stage_task.h"
 
 typedef struct {
@@ -31,7 +32,7 @@ typedef struct {
 
 extern Task *g_task_current;
 extern Effect *g_task_current_work;
-extern float rand_lfsr_unit(void);        /* random, 0 to 1 */
+extern float rand_lfsr_unit(void); /* random, 0 to 1 */
 extern float math_floor(float angle);
 extern float math_sin_turns(float angle);
 extern float math_cos_turns(float angle);
@@ -44,6 +45,13 @@ extern void wind_init_calm(void);
 extern int stage_objects_create(int block, char *data);
 extern char g_stage_banner_objects[];
 
+#define SIZE_SWAY 0.4f
+#define ROT_Z_SWAY 0.0138888881f
+#define ROT_Y_SWAY 0.016666666f
+#define TILT_PHASE_STEP_LEAST 0.0021f
+#define TILT_PHASE_STEP_RANGE 0.0035f
+#define TILT_PHASE_STEP 0.0011f
+
 void stage_object_banner_sway_update(void)
 {
     Effect *work = g_task_current_work;
@@ -53,22 +61,22 @@ void stage_object_banner_sway_update(void)
     angle += 0.0007f + rand_lfsr_unit() * 0.001f;
     angle -= math_floor(angle);
     work->unk_08C = angle;
-    size = (math_cos_turns(angle) + 1.0f) * 0.4f;
+    size = (math_cos_turns(angle) + 1.0f) * SIZE_SWAY;
     angle = work->unk_074;
     angle += 0.0011f + rand_lfsr_unit() * 0.0023f;
     angle -= math_floor(angle);
     work->unk_074 = angle;
-    work->rot_z = math_sin_turns(angle) * size * 0.0138888881f;
+    work->rot_z = math_sin_turns(angle) * size * ROT_Z_SWAY;
     angle = work->unk_078;
     angle -= 0.0007f + rand_lfsr_unit() * 0.0011f;
     angle -= math_floor(angle);
     work->unk_078 = angle;
-    work->rot_y = work->base_rot_y + math_sin_turns(angle) * (0.5f + size * 0.5f) * 0.016666666f;
+    work->rot_y = work->base_rot_y + math_sin_turns(angle) * (0.5f + size * 0.5f) * ROT_Y_SWAY;
     math_mtx_rot_zyx_inverse((Mtx *)work->place, work->rot_x, work->rot_y, work->rot_z);
-    work->tilt_phase += 0.0021f + rand_lfsr_unit() * 0.0035f;
+    work->tilt_phase += TILT_PHASE_STEP_LEAST + rand_lfsr_unit() * TILT_PHASE_STEP_RANGE;
     tilt = math_sin_turns(work->tilt_phase);
     if (tilt < 0) {
-        work->tilt_phase += 0.0011f;
+        work->tilt_phase += TILT_PHASE_STEP;
         tilt *= 0.5f;
     }
     work->unk_014 = tilt * size;
@@ -90,12 +98,14 @@ void stage_object_banner_sway_init(void)
     task->callbacks[0] = (int)stage_object_banner_sway_update;
 }
 
+#define TASK_POOL_SIZE 20
+
 int stage_banners_setup(void *caller)
 {
     volatile int block;
 
     texture_free_stage_pages(caller);
-    block = task_pool_init(caller, block = task_adjust_pool_count(20));
+    block = task_pool_init(caller, block = task_adjust_pool_count(TASK_POOL_SIZE));
     wind_init_calm();
     return stage_objects_create(block, g_stage_banner_objects);
 }

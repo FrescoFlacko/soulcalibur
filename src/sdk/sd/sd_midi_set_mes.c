@@ -122,8 +122,17 @@ typedef struct {
 } SD_MIDI_MES;
 extern void sdSysErrTrap();
 typedef char *va_list;
-#define va_start(ap, param) ((ap) = ((unsigned int)((char *)&(param) + sizeof(param)) % 4u ? (char *)&(param) + sizeof(param) + (4u - sizeof(param) % 4u) : (char *)&(param) + sizeof(param)))
-#define va_arg(ap, type) ((ap) = ((unsigned int)((ap) + sizeof(type)) % 4u ? (ap) + sizeof(type) + (4u - sizeof(type) % 4u) : (ap) + sizeof(type)), *(type *)((unsigned int)((ap) - sizeof(type)) % 4u ? (ap) - sizeof(type) - (4u - sizeof(type) % 4u) : (ap) - sizeof(type)))
+#define va_start(ap, param)                                                     \
+    ((ap) = ((unsigned int)((char *)&(param) + sizeof(param)) % 4u              \
+                 ? (char *)&(param) + sizeof(param) + (4u - sizeof(param) % 4u) \
+                 : (char *)&(param) + sizeof(param)))
+#define va_arg(ap, type)                                            \
+    ((ap) = ((unsigned int)((ap) + sizeof(type)) % 4u               \
+                 ? (ap) + sizeof(type) + (4u - sizeof(type) % 4u)   \
+                 : (ap) + sizeof(type)),                            \
+     *(type *)((unsigned int)((ap) - sizeof(type)) % 4u             \
+                   ? (ap) - sizeof(type) - (4u - sizeof(type) % 4u) \
+                   : (ap) - sizeof(type)))
 
 Sint32 sdMidiSetMes(SD_HANDLE *handle, SD_MIDI_MES *mes, Uint8 status, ...)
 {

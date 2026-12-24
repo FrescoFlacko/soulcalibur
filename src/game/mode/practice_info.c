@@ -1,5 +1,7 @@
 /* @unit 8c028980-8c0294a0 -round=zero -speed */
+/* Life and round rules of a match, and the information board of the practice mode. */
 #include "game/battle.h"
+#include "game/sc_gameplay_defs.h"
 
 typedef struct {
     int kind;
@@ -23,7 +25,9 @@ typedef struct {
     char *text[2];
     int hits;
 } TextBoard;
-typedef struct { float x0, y0, x1, y1, z; } Box;
+typedef struct {
+    float x0, y0, x1, y1, z;
+} Box;
 
 extern GameState g_match;
 extern Select g_battle_mode_work;
@@ -38,7 +42,10 @@ extern int g_system_pause_allowed;
 extern int g_system_pause_view;
 extern int g_system_paused;
 extern int g_practice_info_timer;
-typedef struct { char pad[0x28]; char text[0x100]; } LineWork;
+typedef struct {
+    char pad[0x28];
+    char text[0x100];
+} LineWork;
 extern LineWork g_scratch_work;
 extern char *g_practice_stance_names[];
 extern char *g_practice_difficulty_names[];
@@ -74,57 +81,68 @@ extern void menu_draw_rounded_box(Box *box, float z, unsigned int color);
 void ai_set_difficulty(register Fighter *f);
 void practice_clear_attack_data(void);
 
+/* Levels of the CPU fighter when nothing else decides them. */
+#define DEFAULT_DIFFICULTY 3
+#define DEFAULT_STAGE 7
+
+/* A level byte: the stage in the low four bits, the difficulty above. */
+#define LEVEL_BITS 15
+#define DIFFICULTY_SHIFT 4
+#define LAST_SURVIVAL_LEVEL 100
+#define MOST_ROUNDS 5
+#define ATTACK_SCALE 1.2f
+
 void ai_set_difficulty(register Fighter *f)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
     Fighter *enemy = f->opponent;
-    register int v;
-    unsigned char c;
+    register int wins;
+    unsigned char level;
 
-    f->ai_behavior = gs->ai_behavior;
-    switch (gs->rule) {
-        default:
-            f->ai_difficulty = gs->ai_difficulty;
-            f->ai_stage = gs->stage_number;
-            break;
-        case 12:
-            f->ai_difficulty = 3;
-            f->ai_stage = 7;
+    f->ai_behavior = game->ai_behavior;
+    switch (game->rule) {
+    default:
+        f->ai_difficulty = game->ai_difficulty;
+        f->ai_stage = game->stage_number;
+        break;
+    case SC_RULE_BATTLE_THEATER:
+        f->ai_difficulty = DEFAULT_DIFFICULTY;
+        f->ai_stage = DEFAULT_STAGE;
+        break;
+    case SC_RULE_TIME_ATTACK:
+        f->ai_difficulty = 1;
+        f->ai_stage = game->stage_number;
+        break;
+    case SC_RULE_PRACTICE:
+        switch (g_battle_mode_work.head.mode) {
+        case 0:
+            f->ai_behavior = g_battle_mode_work.ai_behavior;
             break;
         case 2:
-            f->ai_difficulty = 1;
-            f->ai_stage = gs->stage_number;
+            f->ai_behavior = -1;
             break;
-        case 6:
-            switch (g_battle_mode_work.head.mode) {
-                case 0:
-                    f->ai_behavior = g_battle_mode_work.ai_behavior;
-                    break;
-                case 2:
-                    f->ai_behavior = -1;
-                    break;
-                case 1:
-                    f->ai_behavior = 0;
-                    break;
-            }
-            f->ai_stage = g_battle_mode_work.ai_stage;
-            f->ai_difficulty = g_battle_mode_work.ai_difficulty;
+        case 1:
+            f->ai_behavior = 0;
             break;
-        case 7:
-            c = g_team_ai_stage_table[g_battle_mode_work.team_size[f->side] - 1][enemy->round_wins];
-            f->ai_stage = c & 15;
-            f->ai_difficulty = gs->ai_difficulty;
-            break;
-        case 4:
-        case 5:
-            v = gs->stage_number < 100 ? gs->stage_number : 100;
-            c = g_survival_ai_level_table[v];
-            f->ai_stage = c & 15;
-            f->ai_difficulty = c >> 4 & 15;
-            break;
-        case 8:
-            mission_set_enemy_ai_level(f);
-            break;
+        }
+        f->ai_stage = g_battle_mode_work.ai_stage;
+        f->ai_difficulty = g_battle_mode_work.ai_difficulty;
+        break;
+    case SC_RULE_TEAM_BATTLE:
+        level = g_team_ai_stage_table[g_battle_mode_work.team_size[f->side] - 1][enemy->round_wins];
+        f->ai_stage = level & LEVEL_BITS;
+        f->ai_difficulty = game->ai_difficulty;
+        break;
+    case SC_RULE_SURVIVAL:
+    case SC_RULE_EXTRA_SURVIVAL:
+        wins = game->stage_number < LAST_SURVIVAL_LEVEL ? game->stage_number : LAST_SURVIVAL_LEVEL;
+        level = g_survival_ai_level_table[wins];
+        f->ai_stage = level & LEVEL_BITS;
+        f->ai_difficulty = level >> DIFFICULTY_SHIFT & LEVEL_BITS;
+        break;
+    case SC_RULE_MISSION:
+        mission_set_enemy_ai_level(f);
+        break;
     }
     ai_init(f);
 }
@@ -151,30 +169,30 @@ void match_apply_round_rules(void)
     g_fighters[0].handicap_scale = g_fighters[1].handicap_scale = 1.0f;
     g_fighters[0].damage_scale = g_fighters[1].damage_scale = life;
     switch (g_match.rule) {
-    case 7:
+    case SC_RULE_TEAM_BATTLE:
         g_fighters[0].rounds_to_win = g_battle_mode_work.team_size[0];
         g_fighters[1].rounds_to_win = g_battle_mode_work.team_size[1];
         g_match.rounds_to_win = MAX(g_fighters[0].rounds_to_win, g_fighters[1].rounds_to_win);
         break;
-    case 4:
-    case 5:
+    case SC_RULE_SURVIVAL:
+    case SC_RULE_EXTRA_SURVIVAL:
         g_match.rounds_to_win = g_fighters[0].rounds_to_win = g_fighters[1].rounds_to_win = 1;
         g_fighters[0].damage_scale = g_fighters[1].damage_scale = 1.0f;
         break;
-    case 2:
+    case SC_RULE_TIME_ATTACK:
         g_match.rounds_to_win = g_fighters[0].rounds_to_win = g_fighters[1].rounds_to_win = 2;
         g_fighters[0].damage_scale = g_fighters[1].damage_scale = 1.0f;
         break;
-    case 3:
+    case SC_RULE_VERSUS:
         g_fighters[0].handicap_scale = g_match.handicap_scale_1p;
         g_fighters[1].handicap_scale = g_match.handicap_scale_2p;
         g_match.rounds_to_win = g_fighters[0].rounds_to_win = g_fighters[1].rounds_to_win = rounds;
         break;
-    case 6:
+    case SC_RULE_PRACTICE:
         g_fighters[0].damage_scale = g_fighters[1].damage_scale = 1.0f;
         g_fighters[0].rounds_to_win = g_fighters[1].rounds_to_win = rounds;
         break;
-    case 8:
+    case SC_RULE_MISSION:
         g_fighters[0].damage_scale = g_fighters[1].damage_scale = 1.0f;
         break;
     default:
@@ -182,8 +200,8 @@ void match_apply_round_rules(void)
         break;
     }
     g_match.max_rounds = g_fighters[0].rounds_to_win + g_fighters[1].rounds_to_win - 1;
-    g_match.rounds_to_win = MIN(g_match.rounds_to_win, 5);
-    if (g_match.rule != 8)
+    g_match.rounds_to_win = MIN(g_match.rounds_to_win, MOST_ROUNDS);
+    if (g_match.rule != SC_RULE_MISSION)
         g_fighters[0].ring_edge_rules = g_fighters[1].ring_edge_rules = 1;
 }
 
@@ -192,26 +210,26 @@ void fighter_init_life_and_power(Fighter *f)
     unsigned short *p;
     p = (void *)f->profile;
     {
-        int n = (unsigned short)p[13];
-        f->defense_scale = math_fixed12_to_float(n);
+        int start_life = (unsigned short)p[13];
+        f->defense_scale = math_fixed12_to_float(start_life);
     }
     f->attack_scale = 1.0f;
     f->knockback_scale = 1.0f;
     switch (g_match.rule) {
-    case 1:
-    case 2:
-        if (f->character.i_5C30 == 19 && f->control_type == 1)
-            f->attack_scale = 1.2f;
-    case 5:
+    case SC_RULE_ARCADE:
+    case SC_RULE_TIME_ATTACK:
+        if (f->character.i_5C30 == SC_CHAR_INFERNO && f->control_type == SC_CONTROL_CPU)
+            f->attack_scale = ATTACK_SCALE;
+    case SC_RULE_EXTRA_SURVIVAL:
     default:
-        fighter_set_life(f, 240.0f);
+        fighter_set_life(f, SC_MAX_LIFE);
         break;
-    case 4:
-    case 7:
+    case SC_RULE_SURVIVAL:
+    case SC_RULE_TEAM_BATTLE:
         if (f->rounds_since_entry == 0)
-            fighter_set_life(f, 240.0f);
+            fighter_set_life(f, SC_MAX_LIFE);
         break;
-    case 8:
+    case SC_RULE_MISSION:
         mission_init_life_and_power(f);
         break;
     }
@@ -220,12 +238,12 @@ void fighter_init_life_and_power(Fighter *f)
 int mode_leave_after_match(void)
 {
     switch (g_match.rule) {
-    case 3:
+    case SC_RULE_VERSUS:
         fighter_clear_skin_overrides();
-        mode_change(14);
+        mode_change(SC_MODE_CHARACTER_SELECT_INIT);
         return 1;
-    case 7:
-        mode_change(38);
+    case SC_RULE_TEAM_BATTLE:
+        mode_change(SC_MODE_RESULT_INIT);
         return 1;
     }
     return 0;
@@ -234,10 +252,10 @@ int mode_leave_after_match(void)
 int mode_leave_without_continue(void)
 {
     switch (g_match.rule) {
-    case 4:
-    case 5:
-    case 7:
-        mode_change(38);
+    case SC_RULE_SURVIVAL:
+    case SC_RULE_EXTRA_SURVIVAL:
+    case SC_RULE_TEAM_BATTLE:
+        mode_change(SC_MODE_RESULT_INIT);
         g_battle_exit_request = 1;
         return 1;
     }
@@ -245,9 +263,9 @@ int mode_leave_without_continue(void)
 }
 
 #pragma inline(set_board_mode)
-static void set_board_mode(int n)
+static void set_board_mode(int mode)
 {
-    g_battle_mode_work.record_state = n;
+    g_battle_mode_work.record_state = mode;
     g_battle_mode_work.record_time = 0;
 }
 
@@ -257,141 +275,172 @@ void practice_reset_info(void)
     set_board_mode(0);
 }
 
+/* The panel of practice mode. */
+#define HEADING_Y 32.0f
+#define LINE_1_Y 48.0f
+#define LINE_2_Y 64.0f
+#define LINE_3_Y 80.0f
+#define LINE_4_Y 96.0f
+#define TEXT_DEPTH 2068.9655f
+#define RIGHT_PANEL_X 380.0f
+#define LEFT_PANEL_X 40.0f
+#define HEADING_COLOR 0xffe0e000
+#define VALUE_COLOR 0xffe0e0e0
+#define HIT_COLOR 0xffe80000
+#define LABEL_COLOR 0xff3ae73a
+#define BOX_TOP 24.0f
+#define BOX_RIGHT 300.0f
+#define BOX_BOTTOM 92.0f
+#define BOX_DEPTH 1896.5516f
+#define BOX_RADIUS 10.0f
+#define BOX_COLOR 0x80202020
+
+/* Draws the information of the practice mode: the setting of the opponent at the top right, and the data of the last
+ * attack with its type, damage and combo. It also hands changed settings to the computer opponent. */
 void practice_draw_info(void)
 {
-    float y2 = 48.0f;
-    float y1 = 32.0f;
+    float value_y = LINE_1_Y;
+    float heading_y = HEADING_Y;
     float one = 1.0f;
     void (*show)(char *fmt, ...) = text_printf;
-    TextBoard *t = (TextBoard *)&g_battle_mode_work;
-    GameState *gs = &g_match;
-    Fighter *foe = gs->player_fighter;
-    Fighter *f = gs->cpu_fighter;
+    TextBoard *board = (TextBoard *)&g_battle_mode_work;
+    GameState *game = &g_match;
+    Fighter *trainee = game->player_fighter;
+    Fighter *dummy = game->cpu_fighter;
     unsigned int color;
     char *text;
     unsigned int shade;
     float x;
-    LineWork *w;
-    int n;
+    LineWork *scratch;
+    int hits;
 
     practice_record_menu_update_replay_item();
-    gs->winner_side = gs->player_side;
-    if (gs->scene != 1)
+    game->winner_side = game->player_side;
+    if (game->scene != SC_SCENE_FIGHT)
         pause_menu_close();
-    if (gs->scene == 0)
+    if (game->scene == SC_SCENE_READY)
         g_system_pause_allowed = 1;
     if (g_system_pause_view == 3)
         return;
     if (g_system_paused != 0 || --g_practice_info_timer < 0)
-        t->sum = 0.0f;
-    if (gs->scene == 0)
+        board->sum = 0.0f;
+    if (game->scene == SC_SCENE_READY)
         practice_clear_attack_data();
-    switch (t->kind) {
+    switch (board->kind) {
     case 2:
-        if (f->ai_behavior != -1)
-            ai_set_difficulty(f);
+        if (dummy->ai_behavior != -1)
+            ai_set_difficulty(dummy);
         break;
     case 0:
-        if (f->ai_behavior != t->throw_id)
-            ai_set_difficulty(f);
+        if (dummy->ai_behavior != board->throw_id)
+            ai_set_difficulty(dummy);
         break;
     case 1:
-        if (f->ai_difficulty != t->level || f->ai_stage != t->stage)
-            ai_set_difficulty(f);
+        if (dummy->ai_difficulty != board->level || dummy->ai_stage != board->stage)
+            ai_set_difficulty(dummy);
         break;
     }
-    show(k_fmt_practice_text_setup, 2068.9655f);
-    x = 380.0f;
-    switch (t->kind) {
+    show(k_fmt_practice_text_setup, TEXT_DEPTH);
+    x = RIGHT_PANEL_X;
+    switch (board->kind) {
     case 0:
-        show(k_fmt_practice_freestyle_label, x, y1, one, 0xffe0e000, one);
-        show(k_fmt_practice_value_small, x, y2, 0xffe0e0e0, g_practice_stance_names[f->ai_behavior]);
+        show(k_fmt_practice_freestyle_label, x, heading_y, one, HEADING_COLOR, one);
+        show(k_fmt_practice_value_small, x, value_y, VALUE_COLOR,
+             g_practice_stance_names[dummy->ai_behavior]);
         break;
     case 1:
-        show(k_fmt_practice_vs_cpu_label, x, y1, one, 0xffe0e000, one);
-        show(k_fmt_practice_value_small, x, y2, 0xffe0e0e0, g_practice_difficulty_names[f->ai_difficulty]);
-        show(k_fmt_practice_value, x, 64.0f, 0xffe0e0e0, g_practice_stage_names[f->ai_stage]);
+        show(k_fmt_practice_vs_cpu_label, x, heading_y, one, HEADING_COLOR, one);
+        show(k_fmt_practice_value_small, x, value_y, VALUE_COLOR,
+             g_practice_difficulty_names[dummy->ai_difficulty]);
+        show(k_fmt_practice_value, x, LINE_2_Y, VALUE_COLOR,
+             g_practice_stage_names[dummy->ai_stage]);
         break;
     case 2:
-        show(k_fmt_practice_controller_label, x, y1, one, 0xffe0e000, one);
+        show(k_fmt_practice_controller_label, x, heading_y, one, HEADING_COLOR, one);
         break;
     }
-    if (t->shown) {
-        if (0) f->ai_behavior = 0; /* SHC regalloc barrier */
-        switch (foe->attack_phase) {
-        case 0:
-            color = 0xffe8e8e8;
+    if (board->shown) {
+        if (0)
+            dummy->ai_behavior = 0; /* SHC regalloc barrier */
+        switch (trainee->attack_phase) {
+        case SC_ATTACK_IDLE:
+            color = SC_COLOR_WHITE;
             break;
-        case 1:
-            color = 0xffe8e800;
+        case SC_ATTACK_STARTUP:
+            color = SC_COLOR_YELLOW;
             break;
-        case 2:
+        case SC_ATTACK_ACTIVE:
         case -2:
-            color = 0xffe80000;
+            color = HIT_COLOR;
             break;
-        case -1:
-            color = 0xff00e800;
+        case SC_ATTACK_RECOVERY:
+            color = SC_COLOR_GREEN;
             break;
         }
         text = k_str_practice_empty;
-        if (--t->time > 0) {
-            w = &g_scratch_work;
-            text = w->text;
-            if ((n = t->hits, n) > 1)
-                sprintf(w->text, k_fmt_combo_hits, n);
+        if (--board->time > 0) {
+            scratch = &g_scratch_work;
+            text = scratch->text;
+            if ((hits = board->hits, hits) > 1)
+                sprintf(scratch->text, k_fmt_combo_hits, hits);
             else
-                sprintf(w->text, k_fmt_combo_single_hit, n);
-            if (0) color = 0; /* SHC regalloc barrier */
-            shade = t->time & 2 ? 0xffe8e800 : 0xff00e8e8;
-            switch (f->counter_kind) {
-            case 0:
-                strcat(w->text, k_str_counter);
+                sprintf(scratch->text, k_fmt_combo_single_hit, hits);
+            if (0)
+                color = 0; /* SHC regalloc barrier */
+            shade = board->time & 2 ? SC_COLOR_YELLOW : SC_COLOR_CYAN;
+            switch (dummy->counter_kind) {
+            case SC_COUNTER_ATTACK:
+                strcat(scratch->text, k_str_counter);
                 break;
-            case 1:
-                strcat(w->text, k_str_run_counter);
+            case SC_COUNTER_RUN:
+                strcat(scratch->text, k_str_run_counter);
                 text = k_str_run_counter;
                 break;
-            case 2:
-                strcat(w->text, k_str_backdash_counter);
+            case SC_COUNTER_BACKDASH:
+                strcat(scratch->text, k_str_backdash_counter);
                 break;
             }
         } else
-            shade = 0xffe8e8e8;
-        if (0) { foe = f; } /* SHC regalloc barrier */
-        x = 40.0f;
-        show(k_fmt_attack_data_heading, x, y1, 0xffe0e000, one, one);
-        show(k_fmt_attack_data_type, x, y2, 0xff3ae73a, color, t->text[foe->side]);
-        show(k_fmt_attack_data_damage, x, 64.0f, 0xff3ae73a, shade, t->last, t->rate * 100.0f);
-        show(k_fmt_attack_data_total, x, 80.0f, 0xff3ae73a, 0xffe0e0e0, t->sum);
-        show(k_fmt_attack_data_combo, x, 96.0f, 0xff3ae73a, shade, text);
+            shade = SC_COLOR_WHITE;
+        if (0) {
+            trainee = dummy;
+        } /* SHC regalloc barrier */
+        x = LEFT_PANEL_X;
+        show(k_fmt_attack_data_heading, x, heading_y, HEADING_COLOR, one, one);
+        show(k_fmt_attack_data_type, x, value_y, LABEL_COLOR, color, board->text[trainee->side]);
+        show(k_fmt_attack_data_damage, x, LINE_2_Y, LABEL_COLOR, shade, board->last,
+             board->rate * 100.0f);
+        show(k_fmt_attack_data_total, x, LINE_3_Y, LABEL_COLOR, VALUE_COLOR, board->sum);
+        show(k_fmt_attack_data_combo, x, LINE_4_Y, LABEL_COLOR, shade, text);
         {
             Box box;
 
-            box.x0 = y1;
-            box.y0 = 24.0f;
-            box.x1 = 300.0f;
-            box.y1 = 92.0f;
-            box.z = 1896.5516f;
-            menu_draw_rounded_box(&box, 10.0f, 0x80202020);
+            box.x0 = heading_y;
+            box.y0 = BOX_TOP;
+            box.x1 = BOX_RIGHT;
+            box.y1 = BOX_BOTTOM;
+            box.z = BOX_DEPTH;
+            menu_draw_rounded_box(&box, BOX_RADIUS, BOX_COLOR);
         }
     }
-    if (0) { strcat(text, k_str_counter); } /* SHC regalloc barrier */
+    if (0) {
+        strcat(text, k_str_counter);
+    } /* SHC regalloc barrier */
     if (g_system_paused == 0)
-        t->held = 0;
+        board->held = 0;
 }
 
 void practice_clear_attack_data(void)
 {
-    register TextBoard *t = (TextBoard *)&g_battle_mode_work;
+    register TextBoard *text_board = (TextBoard *)&g_battle_mode_work;
     int i;
 
-    t->last = t->rate = t->sum = 0.0f;
-    t->time = 0;
-    t->info_timer = 0;
-    t->hits = 0;
+    text_board->last = text_board->rate = text_board->sum = 0.0f;
+    text_board->time = 0;
+    text_board->info_timer = 0;
+    text_board->hits = 0;
     for (i = 0; i < 2; i++) {
-        t->icon[i] = t->line[i] = 0;
-        t->text[i] = k_str_practice_empty;
+        text_board->icon[i] = text_board->line[i] = 0;
+        text_board->text[i] = k_str_practice_empty;
     }
 }
-

@@ -130,7 +130,11 @@ typedef struct {
     Uint32 err;
     Uint32 flg;
 } SD_STAT;
-extern Sint32 sdPstmGetErr(SD_HANDLE *, Sint8, void *), sdPstmGetFlg(SD_HANDLE *, Sint8, void *), sdPstmGetVol(SD_HANDLE *, Sint8, void *), sdPstmGetPan(SD_HANDLE *, Sint8, void *), sdPstmGetPitch(SD_HANDLE *, Sint8, void *), sdPstmGetSpeed(SD_HANDLE *, Sint8, void *), sdPstmGetFxLev(SD_HANDLE *, Sint8, void *), sdPstmGetDrctLev(SD_HANDLE *, Sint8, void *), sdPstmGetCurAdr(SD_HANDLE *, Sint8, void *), sdPstmGetTotalSmpFrame(SD_HANDLE *, Sint8, void *);
+extern Sint32 sdPstmGetErr(SD_HANDLE *, Sint8, void *), sdPstmGetFlg(SD_HANDLE *, Sint8, void *),
+    sdPstmGetVol(SD_HANDLE *, Sint8, void *), sdPstmGetPan(SD_HANDLE *, Sint8, void *),
+    sdPstmGetPitch(SD_HANDLE *, Sint8, void *), sdPstmGetSpeed(SD_HANDLE *, Sint8, void *),
+    sdPstmGetFxLev(SD_HANDLE *, Sint8, void *), sdPstmGetDrctLev(SD_HANDLE *, Sint8, void *),
+    sdPstmGetCurAdr(SD_HANDLE *, Sint8, void *), sdPstmGetTotalSmpFrame(SD_HANDLE *, Sint8, void *);
 extern Sint32 sdMidiGetStat();
 
 Sint32 sdPstmGetStat(SD_HANDLE *handle, Sint8 ch, SD_STAT *stat)

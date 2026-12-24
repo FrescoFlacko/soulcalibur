@@ -1,6 +1,9 @@
 /* @unit 8c0c0400-8c0c0840 -round=zero -speed */
 /* Backup-unit saves: building the file image, and saving and loading it on a drive. */
 
+#define CARD_INSERTED 1 /* the operations reported by the backup library */
+#define CARD_REMOVED 2
+
 typedef struct {
     char pad_00[12];
 } RtcDate;
@@ -50,7 +53,8 @@ extern char g_vmu_backup_game_name[], g_vmu_save_icon_palette[], g_vmu_save_icon
 extern int g_vmu_init_done;
 extern int g_character_stats;
 extern void syRtcGetDate(RtcDate *date);
-extern int buSaveFile(char *drive, char *name, void *buf, int blocks, RtcDate *date, unsigned int flag);
+extern int buSaveFile(char *drive, char *name, void *buf, int blocks, RtcDate *date,
+                      unsigned int flag);
 extern int buLoadFile(char *drive, char *name, void *buf, int blocks);
 extern int buGetLastError(int drive);
 extern int buMakeBackupFileImage(void *buf, FileImage *image);
@@ -66,61 +70,61 @@ extern void *memset(void *s, int c, unsigned int n);
 int vmu_on_complete(int drive, int op, int stat);
 int vmu_on_progress(void);
 
-int vmu_save_file(int drive, char *name, void *buf, int size, volatile int *done)
+int vmu_save_file(int drive, char *name, void *buffer, int size, volatile int *done)
 {
-    int r;
+    int result;
     int blocks;
-    int n;
+    int block_count;
     RtcDate date;
-    register RtcDate *p = &date;
-    register char *d = g_vmu_drive_numbers[drive];
+    register RtcDate *now = &date;
+    register char *drive_id = g_vmu_drive_numbers[drive];
 
-    syRtcGetDate(p);
-    n = (size + 511) / 512;
+    syRtcGetDate(now);
+    block_count = (size + 511) / 512;
     g_vmu_drives[drive].done = done;
-    blocks = n;
-    r = buSaveFile(d, name, buf, blocks, p, 0x800000FF);
-    return r;
+    blocks = block_count;
+    result = buSaveFile(drive_id, name, buffer, blocks, now, 0x800000FF);
+    return result;
 }
 
-int vmu_save_file_wait(int drive, char *name, void *buf, int size)
+int vmu_save_file_wait(int drive, char *name, void *buffer, int size)
 {
     volatile int done = 0;
-    int r;
+    int result;
 
-    r = vmu_save_file(drive, name, buf, size, &done);
-    if (r == 0) {
+    result = vmu_save_file(drive, name, buffer, size, &done);
+    if (result == 0) {
         while (done == 0)
             ;
     }
-    return r;
+    return result;
 }
 
-int vmu_load_file(int drive, char *name, void *buf, int size, volatile int *done)
+int vmu_load_file(int drive, char *name, void *buffer, int size, volatile int *done)
 {
-    register char *d = g_vmu_drive_numbers[drive];
-    int r;
+    register char *drive_id = g_vmu_drive_numbers[drive];
+    int result;
 
     size = (size + 511) / 512;
-    r = buIsExistFile(drive, name);
-    if (r == 0) {
+    result = buIsExistFile(drive, name);
+    if (result == 0) {
         g_vmu_drives[drive].done = done;
-        r = buLoadFile(d, name, buf, size);
+        result = buLoadFile(drive_id, name, buffer, size);
     }
-    return r;
+    return result;
 }
 
-int vmu_load_file_wait(int drive, char *name, void *buf, int size)
+int vmu_load_file_wait(int drive, char *name, void *buffer, int size)
 {
     volatile int done = 0;
-    int r;
+    int result;
 
-    r = vmu_load_file(drive, name, buf, size, &done);
-    if (r == 0) {
+    result = vmu_load_file(drive, name, buffer, size, &done);
+    if (result == 0) {
         while (done == 0)
             ;
     }
-    return r;
+    return result;
 }
 
 void vmu_on_init_done(void)
@@ -130,41 +134,40 @@ void vmu_on_init_done(void)
     g_vmu_init_done = 1;
 }
 
-int vmu_on_complete(int drive, int op, int stat)
+int vmu_on_complete(int drive, int operation, int stat)
 {
-    VmuState *c = &g_vmu_state[drive];
+    VmuState *vmu_state = &g_vmu_state[drive];
 
-    switch (op) {
-    case 1:
+    switch (operation) {
+    case CARD_INSERTED:
         if (stat == 0) {
-            if (buGetDiskInfo(drive, c->disk_info) == 0) {
-                c->status = 1;
+            if (buGetDiskInfo(drive, vmu_state->disk_info) == 0) {
+                vmu_state->status = 1;
             } else {
-                c->status = 5;
+                vmu_state->status = 5;
             }
         }
         break;
-    case 2:
-        c->status = 0;
-        memset(c->disk_info, 0, sizeof(c->disk_info));
+    case CARD_REMOVED:
+        vmu_state->status = 0;
+        memset(vmu_state->disk_info, 0, sizeof(vmu_state->disk_info));
         break;
     case 12:
-    case 11:
-        {
-            int *p = c->done;
-            if (p != 0) {
-                int err = buGetLastError(drive);
-                if (err == 0) {
-                    (*p)++;
-                } else {
-                    *p = err;
-                }
-                c->done = 0;
+    case 11: {
+        int *done = vmu_state->done;
+        if (done != 0) {
+            int err = buGetLastError(drive);
+            if (err == 0) {
+                (*done)++;
+            } else {
+                *done = err;
             }
+            vmu_state->done = 0;
         }
+    }
     default:
-        c->last_result = stat;
-        buGetDiskInfo(drive, c->disk_info);
+        vmu_state->last_result = stat;
+        buGetDiskInfo(drive, vmu_state->disk_info);
         break;
     }
     return 0;
@@ -175,77 +178,78 @@ int vmu_on_progress(void)
     return 0;
 }
 
-int vmu_save_backup_image(int kind, int size, void *data, void *buf, int drive, volatile int *done)
+int vmu_save_backup_image(int kind, int size, void *data, void *buffer, int drive,
+                          volatile int *done)
 {
     FileImage image;
-    FileImage *p = &image;
+    FileImage *header = &image;
     SaveKind *k;
-    int *q;
-    register int m;
+    int *stats;
+    register int checked;
     char *palette;
     char *icon;
-    int r;
-    int n;
+    int result;
+    int image_size;
 
-    memset(p, 0, sizeof(FileImage));
+    memset(header, 0, sizeof(FileImage));
     k = &g_save_file_kinds[kind];
-    strcpy(p->title, k->title);
-    strcpy(p->comment, k->comment);
-    mem_copy_aligned(p->game, g_vmu_backup_game_name, 16);
-    p->icon_count = k->icon_count;
-    p->icon_speed = k->icon_speed;
-    p->visual_type = 0;
-    p->size = size;
+    strcpy(header->title, k->title);
+    strcpy(header->comment, k->comment);
+    mem_copy_aligned(header->game, g_vmu_backup_game_name, 16);
+    header->icon_count = k->icon_count;
+    header->icon_speed = k->icon_speed;
+    header->visual_type = 0;
+    header->size = size;
     if (kind == 0) {
         stats_build_use_rates();
-        q = &g_character_stats;
-        m = *q;
+        stats = &g_character_stats;
+        checked = *stats;
         icon = g_vmu_save_icon;
         palette = g_vmu_save_icon_palette;
-        if (m != 6) {
-            p->palette = palette;
-            p->icon = icon;
+        if (checked != 6) {
+            header->palette = palette;
+            header->icon = icon;
         } else {
             palette += 32;
-            p->palette = palette;
-            p->icon = icon + 1536;
+            header->palette = palette;
+            header->icon = icon + 1536;
         }
     } else {
-        p->palette = k->palette;
-        p->icon = k->icon;
+        header->palette = k->palette;
+        header->icon = k->icon;
     }
-    p->visual_data = 0;
-    p->data = data;
-    n = buMakeBackupFileImage(buf, p);
-    if (n > 0) {
-        n *= 512;
-        r = vmu_save_file(drive, k->name, buf, n, done);
-        if (r != 0)
-            n = -1;
+    header->visual_data = 0;
+    header->data = data;
+    image_size = buMakeBackupFileImage(buffer, header);
+    if (image_size > 0) {
+        image_size *= 512;
+        result = vmu_save_file(drive, k->name, buffer, image_size, done);
+        if (result != 0)
+            image_size = -1;
     }
-    return n;
+    return image_size;
 }
 
-int vmu_load_backup_file(int kind, void *buf, int drive, volatile int *done)
+int vmu_load_backup_file(int kind, void *buffer, int drive, volatile int *done)
 {
     FileImage image;
     register SaveKind *k = &g_save_file_kinds[kind];
-    int r;
+    int result;
 
-    r = vmu_load_file(drive, k->name, buf, 0, done);
-    return r;
+    result = vmu_load_file(drive, k->name, buffer, 0, done);
+    return result;
 }
 
-int vmu_extract_backup_data(void *p)
+int vmu_extract_backup_data(void *out)
 {
     FileImage image;
-    int n;
-    FileImage *q = &image;
+    int size;
+    FileImage *header = &image;
 
-    n = buAnalyzeBackupFileImage(q);
+    size = buAnalyzeBackupFileImage(header);
 
-    if (n == 0) {
-        mem_copy_aligned(p, q->data, n = q->size);
+    if (size == 0) {
+        mem_copy_aligned(out, header->data, size = header->size);
     }
-    return n;
+    return size;
 }

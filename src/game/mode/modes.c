@@ -1,5 +1,7 @@
 /* @unit 8c033b00-8c034e00 @fill 00 -round=zero -speed */
+/* Init and update handlers of most rows of g_mode_table, and a second player joining in. */
 #include "game/game_state.h"
+#include "game/sc_gameplay_defs.h"
 
 extern Copy *g_current_stage;
 extern Fighter *g_main_player;
@@ -19,7 +21,10 @@ extern int g_system_paused;
 extern int g_system_pause_allowed;
 extern int g_match_rule;
 extern int g_match_scene;
-extern struct { char unk_00000[0x7AFE0]; int effect_pool[1]; } *g_work_ram;
+extern struct {
+    char unk_00000[0x7AFE0];
+    int effect_pool[1];
+} * g_work_ram;
 extern int *g_effect_pool;
 extern unsigned char g_start_prompt_texts[];
 extern float mode_time_get_ramp(int time, int len);
@@ -107,8 +112,18 @@ extern void select_init(int n);
 extern void results_init(void);
 extern void pdExecPeripheralServer(void);
 extern void kmSetAutoSortMode(int n);
-#define SET_SYS_MODE(n) { int mode = (n); sys->start_prompt = mode; g_start_prompt_text = g_start_prompt_texts[mode]; }
-#define SET_MODE(n) { int mode = (n); g_system.start_prompt = mode; g_start_prompt_text = g_start_prompt_texts[mode]; }
+#define SET_SYS_MODE(n)                                   \
+    {                                                     \
+        int mode = (n);                                   \
+        sys->start_prompt = mode;                         \
+        g_start_prompt_text = g_start_prompt_texts[mode]; \
+    }
+#define SET_MODE(n)                                       \
+    {                                                     \
+        int mode = (n);                                   \
+        g_system.start_prompt = mode;                     \
+        g_start_prompt_text = g_start_prompt_texts[mode]; \
+    }
 #define ALIGN32(n) (((n) + 31) & ~31)
 
 void hud_set_start_prompt(int n);
@@ -122,6 +137,11 @@ void mode_chrsele_update(void);
 
 void mode_dataread_init(void);
 
+#define COSTUME_METAL 0x80000000
+#define COSTUME_WITHOUT_METAL 0x7fffffff
+#define SELECT_READY_FRAME 4
+#define SHORT_FADE_FRAMES 30
+
 void mode_chrsele_init(void)
 {
     bgm_stop();
@@ -130,7 +150,9 @@ void mode_chrsele_init(void)
     color_clamp_reset();
     screen_set_visible(1);
     hud_hide_info_panel();
-    if (g_system.mode_time < 4) return; {
+    if (g_system.mode_time < SELECT_READY_FRAME)
+        return;
+    {
         camera_reset();
         hud_setup_start_prompt();
         select_init(g_system.select_load_buffer);
@@ -146,7 +168,7 @@ void mode_chrsele_init(void)
             g_fighters[0].locked_style = g_fighters[1].locked_style = 0;
         pause_setup_select_menu();
         g_system.pause_allowed = 0;
-        mode_change(15);
+        mode_change(SC_MODE_CHARACTER_SELECT);
     }
 }
 
@@ -157,54 +179,56 @@ void mode_chrsele_update(void)
         fighter_save_selection(&g_fighters[0]);
         fighter_save_selection(&g_fighters[1]);
         switch (g_match_rule) {
-        case 2:
+        case SC_RULE_TIME_ATTACK:
             hud_set_start_prompt(-1);
-            mode_change(16);
-            mode_set_return_mode(0);
+            mode_change(SC_MODE_DATA_READ_INIT);
+            mode_set_return_mode(SC_MODE_GAME_INIT);
             break;
-        case 11:
-            if (g_fighters[0].character == 19)
-                g_fighters[0].character = 21;
+        case SC_RULE_EXHIBITION_THEATER:
+            if (g_fighters[0].character == SC_CHAR_INFERNO)
+                g_fighters[0].character = SC_CHAR_MAXI_TWO_NUNCHAKU;
             enbu_set_character(g_fighters[0].character);
             enbu_set_costume(g_fighters[0].costume);
-            g_fighters[0].control_type = 0;
-            g_fighters[1].control_type = 1;
+            g_fighters[0].control_type = SC_CONTROL_HUMAN;
+            g_fighters[1].control_type = SC_CONTROL_CPU;
             g_fighters[0].join_locked = g_fighters[1].join_locked = 1;
             enbu_reset_view();
-            mode_change(44);
+            mode_change(SC_MODE_ENBU_THEATER_INIT);
             break;
-        case 12:
-            g_fighters[0].control_type = g_fighters[1].control_type = 1;
+        case SC_RULE_BATTLE_THEATER:
+            g_fighters[0].control_type = g_fighters[1].control_type = SC_CONTROL_CPU;
             hud_set_start_prompt(-1);
             g_fighters[0].join_locked = g_fighters[1].join_locked = 0;
         default:
-            mode_change(16);
-            mode_set_return_mode(0);
+            mode_change(SC_MODE_DATA_READ_INIT);
+            mode_set_return_mode(SC_MODE_GAME_INIT);
             break;
-        case 13:
-            g_fighters[0].control_type = 0;
-            g_fighters[1].control_type = 1;
+        case SC_RULE_CHARACTER_PROFILES:
+            g_fighters[0].control_type = SC_CONTROL_HUMAN;
+            g_fighters[1].control_type = SC_CONTROL_CPU;
             g_fighters[0].join_locked = g_fighters[1].join_locked = 0;
-            mode_change(44);
+            mode_change(SC_MODE_ENBU_THEATER_INIT);
             break;
-        case 15:
-            mode_change(46);
+        case SC_RULE_OPENING_DIRECTION:
+            mode_change(SC_MODE_OPENING_THEATER_INIT);
             break;
-        case 14:
+        case SC_RULE_ENDING_THEATER:
             ending_load_start(g_main_player);
-            if (0) g_fighters[0].character = 1; /* SHC regalloc barrier */
-            if (0) mode_change(0);
-            mode_change(42);
+            if (0)
+                g_fighters[0].character = 1; /* SHC regalloc barrier */
+            if (0)
+                mode_change(SC_MODE_GAME_INIT); /* SHC regalloc barrier */
+            mode_change(SC_MODE_ENDING_THEATER_INIT);
             break;
-        case 8:
+        case SC_RULE_MISSION:
             fighter_clear_skin_overrides();
-            if (g_fighters[0].costume & 0x80000000)
+            if (g_fighters[0].costume & COSTUME_METAL)
                 g_system.skin_override[0] = 1;
-            g_fighters[0].costume &= 0x7fffffff;
-            if (g_fighters[1].costume & 0x80000000)
+            g_fighters[0].costume &= COSTUME_WITHOUT_METAL;
+            if (g_fighters[1].costume & COSTUME_METAL)
                 g_system.skin_override[1] = 1;
-            g_fighters[1].costume &= 0x7fffffff;
-            mode_change(62);
+            g_fighters[1].costume &= COSTUME_WITHOUT_METAL;
+            mode_change(SC_MODE_MISSION_INIT);
             break;
         }
     }
@@ -214,7 +238,7 @@ void mode_dataread_init(void)
 {
     hud_set_start_prompt(-1);
     mode_dataread_start();
-    mode_change(17);
+    mode_change(SC_MODE_DATA_READ);
 }
 
 void mode_dataread_update(void)
@@ -225,12 +249,12 @@ void mode_dataread_update(void)
 
 void mode_game_init(void)
 {
-    g_system_play_kind = 1;
+    g_system_play_kind = SC_PLAY_IN_GAME;
     hud_setup_start_prompt();
-    g_system_demo_kind = 0;
+    g_system_demo_kind = SC_DEMO_NONE;
     battle_start();
     pause_setup_battle_menu();
-    mode_change(1);
+    mode_change(SC_MODE_GAME);
 }
 
 void mode_game_update(void)
@@ -246,32 +270,39 @@ void mode_result_init(void)
     sound_stop_everything();
     hud_set_start_prompt(-1);
     screen_set_visible(1);
-    fade_start(1, 30);
-    mode_change(39);
+    fade_start(SC_FADE_CLAMP_FROM_BLACK, SHORT_FADE_FRAMES);
+    mode_change(SC_MODE_RESULT);
     results_init();
     if (!name_entry_init(g_match.player_fighter)) {
-        if (g_match.rule == 7) stage_load_start(g_match.stage_id);
-        else stage_load_start(stage_get_character_home(g_match.player_fighter->character));
+        if (g_match.rule == SC_RULE_TEAM_BATTLE)
+            stage_load_start(g_match.stage_id);
+        else
+            stage_load_start(stage_get_character_home(g_match.player_fighter->character));
     } else
         stage_load_start(g_match.stage_id);
 }
 
+/* The result screen leaves after five minutes; a button moves the time close to the end. */
+#define RESULT_FRAMES 18000
+#define RESULT_FADE_FRAMES 60
+#define RESULT_SKIP_TIME 17940
+
 void mode_result_update(void)
 {
-    int r = results_update();
-    float t = mode_time_get_ramp(18000, 60);
+    int result = results_update();
+    float progress = mode_time_get_ramp(RESULT_FRAMES, RESULT_FADE_FRAMES);
 
-    if (t == 0.0f && r == 1)
-        g_system.mode_time = 17940;
-    fade_set_level(6, t);
-    if (!(1.0f > t)) {
+    if (progress == 0.0f && result == 1)
+        g_system.mode_time = RESULT_SKIP_TIME;
+    fade_set_level(SC_FADE_TO_BLACK, progress);
+    if (!(1.0f > progress)) {
         switch (g_match.rule) {
         default:
             name_entry_start();
             break;
-        case 7:
+        case SC_RULE_TEAM_BATTLE:
             name_entry_start();
-            round_set_scene(3);
+            round_set_scene(SC_SCENE_GAME_OVER);
             break;
         }
     }
@@ -280,28 +311,28 @@ void mode_result_update(void)
 void mode_gameover_init(void)
 {
     mode_gameover_start();
-    mode_change(13);
+    mode_change(SC_MODE_GAME_OVER);
 }
 
 void mode_gameover_update(void)
 {
     if (mode_gameover_run())
-        mode_return_to_scene(8);
+        mode_return_to_scene(SC_MODE_TITLE_INIT);
 }
 
 void mode_demo_init(void)
 {
-    g_system.demo_kind = 1;
+    g_system.demo_kind = SC_DEMO_BATTLE;
     SET_MODE(1);
     demo_battle_start();
-    mode_change(21);
+    mode_change(SC_MODE_DEMO);
 }
 
 void mode_demo_update(void)
 {
     if (demo_battle_run()) {
         sound_stop_everything();
-        mode_change(24);
+        mode_change(SC_MODE_RANKING_INIT);
     }
 }
 
@@ -311,14 +342,14 @@ void mode_enbu_init(void)
     fighter_invalidate_loaded_files(&g_fighters[0]);
     fighter_invalidate_loaded_files(&g_fighters[1]);
     if (enbu_load())
-        mode_change(23);
+        mode_change(SC_MODE_ENBU);
 }
 
 void mode_enbu_update(void)
 {
     if (enbu_update()) {
         menu_prepare_title();
-        mode_change(8);
+        mode_change(SC_MODE_TITLE_INIT);
     }
 }
 
@@ -333,10 +364,10 @@ void mode_enbuwatch_init(void)
     sys->pause_allowed = 0;
     if (enbu_load()) {
         sys->settings_changed = 1;
-        if (g_match.rule == 13)
-            mode_change(1);
+        if (g_match.rule == SC_RULE_CHARACTER_PROFILES)
+            mode_change(SC_MODE_GAME);
         else
-            mode_change(45);
+            mode_change(SC_MODE_ENBU_THEATER);
     }
 }
 
@@ -351,7 +382,7 @@ void mode_ranking_init(void)
     game_reset_session();
     SET_MODE(2);
     ranking_init();
-    mode_change(25);
+    mode_change(SC_MODE_RANKING);
 }
 
 void mode_ranking_update(void)
@@ -362,6 +393,16 @@ void mode_ranking_update(void)
         mode_change_to_attract();
 }
 
+/* The "coming soon" picture. */
+#define PICTURE_ARCHIVE 6
+#define ALIGN_32_LOW 31
+#define PICTURE_WORK_OFFSET 0x100000
+#define PICTURE_ENTRY 3
+#define COMING_SOON_FADE_IN 60
+#define COMING_SOON_FRAMES 300
+#define COMING_SOON_FADE_OUT 60
+#define LEAVE_FADE_FRAMES 40
+
 void mode_comingsoon_init(void)
 {
     System *sys;
@@ -369,32 +410,35 @@ void mode_comingsoon_init(void)
     screen_set_visible(1);
     sys = &g_system;
     sys->load_done = 0;
-    sys->load_end = archive_read_file(6, 6, 0, ((int) g_work_ram + 31) & (~31), 0, &sys->load_done);
+    sys->load_end =
+        archive_read_file(PICTURE_ARCHIVE, PICTURE_ARCHIVE, 0,
+                          ((int)g_work_ram + ALIGN_32_LOW) & (~ALIGN_32_LOW), 0, &sys->load_done);
     while (sys->load_done == 0)
         ;
-    scroll_load_image(0, 0, (((int) g_work_ram + 31) & (~31)) + 0x100000, archive_get_entry(((int) g_work_ram + 31) & (~31), 3));
+    scroll_load_image(
+        0, 0, (((int)g_work_ram + ALIGN_32_LOW) & (~ALIGN_32_LOW)) + PICTURE_WORK_OFFSET,
+        archive_get_entry(((int)g_work_ram + ALIGN_32_LOW) & (~ALIGN_32_LOW), PICTURE_ENTRY));
     {
         int mode = -1;
         sys->start_prompt = mode;
         g_start_prompt_text = g_start_prompt_texts[mode];
-    }
-    ;
-    fade_start(5, 60);
-    mode_change(51);
+    };
+    fade_start(SC_FADE_FROM_BLACK, COMING_SOON_FADE_IN);
+    mode_change(SC_MODE_COMING_SOON);
 }
 
 void mode_comingsoon_update(void)
 {
-    float t = mode_time_get_ramp(300, 60);
+    float progress = mode_time_get_ramp(COMING_SOON_FRAMES, COMING_SOON_FADE_OUT);
 
     scroll_draw();
-    if (!(t < 1.0f)) {
+    if (!(progress < 1.0f)) {
         menu_prepare_title();
-        mode_change(8);
+        mode_change(SC_MODE_TITLE_INIT);
         game_reset_session();
-        fade_start(5, 40);
+        fade_start(SC_FADE_FROM_BLACK, LEAVE_FADE_FRAMES);
     } else
-        fade_set_level(6, t);
+        fade_set_level(SC_FADE_TO_BLACK, progress);
 }
 
 void mode_cmdemo_init(void)
@@ -410,7 +454,7 @@ void mode_ending_init(void)
 {
     SET_MODE(-1);
     ending_load_script(g_match.player_fighter->character);
-    mode_change(37);
+    mode_change(SC_MODE_ENDING);
 }
 
 void mode_ending_update(void)
@@ -423,12 +467,12 @@ void mode_endingwatch_init(void)
 {
     System *sys = &g_system;
 
-    sys->play_kind = 1;
+    sys->play_kind = SC_PLAY_IN_GAME;
     SET_SYS_MODE(-1);
     if (ending_load_poll()) {
         ending_play_bgm(g_match.player_fighter);
         ending_load_script(g_match.player_fighter->character);
-        mode_change(43);
+        mode_change(SC_MODE_ENDING_THEATER);
         sys->pause_allowed = 0;
     }
 }
@@ -436,14 +480,14 @@ void mode_endingwatch_init(void)
 void mode_endingwatch_update(void)
 {
     if (ending_update()) {
-        if (g_system_prev_mode == 15)
-            mode_change(14);
+        if (g_system_prev_mode == SC_MODE_CHARACTER_SELECT)
+            mode_change(SC_MODE_CHARACTER_SELECT_INIT);
         else {
             stage_load_finish();
             profile_play_stage_music();
-            mode_change(1);
-            round_set_scene(15);
-            fade_start(5, 30);
+            mode_change(SC_MODE_GAME);
+            round_set_scene(SC_SCENE_PROFILE);
+            fade_start(SC_FADE_FROM_BLACK, SHORT_FADE_FRAMES);
             screen_set_visible(1);
         }
     }
@@ -492,7 +536,7 @@ void mode_ftest_update_stub(void)
 void mode_option_init(void)
 {
     option_menu_open();
-    mode_change(49);
+    mode_change(SC_MODE_OPTION);
 }
 
 void mode_option_update(void)
@@ -501,18 +545,18 @@ void mode_option_update(void)
         System *sys = &g_system;
 
         if (sys->settings_changed) {
-            mode_return_to_scene(10);
+            mode_return_to_scene(SC_MODE_GAME_START_INIT);
         } else {
-            sys->play_kind = 5;
-            mode_change(10);
+            sys->play_kind = SC_PLAY_MENU;
+            mode_change(SC_MODE_GAME_START_INIT);
         }
     }
 }
 
-void hud_set_start_prompt(int n)
+void hud_set_start_prompt(int prompt)
 {
-    g_system.start_prompt = n;
-    g_start_prompt_text = g_start_prompt_texts[n];
+    g_system.start_prompt = prompt;
+    g_start_prompt_text = g_start_prompt_texts[prompt];
 }
 
 int input_check_start_join(void)
@@ -524,9 +568,9 @@ int input_check_start_join(void)
     if (g_system_paused)
         return 0;
     for (i = 0; i < 2; i++, f++) {
-        if (f->control_type == 1 && f->join_locked == 0) {
-            if (f->gamepad_held[1] & 0x8000) {
-                if (!((f->gamepad_held[0] & 0x360) == 0x360))
+        if (f->control_type == SC_CONTROL_CPU && f->join_locked == 0) {
+            if (f->gamepad_held[1] & SC_PAD_START) {
+                if (!((f->gamepad_held[0] & SC_PAD_SOFT_RESET) == SC_PAD_SOFT_RESET))
                     mode_player_join(f);
                 hit = 1;
             }
@@ -537,28 +581,34 @@ int input_check_start_join(void)
 
 void hud_setup_start_prompt(void)
 {
-    if (g_system.demo_kind == 0) {
+    if (g_system.demo_kind == SC_DEMO_NONE) {
         switch (g_match_rule) {
-        case 9:
+        case SC_RULE_MOTION_MONITOR:
         default:
             hud_set_start_prompt(0);
             break;
-        case 3:
+        case SC_RULE_VERSUS:
             hud_set_start_prompt(-1);
-            g_fighters[0].control_type = g_fighters[1].control_type = 0;
+            g_fighters[0].control_type = g_fighters[1].control_type = SC_CONTROL_HUMAN;
             break;
-        case 2:
-        case 6:
-        case 4:
-        case 5:
-        case 8:
-        case 13:
-        case 12:
+        case SC_RULE_TIME_ATTACK:
+        case SC_RULE_PRACTICE:
+        case SC_RULE_SURVIVAL:
+        case SC_RULE_EXTRA_SURVIVAL:
+        case SC_RULE_MISSION:
+        case SC_RULE_CHARACTER_PROFILES:
+        case SC_RULE_BATTLE_THEATER:
             hud_set_start_prompt(-1);
             break;
         }
     }
 }
+
+/* The prompt to press start. */
+#define PROMPT_BLINK_BIT 32
+#define PROMPT_LINE_HEIGHT 16.0f
+#define TEXT_DEPTH 2000.00013f
+#define PAUSE_DELAY 6
 
 void hud_draw_start_prompt(void)
 {
@@ -574,11 +624,12 @@ void hud_draw_start_prompt(void)
             bits |= 2;
         text = g_hud_start_prompt_texts[bits];
         input_check_start_join();
-        if (sys->unk_00F8 != -1 && (sys->frame & 32)) {
+        if (sys->unk_00F8 != -1 && (sys->frame & PROMPT_BLINK_BIT)) {
             switch (sys->play_kind) {
-            case 0:
-            case 2:
-                text_printf_centered(320.0f, g_start_prompt_text * 16.0f, k_fmt_start_prompt, 2000.00013f, 1.0f, 0xffe8e8e8, text);
+            case SC_PLAY_ATTRACT:
+            case SC_PLAY_MATCH_OVER:
+                text_printf_centered(SC_VIEW_CENTER_X, g_start_prompt_text * PROMPT_LINE_HEIGHT,
+                                     k_fmt_start_prompt, TEXT_DEPTH, 1.0f, SC_COLOR_WHITE, text);
                 break;
             }
         }
@@ -587,34 +638,39 @@ void hud_draw_start_prompt(void)
 
 void mode_challenger_join_battle(Fighter *f)
 {
-    int n = g_match_scene;
+    int scene = g_match_scene;
 
     g_system_pause_allowed = 0;
     pause_menu_close();
-    if (n == 23) {
-        n = 21; effect_pool_disable();
-    } else if (n >= 22)
-        n = 25;
+    if (scene == SC_SCENE_REPLAY) {
+        scene = SC_SCENE_CHALLENGER_IN_REPLAY;
+        effect_pool_disable();
+    } else if (scene >= SC_SCENE_KO)
+        scene = SC_SCENE_CHALLENGER_AFTER_KO;
     else
-        n = 6;
-    round_set_scene(n);
-    mode_change(1);
+        scene = SC_SCENE_CHALLENGER;
+    round_set_scene(scene);
+    mode_change(SC_MODE_GAME);
 }
 
-void mode_player_join(Fighter *f) {
+/* A player presses Start. In the attract mode this opens the main menu. Otherwise the player becomes a human fighter,
+ * and what follows depends on where the game is: a new game from the menu, a challenge during a fight, or a new match
+ * after one. */
+void mode_player_join(Fighter *player)
+{
     System *sys = &g_system;
-    Fighter *other = f->opponent;
-    GameState *gs;
+    Fighter *other = player->opponent;
+    GameState *match;
     if (!sys->play_kind) {
-        mode_change(10);
+        mode_change(SC_MODE_GAME_START_INIT);
         sound_stop_everything();
         g_effect_pool = g_work_ram->effect_pool;
         screen_wipe_stop();
         screen_set_visible(1);
-        sys->play_kind = 5;
+        sys->play_kind = SC_PLAY_MENU;
         sys->unk_0188 = (sys->face_detail = 0);
-        sound_play_se(3, 3, 0, 3);
-        input_set_active_pad(f);
+        sound_play_se(SC_SE_BANK_MENU, 3, 0, 3);
+        input_set_active_pad(player);
         g_fighter_models[0].mood = 0;
         (*(g_fighter_models + 0)).blink = 0;
         g_fighter_models[1].mood = 0;
@@ -623,73 +679,71 @@ void mode_player_join(Fighter *f) {
         kmSetAutoSortMode(1);
         return;
     }
-    f->control_type = 0;
-    fighter_clear_win_streak(f);
-    f->rounds_since_entry = (f->rounds_survived = 0);
-    gs = &g_match;
-    if (f->continue_state) {
-        if (gs->scene == 2)
-            f->unk_5CEC++;
-        f->continue_count++;
+    player->control_type = SC_CONTROL_HUMAN;
+    fighter_clear_win_streak(player);
+    player->rounds_since_entry = (player->rounds_survived = 0);
+    match = &g_match;
+    if (player->continue_state) {
+        if (match->scene == SC_SCENE_CONTINUE)
+            player->unk_5CEC++;
+        player->continue_count++;
+    } else {
+        player->unk_5CEC = 0;
+        player->continue_count = 0;
     }
-    else
-    {
-        f->unk_5CEC = 0;
-        f->continue_count = 0;
-    }
-    sys->demo_kind = (f->continue_state = 0);
+    sys->demo_kind = (player->continue_state = 0);
     switch (sys->play_kind) {
-        case 5:
-            gs->stage_number = -1;
-            g_fighters[0].selected_character = 12;
-            g_fighters[1].selected_character = 13;
-            opponent_select_next(&g_fighters[0], -1);
-            opponent_select_next(&g_fighters[1], -1);
-            game_time_set(gs->total_time, 0, 0, 0);
-            game_time_set(gs->saved_total_time, 0, 0, 0);
-            game_time_set(gs->stage_time, 0, 0, 0);
-            g_fighters[0].rounds_since_entry = (g_fighters[1].rounds_since_entry = 0);
-            g_fighters[0].rounds_survived = (g_fighters[1].rounds_survived = 0);
-            fighter_clear_character_history(&g_fighters[0]);
-            fighter_clear_character_history(&g_fighters[1]);
-            gs->streak_side = f->side;
-            screen_set_visible(1);
-            switch (gs->rule) {
-            case 3:
-                other->control_type = 0;
-                break;
-            case 11:
-            case 13:
-            case 12:
-            case 15:
-                other->control_type = 2;
-                break;
-            case 1:
-                gs->cleared_characters = save_count_cleared_characters();
-                break;
+    case SC_PLAY_MENU:
+        match->stage_number = -1;
+        g_fighters[0].selected_character = SC_CHAR_KILIK;
+        g_fighters[1].selected_character = SC_CHAR_XIANGHUA;
+        opponent_select_next(&g_fighters[0], -1);
+        opponent_select_next(&g_fighters[1], -1);
+        game_time_set(match->total_time, 0, 0, 0);
+        game_time_set(match->saved_total_time, 0, 0, 0);
+        game_time_set(match->stage_time, 0, 0, 0);
+        g_fighters[0].rounds_since_entry = (g_fighters[1].rounds_since_entry = 0);
+        g_fighters[0].rounds_survived = (g_fighters[1].rounds_survived = 0);
+        fighter_clear_character_history(&g_fighters[0]);
+        fighter_clear_character_history(&g_fighters[1]);
+        match->streak_side = player->side;
+        screen_set_visible(1);
+        switch (match->rule) {
+        case SC_RULE_VERSUS:
+            other->control_type = SC_CONTROL_HUMAN;
+            break;
+        case SC_RULE_EXHIBITION_THEATER:
+        case SC_RULE_CHARACTER_PROFILES:
+        case SC_RULE_BATTLE_THEATER:
+        case SC_RULE_OPENING_DIRECTION:
+            other->control_type = SC_CONTROL_NONE;
+            break;
+        case SC_RULE_ARCADE:
+            match->cleared_characters = save_count_cleared_characters();
+            break;
         }
-            break;
-        case 3:
-            break;
-        case 1:
-            mode_challenger_join_battle(f);
-            break;
-        case 2:
-            if (gs->unk_015C && (gs->rule == 1)) {
+        break;
+    case SC_PLAY_SELECT:
+        break;
+    case SC_PLAY_IN_GAME:
+        mode_challenger_join_battle(player);
+        break;
+    case SC_PLAY_MATCH_OVER:
+        if (match->unk_015C && (match->rule == SC_RULE_ARCADE)) {
             select_load_data_start(g_work_ram);
             fighter_clear_skin_overrides();
-            mode_change(14);
+            mode_change(SC_MODE_CHARACTER_SELECT_INIT);
             g_fighters[0].join_locked = (g_fighters[1].join_locked = 0);
         }
-            match_init(1);
-            gs->round_number = 1;
-            g_fighters[0].locked_style = (g_fighters[1].locked_style = 0);
-            if (!gs->unk_015C) {
-            sys->pause_delay = 6;
-            round_set_scene(8);
+        match_init(1);
+        match->round_number = 1;
+        g_fighters[0].locked_style = (g_fighters[1].locked_style = 0);
+        if (!match->unk_015C) {
+            sys->pause_delay = PAUSE_DELAY;
+            round_set_scene(SC_SCENE_RELOAD_FIGHTERS);
         }
-            sys->play_kind = 1;
-            break;
+        sys->play_kind = SC_PLAY_IN_GAME;
+        break;
     }
     match_assign_sides();
 }
@@ -699,7 +753,11 @@ int game_poll_load_interrupt(void)
     pdExecPeripheralServer();
     input_poll_peripherals();
     input_update_players();
-    if (input_check_soft_reset(1)) goto on; if (g_system_play_kind == 0 && input_check_start_join()) { file_queue_abort(); on:
+    if (input_check_soft_reset(1))
+        goto on;
+    if (g_system_play_kind == SC_PLAY_ATTRACT && input_check_start_join()) {
+        file_queue_abort();
+    on:
         screen_set_visible(0);
         return 1;
     }

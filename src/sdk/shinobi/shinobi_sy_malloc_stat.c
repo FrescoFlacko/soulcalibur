@@ -45,8 +45,7 @@ void syMallocStat(unsigned long *wholeFreeSize, unsigned long *biggestFreeBlockS
     before = sygMallocFreep;
     whole = 0;
     largest = 0;
-    for (block = before->header.next;;
-         before = block, block = block->header.next) {
+    for (block = before->header.next;; before = block, block = block->header.next) {
         if (block->header.units > 0) {
             whole += block->header.units - 1;
             if (largest < block->header.units - 1) {
@@ -75,11 +74,9 @@ void *syMalloc_default_malloc(unsigned long size)
     unsigned short mask;
     mask = _builtin_get_imask();
     _builtin_set_imask(15);
-    units =
-        ((size + sizeof(union heap_unit) - 1) / sizeof(union heap_unit)) + 1;
+    units = ((size + sizeof(union heap_unit) - 1) / sizeof(union heap_unit)) + 1;
     before = sygMallocFreep;
-    for (block = before->header.next;;
-         before = block, block = block->header.next) {
+    for (block = before->header.next;; before = block, block = block->header.next) {
         if (block->header.units >= units) {
             if (block->header.units == units) {
                 before->header.next = block->header.next;
@@ -109,11 +106,9 @@ void syMalloc_default_free(void *ptr)
     _builtin_set_imask(15);
     if (ptr != ((void *)0)) {
         block = (union heap_unit *)ptr - 1;
-        for (before = sygMallocFreep;
-             !(block > before && block < before->header.next);
+        for (before = sygMallocFreep; !(block > before && block < before->header.next);
              before = before->header.next) {
-            if (before >= before->header.next &&
-                (block > before || block < before->header.next)) {
+            if (before >= before->header.next && (block > before || block < before->header.next)) {
                 break;
             }
         }
@@ -161,8 +156,7 @@ void *syMalloc_default_realloc(void *ptr, unsigned long size)
     }
     syMalloc_default_free(from = old);
     before = first = sygMallocFreep;
-    for (block = before->header.next;;
-         before = block, block = block->header.next) {
+    for (block = before->header.next;; before = block, block = block->header.next) {
         if (block->header.units >= units) {
             if (block->header.units == units) {
                 before->header.next = block->header.next;

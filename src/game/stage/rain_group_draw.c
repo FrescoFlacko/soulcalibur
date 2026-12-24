@@ -1,5 +1,7 @@
 /* @unit 8c06bfc0-8c06c0e0 @fill NOP -round=zero -speed */
+/* Draws all rain splashes and ripples of a kind together. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 
 typedef struct {
     unsigned cmd, isp, tsp, tex, col, pad[3];
@@ -26,34 +28,40 @@ extern void *g_vec4_origin;
 
 extern void math_load_matrix_and_translate(void *, void *);
 
+#define PVR_ISP_WORD 0x8a400000
+
 void rain_body_splash_group_draw(void)
 {
     SplashGroupTask *obj;
 
-    for (;;) { break; }
+    for (;;) {
+        break;
+    } /* SHC regalloc barrier */
     obj = g_task_current;
     if (g_task_prewarming == 0) {
         union {
             unsigned u;
             unsigned char b[4];
-        } col = { 0xbbffee };
-        Header *h = g_task_sq_ptr;
+        } col = {0xbbffee};
+        Header *header = g_task_sq_ptr;
 
-        h->cmd = 0xa0800009;
-        h->isp = 0x8a400000;
-        h->tsp = obj->tsp;
-        h->tex = obj->tex;
+        header->cmd = SC_PVR_TA_SPRITE;
+        header->isp = PVR_ISP_WORD;
+        header->tsp = obj->tsp;
+        header->tex = obj->tex;
         col.b[3] = (unsigned char)(int)(g_task_light_level * 187.0f);
-        h->col = col.u;
-        h->pad[0] = 0;
-        prefetch(h);
-        g_task_sq_ptr = h + 1;
+        header->col = col.u;
+        header->pad[0] = 0;
+        prefetch(header);
+        g_task_sq_ptr = header + 1;
     }
 }
 
 void rain_splash_group_noop(void)
 {
 }
+
+#define SQ_AREA 0xe0000000
 
 void rain_ripple_group_draw(void)
 {
@@ -66,16 +74,16 @@ void rain_ripple_group_draw(void)
         unsigned rest;
         src += 26;
         *(unsigned *)0xff000038 = *(unsigned *)0xff00003c = *list >> 24;
-        dst = (unsigned *)((*list & 0x3ffffff) | 0xe0000000);
+        dst = (unsigned *)((*list & SC_SQ_ADDRESS_MASK) | SQ_AREA);
         dst[0] = src[0];
         dst[1] = src[1];
         dst[2] = src[2];
         dst[3] = src[3];
         prefetch(dst);
         dst += 8;
-        rest = 0xfc000000;
+        rest = SC_SQ_KEEP_MASK;
         rest &= *list;
-        rest |= (unsigned)dst & 0x3ffffff;
+        rest |= (unsigned)dst & SC_SQ_ADDRESS_MASK;
         *list = rest;
     }
     math_load_matrix_and_translate(&g_view_matrix, &g_vec4_origin);

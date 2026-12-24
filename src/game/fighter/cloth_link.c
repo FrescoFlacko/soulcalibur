@@ -1,5 +1,7 @@
 /* @unit 8c049350-8c049cc0 -round=zero -speed */
+/* Cloth simulation: moves one free link and turns its bone to follow. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 
 #define sub4(a, b, c) _builtin_sub4(a, b, c)
 
@@ -23,11 +25,11 @@ typedef struct {
 } Cloth;
 typedef struct {
     char unk_0000[0x414];
-    Vec3 push;
+    Vec3 wind;
     char unk_0420[0x5C0C - 0x420];
     int side;
     char unk_5C10[0x5DAC - 0x5C10];
-    Mat *bones;
+    Mat *pose_matrices;
     char unk_5DB0[0x7EAC - 0x5DB0];
     float ground_height;
 } Body;
@@ -184,177 +186,189 @@ static float normalize3(Vec4 *out, float x, float y, float z)
 L9901:
 }
 
-void cloth_update_link(Body *b, Rope *k)
+#define FORCE_KINDS    6
+#define LINK_COLLIDERS 4
+
+/* Moves one free link: turns it around its base by force and wind, keeps the tip within reach of the link it is tied
+ * to, pushes it out of the collision shapes and the ground, and limits the bend to a cone around the rest direction.
+ * The step it took becomes its speed for the next frame, and its bone matrix is turned to follow. */
+void cloth_update_link(Body *body, Rope *link)
 {
-    Vec4 acc, dir, prev, p;
-    Mat m2, rot;
-    Vec4 d, v, axis;
+    Vec4 acc, dir, prev, base;
+    Mat rest_mat, rot;
+    Vec4 next, vec, axis;
     Mat turn;
-    float ty, tz, sq, tx;
+    float target_y, target_z, reach_sq, target_x;
     int stop, i, kind;
-    float py, px, pz;
+    float base_y, base_x, base_z;
     float z, y, speed, x;
-    float len, len2;
-    Mat *parent = &b->bones[k->parent];
-    Mat *m = &b->bones[k->bone];
-    Hit **hit, *h;
+    float len, gap;
+    Mat *parent = &body->pose_matrices[link->parent];
+    Mat *bone = &body->pose_matrices[link->bone];
+    Hit **hit, *shape;
 
     ld_ext(parent);
-    ftrv(&k->at, &p);
-    px = p.x;
-    py = p.y;
-    pz = p.z;
-    k->base.x = px;
-    k->base.y = py;
-    k->base.z = pz;
-    sub4((Vec4 *)&k->tip, &p, &prev);
+    ftrv(&link->at, &base);
+    base_x = base.x;
+    base_y = base.y;
+    base_z = base.z;
+    link->base.x = base_x;
+    link->base.y = base_y;
+    link->base.z = base_z;
+    sub4((Vec4 *)&link->tip, &base, &prev);
     math_vec3_normalize(&prev);
     acc.x = acc.y = acc.z = 0.0f;
-    kind = k->force_kind;
-    if (kind < 6) stop = (*g_cloth_force_table[kind])(&d, (Joint *)&k->rest_length, k->rest_length, parent);
+    kind = link->force_kind;
+    if (kind < FORCE_KINDS) stop = (*g_cloth_force_table[kind])(&next, (Joint *)&link->rest_length,
+        link->rest_length, parent);
     else {
-        d.x = 0.0f;
-        d.y = 0.0f;
-        d.z = 0.0f;
+        next.x = 0.0f;
+        next.y = 0.0f;
+        next.z = 0.0f;
         stop = 1;
     }
-    if (k->wind != 0 && g_cloth_wind_strength > 0.0f) {
+    if (link->wind != 0 && g_cloth_wind_strength > 0.0f) {
         prev.w = 0.0f;
         len = 1.0f - fabsf(fipr(&g_cloth_state.wind, &prev));
-        d.x += g_cloth_state.wind_dir.x * len;
-        d.y += g_cloth_state.wind_dir.y * len;
-        d.z += g_cloth_state.wind_dir.z * len;
-        if (d.x == 0.0f && d.y == 0.0f && d.z == 0.0f) stop = 1;
+        next.x += g_cloth_state.wind_dir.x * len;
+        next.y += g_cloth_state.wind_dir.y * len;
+        next.z += g_cloth_state.wind_dir.z * len;
+        if (next.x == 0.0f && next.y == 0.0f && next.z == 0.0f) stop = 1;
     }
     if (stop == 0) {
-        math_vec3_cross(&v, &prev, &d);
-        len = sqrtf(dot3(&v));
-        math_vec3_cross(&d, &v, &prev);
-        math_vec3_normalize(&d);
-        acc.x = d.x * len;
-        acc.y = d.y * len;
-        acc.z = d.z * len;
+        math_vec3_cross(&vec, &prev, &next);
+        len = sqrtf(dot3(&vec));
+        math_vec3_cross(&next, &vec, &prev);
+        math_vec3_normalize(&next);
+        acc.x = next.x * len;
+        acc.y = next.y * len;
+        acc.z = next.z * len;
     }
-    ld_ext_axes(&k->speed, &acc, &k->tip, &d, k->turn_y, k->turn_x);
+    ld_ext_axes(&link->speed, &acc, &link->tip, &next, link->turn_y, link->turn_x);
     { float z, y, x;
-        x = d.x - px;
-        y = d.y - py;
-        z = d.z - pz;
+        x = next.x - base_x;
+        y = next.y - base_y;
+        z = next.z - base_z;
         if (0) z++; /* SHC regalloc barrier */
         dir.x = x;
         dir.y = y;
         dir.z = z;
     }
     math_vec3_normalize(&dir);
-    len = k->len;
-    x = dir.x * len + px;
-    y = dir.y * len + py;
-    z = dir.z * len + pz;
+    len = link->len;
+    x = dir.x * len + base_x;
+    y = dir.y * len + base_y;
+    z = dir.z * len + base_z;
     if (0) len = 0; /* SHC regalloc barrier */
-    if (k->target != 0) {
-        Target *q = k->target;
-        { float b, c, a;
-            a = x - (tx = q->tip.x); b = y - (ty = q->tip.y); c = z - (tz = q->tip.z);
-            sq = k->target_reach; sq *= sq; len2 = normalize3(&d, a, b, c); }
-        if (len2 > sq) {
+    if (link->target != 0) {
+        Target *target = link->target;
+        { float body, cosine, offset_x;
+            offset_x = x - (target_x = target->tip.x);
+            body = y - (target_y = target->tip.y);
+            cosine = z - (target_z = target->tip.z);
+            reach_sq = link->target_reach;
+            reach_sq *= reach_sq;
+            gap = normalize3(&next, offset_x, body, cosine);
+        }
+        if (gap > reach_sq) {
 
             { float z, y, x;
-                len2 = k->target_reach;
-                x = d.x * len2 + tx; x -= px;
-                y = d.y * len2 + ty; y -= py;
-                z = d.z * len2 + tz; z -= pz;
+                gap = link->target_reach;
+                x = next.x * gap + target_x; x -= base_x;
+                y = next.y * gap + target_y; y -= base_y;
+                z = next.z * gap + target_z; z -= base_z;
                 dir.x = x;
                 dir.y = y;
                 dir.z = z;
             }
             math_vec3_normalize(&dir);
-            x = dir.x * len + px;
-            y = dir.y * len + py;
-            z = dir.z * len + pz;
+            x = dir.x * len + base_x;
+            y = dir.y * len + base_y;
+            z = dir.z * len + base_z;
         }
     }
-    hit = k->hits;
-    speed = k->len * k->len;
-    d.x = x;
-    d.y = y;
-    d.z = z;
-    d.w = 0.0f;
-    v.x = k->tip.x;
-    v.y = k->tip.y;
-    v.z = k->tip.z;
-    v.w = 0.0f;
-    for (i = 4; i > 0; i--, hit++) {
-        if ((h = *hit) != 0) (*h->hit)(*hit, &d, &p, &v, speed);
+    hit = link->hits;
+    speed = link->len * link->len;
+    next.x = x;
+    next.y = y;
+    next.z = z;
+    next.w = 0.0f;
+    vec.x = link->tip.x;
+    vec.y = link->tip.y;
+    vec.z = link->tip.z;
+    vec.w = 0.0f;
+    for (i = LINK_COLLIDERS; i > 0; i--, hit++) {
+        if ((shape = *hit) != 0) (*shape->hit)(*hit, &next, &base, &vec, speed);
         else break;
     }
     {
         float x, z, y;
-        x = d.x;
-        y = d.y;
-        z = d.z;
+        x = next.x;
+        y = next.y;
+        z = next.z;
         if (g_cloth_state.ground_height > y) {
-            v.x = x;
-            v.y = g_cloth_state.ground_height;
-            v.z = z;
-            v.w = 1.0f;
-            d.x = x - px;
-            d.y = 0.0f;
-            d.z = z - pz;
-            if (math_vec3_normalize(&d) > 0.0f) {
-                d.w = 0.0f;
-                cloth_fit_length_along_dir(&v, &p, &d, (len = k->len) * len);
-                x = v.x;
-                y = v.y;
-                z = v.z;
+            vec.x = x;
+            vec.y = g_cloth_state.ground_height;
+            vec.z = z;
+            vec.w = 1.0f;
+            next.x = x - base_x;
+            next.y = 0.0f;
+            next.z = z - base_z;
+            if (math_vec3_normalize(&next) > 0.0f) {
+                next.w = 0.0f;
+                cloth_fit_length_along_dir(&vec, &base, &next, (len = link->len) * len);
+                x = vec.x;
+                y = vec.y;
+                z = vec.z;
             } else y = g_cloth_state.ground_height;
         }
-        dir.x = x - px;
-        dir.y = y - py;
-        dir.z = z - pz;
+        dir.x = x - base_x;
+        dir.y = y - base_y;
+        dir.z = z - base_z;
         math_vec3_normalize(&dir);
     }
-    if (k->cone > -1.0f) {
+    if (link->cone > -1.0f) {
         ld_ext(parent);
-        ftrv(&k->rest, &v);
+        ftrv(&link->rest, &vec);
         dir.w = 0.0f;
-        v.w = 0.0f;
-        x = fipr(&v, &dir);
-        if (k->cone > x) {
-            math_vec3_cross(&axis, &v, &dir);
+        vec.w = 0.0f;
+        x = fipr(&vec, &dir);
+        if (link->cone > x) {
+            math_vec3_cross(&axis, &vec, &dir);
             if (math_vec3_normalize(&axis) != 0.0f) {
-                { float c = k->cone, s = sqrtf(1.0f - c * c);
-                    math_mtx_rot_axis_sincos(&turn, &axis, s, c); }
+                { float cosine = link->cone, sine = sqrtf(1.0f - cosine * cosine);
+                    math_mtx_rot_axis_sincos(&turn, &axis, sine, cosine); }
                 turn.at.x = turn.at.y = turn.at.z = 0.0f;
                 ld_ext(&turn);
-                ftrv(&v, &dir);
-            } else dir = v;
+                ftrv(&vec, &dir);
+            } else dir = vec;
         }
     }
     { float z, y, x;
         if (0) parent++; /* SHC regalloc barrier */
-        x = dir.x * k->len + px;
-        y = dir.y * k->len + py;
-        z = dir.z * k->len + pz;
-        if (math_float_is_nan_payload(k->speed.x = x - k->tip.x)) k->speed.x = 0.0f;
-        if (math_float_is_nan_payload(k->speed.y = y - k->tip.y)) k->speed.y = 0.0f;
-        if (math_float_is_nan_payload(k->speed.z = z - k->tip.z)) k->speed.z = 0.0f;
+        x = dir.x * link->len + base_x;
+        y = dir.y * link->len + base_y;
+        z = dir.z * link->len + base_z;
+        if (math_float_is_nan_payload(link->speed.x = x - link->tip.x)) link->speed.x = 0.0f;
+        if (math_float_is_nan_payload(link->speed.y = y - link->tip.y)) link->speed.y = 0.0f;
+        if (math_float_is_nan_payload(link->speed.z = z - link->tip.z)) link->speed.z = 0.0f;
     }
-    math_mtx_mul_rot(&m2, parent, &k->rest);
-    m2.x.w = m2.y.w = m2.z.w = m2.at.x = m2.at.y = m2.at.z = 0.0f;
-    m2.at.w = 1.0f;
-    ld_ext_turned(&m2);
+    math_mtx_mul_rot(&rest_mat, parent, &link->rest);
+    rest_mat.x.w = rest_mat.y.w = rest_mat.z.w = rest_mat.at.x = rest_mat.at.y = rest_mat.at.z = 0.0f;
+    rest_mat.at.w = 1.0f;
+    ld_ext_turned(&rest_mat);
     dir.w = 0.0f;
     ftrv(&dir, &prev);
     math_vec3_to_angles(&dir, prev.x, prev.y, prev.z);
-    turn_matrix(&rot, (int)(dir.y * 65536.0f), (int)(dir.z * 65536.0f));
-    math_mtx_mul_rot(m, &m2, &rot);
-    if (k->twist != 0) cloth_align_link_twist(parent, (float *)m, (Joint *)&k->rest_length);
-    m->at.x = px;
-    m->at.y = py;
-    m->at.z = pz;
-    m->x.w = m->y.w = m->z.w = 0.0f;
-    m->at.w = 1.0f;
-    k->tip.x = m->x.x * k->len + px;
-    k->tip.y = m->x.y * k->len + py;
-    k->tip.z = m->x.z * k->len + pz;
+    turn_matrix(&rot, (int)(dir.y * SC_ANGLE_UNITS), (int)(dir.z * SC_ANGLE_UNITS));
+    math_mtx_mul_rot(bone, &rest_mat, &rot);
+    if (link->twist != 0) cloth_align_link_twist(parent, (float *)bone, (Joint *)&link->rest_length);
+    bone->at.x = base_x;
+    bone->at.y = base_y;
+    bone->at.z = base_z;
+    bone->x.w = bone->y.w = bone->z.w = 0.0f;
+    bone->at.w = 1.0f;
+    link->tip.x = bone->x.x * link->len + base_x;
+    link->tip.y = bone->x.y * link->len + base_y;
+    link->tip.z = bone->x.z * link->len + base_z;
 }

@@ -1,4 +1,6 @@
 /* @unit 8c0d9560-8c0d9700 -round=zero -speed */
+/* Opening: the plain gradients behind the "evil" scene and Hwang's scene. */
+#include "game/sc_ui_defs.h"
 typedef struct {
     float x, y;
     float w, h;
@@ -16,58 +18,60 @@ extern void render_gradient_box(Box *box, Colors *colors, int mode, int flags);
 extern void debug_print_stub(char *fmt, ...);
 /* float to unsigned int, as the library conversion does it */
 #define U(x) (unsigned int)(int)((x) > 2147483648.0f ? (x) + -4294967296.0f : (x))
-void opening_draw_evil_background(int t)
+void opening_draw_evil_background(int time)
 {
-    Box *b = &g_opening_gradient_box;
-    Colors *c;
+    Box *box = &g_opening_gradient_box;
+    Colors *colors;
     unsigned int color = 0xFF263042;
 
-    if (t > 240) {
-        float f;
-        unsigned int r, g, bl;
+    if (time > 240) {
+        float bright;
+        unsigned int red, green, blue;
 
-        f = 1.0f - (t - 240) * 0.008f;
-        if (f < 0.15f)
-            f = 0.15f;
-        r = U(f * 38.0f);
-        g = U(f * 48.0f);
-        bl = U(f * 66.0f);
-        color = (r << 16) + (g << 8) + bl;
+        bright = 1.0f - (time - 240) * 0.008f;
+        if (bright < 0.15f)
+            bright = 0.15f;
+        red = U(bright * 38.0f);
+        green = U(bright * 48.0f);
+        blue = U(bright * 66.0f);
+        color = (red << 16) + (green << 8) + blue;
     }
-    c = &g_opening_gradient_colors;
-    c->c[0] = color | 0xFF000000;
-    c->c[1] = color | 0xFF000000;
-    c->c[2] = color | 0xFF000000;
-    c->c[3] = color | 0xFF000000;
+    colors = &g_opening_gradient_colors;
+    colors->c[0] = color | SC_COLOR_OPAQUE;
+    colors->c[1] = color | SC_COLOR_OPAQUE;
+    colors->c[2] = color | SC_COLOR_OPAQUE;
+    colors->c[3] = color | SC_COLOR_OPAQUE;
     /* debug print, compiled out */
-    if (0) debug_print_stub(0);
-    b->x = 0.0f;
-    b->y = 0.0f;
-    b->z = 0.0001f;
-    b->w = 640.0f;
-    b->h = 480.0f;
-    render_gradient_box(b, c, 0, 0);
+    if (0)
+        debug_print_stub(0); /* SHC regalloc barrier */
+    box->x = 0.0f;
+    box->y = 0.0f;
+    box->z = 0.0001f;
+    box->w = SC_SCREEN_WIDTH_F;
+    box->h = SC_SCREEN_HEIGHT_F;
+    render_gradient_box(box, colors, SC_LIST_OPAQUE, 0);
 }
 
 void opening_draw_hwang_background(void)
 {
     unsigned int color;
-    Box *b;
-    Colors *c = &g_opening_gradient_colors;
+    Box *box;
+    Colors *colors = &g_opening_gradient_colors;
 
     /* debug print, compiled out */
-    if (0) debug_print_stub(0);
-    b = &g_opening_gradient_box;
+    if (0)
+        debug_print_stub(0); /* SHC regalloc barrier */
+    box = &g_opening_gradient_box;
     color = 0xFF0A0E1B;
-    b->x = 0.0f;
-    b->y = 0.0f;
-    b->z = 0.0001f;
-    b->w = 640.0f;
-    b->h = 480.0f;
-    c->c[0] = color;
-    c->c[1] = color;
+    box->x = 0.0f;
+    box->y = 0.0f;
+    box->z = 0.0001f;
+    box->w = SC_SCREEN_WIDTH_F;
+    box->h = SC_SCREEN_HEIGHT_F;
+    colors->c[0] = color;
+    colors->c[1] = color;
     color = 0xFF294024;
-    c->c[2] = color;
-    c->c[3] = color;
-    render_gradient_box(b, c, 0, 0);
+    colors->c[2] = color;
+    colors->c[3] = color;
+    render_gradient_box(box, colors, SC_LIST_OPAQUE, 0);
 }

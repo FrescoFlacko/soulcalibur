@@ -1,7 +1,51 @@
 /* @unit 8c0611a0-8c062500 -round=zero -speed */
+/* Controllers and keyboards: which kind is in each port, button layouts, key repeat and polling. */
+#include "game/sc_ui_defs.h"
+
+/* Dreamcast controller buttons, as the peripheral library reports them. */
+#define BUTTON_C 0x001
+#define BUTTON_Z 0x100
+#define BUTTON_Y 0x200
+#define BUTTON_X 0x400
+#define BUTTON_DIRECTIONS 0x0F0
+/* What a player did with the analog parts; the four bits of a port move down one place per port. */
+#define RIGHT_TRIGGER_HELD 0x1000
+#define LEFT_TRIGGER_HELD 0x2000
+#define STICK_USED 0x4000
+#define ROD_HELD 0x8000
+#define WAS_STICK_USED 4 /* the same bits of the frame before, for this port */
+#define WAS_ROD_HELD 8
+/* A trigger or stick must go further to count as pressed than to stay pressed. */
+#define TRIGGER_PRESS 48
+#define TRIGGER_KEEP 28
+#define STICK_PRESS 50.0f
+#define STICK_KEEP 40
+#define ROD_PRESS 90
+#define ROD_KEEP 75
+#define ROD_DIAGONAL 0.93f /* how even two axes are in a diagonal */
+#define ROD_HOLD_FRAMES -6 /* the stick is kept this long after a press */
+/* Peripheral support bits. */
+#define SUPPORT_STICK 0xc0000
+#define SUPPORT_DIRECTIONS 0x0F0
+#define SUPPORT_ABXY 0x606
+#define SUPPORT_Z 0x100
+#define KIND_MASK 63
+#define KIND_HAS_Z 128 /* pad with C and Z buttons */
+#define KEY_COUNT 152
+#define KEY_STATE_HELD 129
+#define PLAYER_PORTS 6 /* four ports and two keyboards */
+#define BUTTON_COUNT 8 /* buttons that can be assigned */
+#define FIXED_BUTTONS 0xbc00 /* Start and the directions, which cannot be assigned */
+#define FIRST_ASSIGNED_BUTTON 0x200
+#define LAST_ASSIGNED_BUTTON 4
+#define DELAY_RING_MASK 15 /* the input delay ring has 16 frames */
+#define TWIDDLE_SIZE 64
 
 extern unsigned short g_texture_twiddle_table[];
-typedef struct { char unk_000000[0x93c2a0]; char buffer[32]; } Stage;
+typedef struct {
+    char unk_000000[0x93c2a0];
+    char buffer[32];
+} Stage;
 extern Stage *g_work_ram;
 extern char *g_title_picture_data;
 extern char *g_pad_layouts[2][4], *g_stick_layouts[2][4];
@@ -16,9 +60,10 @@ extern void mem_copy_aligned(char *, int, int);
 void texture_build_twiddle_table(void)
 {
     int x, y;
-    unsigned short *p = g_texture_twiddle_table;
-    for (y = 0; y < 64; y++) {
-        for (x = 0; x < 64; x++) *p++ = texture_twiddle_index(x, y, 64);
+    unsigned short *entry = g_texture_twiddle_table;
+    for (y = 0; y < TWIDDLE_SIZE; y++) {
+        for (x = 0; x < TWIDDLE_SIZE; x++)
+            *entry++ = texture_twiddle_index(x, y, TWIDDLE_SIZE);
     }
 }
 
@@ -28,7 +73,7 @@ void title_load_picture(int file)
     int size;
     opponent_clear_style_history();
     size = archive_get_entry_size(file, 0);
-    g_title_picture_data = (char *)(((int)buffer + 31) & ~31);
+    g_title_picture_data = (char *)(((int)buffer + SC_ALIGN_32) & ~SC_ALIGN_32);
     mem_copy_aligned(g_title_picture_data, archive_get_entry(file, 0), size);
     jpeg_init_cosine_table();
     texture_build_twiddle_table();
@@ -47,14 +92,17 @@ void input_apply_button_layout(int port, int second, int layout)
         to = g_button_map_second[port];
         from = (unsigned char *)g_stick_layouts[port][layout];
     }
-    for (i = 0; i < 8; i++) *to++ = g_button_action_masks[*from++];
+    for (i = 0; i < BUTTON_COUNT; i++)
+        *to++ = g_button_action_masks[*from++];
 }
 
 char *input_get_button_layout(int port, int second, int layout)
 {
     char *map;
-    if (!second) map = g_pad_layouts[port][layout];
-    else map = g_stick_layouts[port][layout];
+    if (!second)
+        map = g_pad_layouts[port][layout];
+    else
+        map = g_stick_layouts[port][layout];
     return map;
 }
 
@@ -63,51 +111,98 @@ void input_reset_custom_layout(int port, int second)
 {
     int i;
     char *to;
-    char *to_72;
+    char *layout_end;
     if (!second) {
-        to_72 = g_pad_layouts[port][3];
+        layout_end = g_pad_layouts[port][3];
         to = g_pad_default_layout;
     } else {
-        to_72 = g_stick_layouts[port][3];
+        layout_end = g_stick_layouts[port][3];
         to = g_stick_default_layout;
     }
-    for (i = 0; i < 8; i++) *to_72++ = *to++;
+    for (i = 0; i < BUTTON_COUNT; i++)
+        *layout_end++ = *to++;
 }
 
-typedef struct { unsigned char key; unsigned short mask; } KeyMap;
-typedef struct { char unk_0000[0x5c0c]; int side; char unk_5C10[0x1c68]; unsigned short pad[4]; } Player;
+typedef struct {
+    unsigned char key;
+    unsigned short mask;
+} KeyMap;
+typedef struct {
+    char unk_0000[0x5c0c];
+    int side;
+    char unk_5C10[0x1c68];
+    unsigned short pad[4];
+} Player;
 extern int g_keyboard_player_index, g_player_button_slots[];
 extern unsigned short g_keyboard_play_button_masks[];
 extern char g_keyboard_key_states[][152];
 extern KeyMap g_keyboard_play_key_map[];
 #pragma inline(mapPad, playPad)
-static void mapPad(unsigned short *pad, int *slot, register int *keys, register int con, register int set)
+static void mapPad(unsigned short *pad, int *slot, register int *keys, register int con,
+                   register int set)
 {
-    register int raw; register int j; register unsigned short *q; register unsigned short *map; register unsigned mask; register int out;
-    if (con & 128) map = g_button_map_second[set]; else map = g_button_map[set];
+    register int raw;
+    register int j;
+    register unsigned short *button_mask;
+    register unsigned short *map;
+    register unsigned mask;
+    register int out;
+    if (con & KIND_HAS_Z)
+        map = g_button_map_second[set];
+    else
+        map = g_button_map[set];
     for (j = 3; j > 0; j--) {
-        out = *pad++; raw = out; out &= 0xbc00; q = map; mask = 0x200; for (; mask >= 4; mask >>= 1, q++) if ((int)mask & raw) out |= *q;
+        out = *pad++;
+        raw = out;
+        out &= FIXED_BUTTONS;
+        button_mask = map;
+        mask = FIRST_ASSIGNED_BUTTON;
+        for (; mask >= LAST_ASSIGNED_BUTTON; mask >>= 1, button_mask++)
+            if ((int)mask & raw)
+                out |= *button_mask;
         keys[*slot++] = out;
     }
 }
 static void playPad(register unsigned short *pad, int *slot, register int *keys)
 {
-    register int bit; int j; register unsigned short *q; register KeyMap *e; register unsigned mask; int out; register int k; register int raw;
+    register int bit;
+    int j;
+    register unsigned short *button_mask;
+    register KeyMap *key_map;
+    register unsigned mask;
+    int out;
+    register int k;
+    register int raw;
     for (j = 3, bit = 1; j > 0; j--, bit <<= 1) {
-        out = *pad++; q = g_keyboard_play_button_masks; raw = out; out &= 0xbc00;
-        for (mask = 0x200; mask >= 4; mask >>= 1, q++) if (mask & raw) out |= *q;
+        out = *pad++;
+        button_mask = g_keyboard_play_button_masks;
+        raw = out;
+        out &= FIXED_BUTTONS;
+        for (mask = FIRST_ASSIGNED_BUTTON; mask >= LAST_ASSIGNED_BUTTON; mask >>= 1, button_mask++)
+            if (mask & raw)
+                out |= *button_mask;
 
-        for (e = g_keyboard_play_key_map, k = 8; k > 0; e++, k--) if (bit & g_keyboard_key_states[g_keyboard_player_index][e->key]) out |= e->mask;
+        for (key_map = g_keyboard_play_key_map, k = 8; k > 0; key_map++, k--)
+            if (bit & g_keyboard_key_states[g_keyboard_player_index][key_map->key])
+                out |= key_map->mask;
         keys[*slot++] = out;
     }
     g_keyboard_player_index++;
 }
 /* Reads one player's buttons (or, for controller 5, the keyboard) into the three words at g_player_button_slots. */
-void input_read_player_buttons(Player *p, int con)
+void input_read_player_buttons(Player *player, int con)
 {
-    int set = p->side; register unsigned short *pad = p->pad; int *slot = g_player_button_slots;
-    if (0) { set++; set++; } /* SHC regalloc barrier */
-    if (con != 5) mapPad(pad, slot, (int *)p, con, set); else playPad(pad, slot, (int *)p);
+    int set = player->side;
+    register unsigned short *pad = player->pad;
+    int *slot = g_player_button_slots;
+    if (0) {
+        set++;
+        set++;
+    } /* SHC regalloc barrier */
+    if (con != 5)
+        mapPad(pad, slot, (int *)player, con, set);
+    else
+        playPad(pad, slot, (int *)player);
 }
 #include "game/sh4_math.h"
 
@@ -122,7 +217,8 @@ int input_identify_peripheral(char *name)
     prefetch(g_peripheral_names);
     for (i = 1; i < 7; i++) {
         if (text_has_prefix_nocase(name, g_peripheral_names[i])) {
-            if (i == 2) i |= 128;
+            if (i == 2)
+                i |= KIND_HAS_Z;
             return i;
         }
     }
@@ -131,17 +227,26 @@ int input_identify_peripheral(char *name)
 
 int input_is_name_in_first_entry(char *name)
 {
-    if (text_has_prefix_nocase(name, g_keyboard_peripheral_name[0])) return 1;
+    if (text_has_prefix_nocase(name, g_keyboard_peripheral_name[0]))
+        return 1;
     return 0;
 }
 
 typedef struct PdPeripheral PdPeripheral;
 struct PdPeripheral {
     unsigned id, support, on, off, press, release;
-    unsigned short r, l; short x1, y1, x2, y2;
-    char *name; void *extend; unsigned old; void *info;
+    unsigned short r, l;
+    short x1, y1, x2, y2;
+    char *name;
+    void *extend;
+    unsigned old;
+    void *info;
 };
-typedef struct { unsigned short held, pushed, released, repeat, last; short timer; signed char stick[4]; } PadState;
+typedef struct {
+    unsigned short held, pushed, released, repeat, last;
+    short timer;
+    signed char stick[4];
+} PadState;
 typedef struct {
     PadState pad[6];
     unsigned char kind[4];
@@ -152,7 +257,9 @@ typedef struct {
     unsigned short delay, unk_036C, pos;
     unsigned short ring[6][16];
 } PadWork;
-typedef struct { int first, second, third; } Limits;
+typedef struct {
+    int first, second, third;
+} Limits;
 extern PadWork g_system;
 extern int g_peripheral_port_ids[], g_input_frame_wraps;
 extern Limits g_input_frame_phases;
@@ -163,119 +270,194 @@ extern PdPeripheral *pdGetPeripheral(int);
 void input_init(void)
 {
     register PadWork *w = &g_system;
-    int *q;
+    int *word;
     int i;
-    register int j; register int n;
-    int *src;
-    register unsigned char *kind; register int *type; register PdPeripheral **pp;
+    register int j;
+    register int words_left;
+    int *source;
+    register unsigned char *kind;
+    register int *type;
+    register PdPeripheral **handles;
     PdPeripheral *per;
     syTmrGenSetClock(0);
     syTmrGenStart();
-    n = (SZ + 3) / 4; q = (int *)w; while (n) { *q++ = 0; n--; }
-    for (i = 0; i < 6; i++) {
-        for (j = 0; j < 16; j++) g_system.ring[i][j] = 0;
+    words_left = (SZ + 3) / 4;
+    word = (int *)w;
+    while (words_left) {
+        *word++ = 0;
+        words_left--;
     }
-    g_system.unk_036C = 0; g_system.pos = 0; g_system.delay = 0;
-    pp = w->per; type = w->type; kind = w->kind;
-    src = g_peripheral_port_ids;
+    for (i = 0; i < PLAYER_PORTS; i++) {
+        for (j = 0; j < 16; j++)
+            g_system.ring[i][j] = 0;
+    }
+    g_system.unk_036C = 0;
+    g_system.pos = 0;
+    g_system.delay = 0;
+    handles = w->per;
+    type = w->type;
+    kind = w->kind;
+    source = g_peripheral_port_ids;
     for (i = 0; i < 4; i++) {
         per = pdGetPeripheral(g_peripheral_port_ids[i]);
-        *pp++ = per; *type++ = -1; *kind++ = 0;
-
+        *handles++ = per;
+        *type++ = -1;
+        *kind++ = 0;
     }
 
-    for (n = 0; n < 2; n++) { input_reset_custom_layout(n, 0); input_reset_custom_layout(n, 128); input_apply_button_layout(n, 0, 0); input_apply_button_layout(n, 128, 0); }
+    for (words_left = 0; words_left < 2; words_left++) {
+        input_reset_custom_layout(words_left, 0);
+        input_reset_custom_layout(words_left, 128);
+        input_apply_button_layout(words_left, 0, 0);
+        input_apply_button_layout(words_left, 128, 0);
+    }
 
-    g_input_frame_wraps = 0; g_input_frame_phases.first = 1; g_input_frame_phases.second = 2; g_input_frame_phases.third = 0;
-
+    g_input_frame_wraps = 0;
+    g_input_frame_phases.first = 1;
+    g_input_frame_phases.second = 2;
+    g_input_frame_phases.third = 0;
 }
 
-typedef struct { unsigned char key; signed char rep; unsigned char mods; unsigned char down; unsigned char first; unsigned char shift; unsigned char lastDown; unsigned char last; unsigned short buttons; unsigned short unk_0A; } Out;
+typedef struct {
+    unsigned char key;
+    signed char rep;
+    unsigned char mods;
+    unsigned char down;
+    unsigned char first;
+    unsigned char shift;
+    unsigned char lastDown;
+    unsigned char last;
+    unsigned short buttons;
+    unsigned short unk_0A;
+} Out;
 extern unsigned short g_keyboard_count;
 extern unsigned char g_keyboard_ascii_table[];
 extern Out g_system_keyboard_ports[];
 extern int g_key_repeat_delay, g_key_repeat_interval;
 #define KT signed char
-typedef struct { unsigned short lo, hi; } WordPair;
+typedef struct {
+    unsigned short lo, hi;
+} WordPair;
 
 /* Updates one keyboard: marks the keys of the 6-byte report as down, runs the repeat timer, ages all 152 key states. */
-void input_update_keyboard(unsigned char *rep)
+void input_update_keyboard(unsigned char *report)
 {
     register unsigned codes;
     register KT *keys;
-    register KT *p;
-    register unsigned c;
+    register KT *key;
+    register unsigned code;
     register unsigned i;
     register unsigned bit;
     register unsigned k;
     register int down;
     register int first;
-    unsigned m;
-    register unsigned cur;
-    register int r; register int t;
-    register int z; unsigned short *w; unsigned v;
+    unsigned modifiers;
+    register unsigned repeat_key;
+    register int countdown;
+    register int unused;
+    register int z;
+    unsigned short *w;
+    unsigned v;
     int x;
-    register Out *o;
-    register signed char ch;
-    register signed char *q;
-    if (0) p++; /* SHC regalloc barrier */
-    if (0) { k++; k++; }
-    first = 0; down = first;
-    keys = ((signed char (*)[152])g_keyboard_key_states)[g_keyboard_count]; w = (unsigned short *)(rep + 2); v = w[0] | ((WordPair *)w)->hi << 16; codes = v;
+    register Out *port;
+    register signed char key_state;
+    register signed char *state;
+    if (0)
+        key++; /* SHC regalloc barrier */
+    if (0) {
+        k++;
+        k++;
+    } /* SHC regalloc barrier */
+    first = 0;
+    down = first;
+    keys = ((signed char(*)[152])g_keyboard_key_states)[g_keyboard_count];
+    w = (unsigned short *)(report + 2);
+    v = w[0] | ((WordPair *)w)->hi << 16;
+    codes = v;
     for (i = 4; i != 0; i--, codes = codes >> 8) {
-        c = codes & 255;
-    if (0) codes = (int)k; /* SHC regalloc barrier */
-        if (c > 1) {
-            k = g_keyboard_ascii_table[c];
-            p = &keys[k];
-            bit = *p; bit = (1 ^ bit) & 1;
-            down = k; if (bit) first = k;
-            bit <<= 1; bit |= 129; *p = bit;
+        code = codes & 255;
+        if (0)
+            codes = (int)k; /* SHC regalloc barrier */
+        if (code > 1) {
+            k = g_keyboard_ascii_table[code];
+            key = &keys[k];
+            bit = *key;
+            bit = (1 ^ bit) & 1;
+            down = k;
+            if (bit)
+                first = k;
+            bit <<= 1;
+            bit |= KEY_STATE_HELD;
+            *key = bit;
         }
-    if (0) k = (int)p; /* SHC regalloc barrier */
+        if (0)
+            k = (int)key; /* SHC regalloc barrier */
     }
-    p = &keys[17]; m = *rep;
-    c = 17; for (i = 8; i != 0; i--, m >>= 1, c++, p++) {
-        if (m & 1) {
-            bit = *p; bit = (1 ^ bit) & 1;
-            if (down == 0) down = c;
-            if (bit && first == 0) first = c;
-            bit <<= 1; bit |= 129; *p = bit;
+    key = &keys[17];
+    modifiers = *report;
+    code = 17;
+    for (i = 8; i != 0; i--, modifiers >>= 1, code++, key++) {
+        if (modifiers & 1) {
+            bit = *key;
+            bit = (1 ^ bit) & 1;
+            if (down == 0)
+                down = code;
+            if (bit && first == 0)
+                first = code;
+            bit <<= 1;
+            bit |= KEY_STATE_HELD;
+            *key = bit;
         }
     }
-    o = &g_system_keyboard_ports[g_keyboard_count];
-    cur = o->last;
-    o->down = down;
-    o->first = first;
-    x = 0; z = x;
+    port = &g_system_keyboard_ports[g_keyboard_count];
+    repeat_key = port->last;
+    port->down = down;
+    port->first = first;
+    x = 0;
+    z = x;
     if (first) {
-        o->rep = g_key_repeat_delay; cur = first; o->last = first;
-    } else if (down == cur) {
-        r = o->rep;
-        if (r < 0) r++;
-        else if (r > 0) r--;
-        if (r != 0) cur = z;
-        else r = g_key_repeat_interval;
-        o->rep = r;
+        port->rep = g_key_repeat_delay;
+        repeat_key = first;
+        port->last = first;
+    } else if (down == repeat_key) {
+        countdown = port->rep;
+        if (countdown < 0)
+            countdown++;
+        else if (countdown > 0)
+            countdown--;
+        if (countdown != 0)
+            repeat_key = z;
+        else
+            countdown = g_key_repeat_interval;
+        port->rep = countdown;
     } else {
-        o->last = z;
+        port->last = z;
     }
-    o->key = cur;
+    port->key = repeat_key;
     {
-        register unsigned b = z; register unsigned a; a = o->lastDown;
-        if (down == 0 && a != 0) b = a;
-        o->shift = b;
+        register unsigned repeat = z;
+        register unsigned last_down;
+        last_down = port->lastDown;
+        if (down == 0 && last_down != 0)
+            repeat = last_down;
+        port->shift = repeat;
     }
-    o->lastDown = down;
-    o->mods = *rep;
-    q = ((signed char (*)[152])g_keyboard_key_states)[g_keyboard_count]; for (i = 152; i != 0; i--) {
-        ch = *q++;
-        if (ch != 0) {
-            if (0 < ch) {
-    if (0) codes = (int)x; /* SHC regalloc barrier */
-                if (1 & ch) ch = 4; else ch = z;
-            } else ch &= 127;
-            q[-1] = ch;
+    port->lastDown = down;
+    port->mods = *report;
+    state = ((signed char(*)[152])g_keyboard_key_states)[g_keyboard_count];
+    for (i = KEY_COUNT; i != 0; i--) {
+        key_state = *state++;
+        if (key_state != 0) {
+            if (0 < key_state) {
+                if (0)
+                    codes = (int)x; /* SHC regalloc barrier */
+                if (1 & key_state)
+                    key_state = 4;
+                else
+                    key_state = z;
+            } else
+                key_state &= 127;
+            state[-1] = key_state;
         }
     }
 }
@@ -284,25 +466,33 @@ void input_update_keyboard(unsigned char *rep)
 int input_cancel_opposite_keys(int buttons, int last)
 {
     if ((buttons & 0x30) == 0x30) {
-        if (last == 30) buttons &= ~0x10;
-        else buttons &= ~0x20;
+        if (last == 30)
+            buttons &= ~0x10;
+        else
+            buttons &= ~0x20;
     }
     if ((buttons & 0xc0) == 0xc0) {
-        if (last == 28) buttons &= ~0x40;
-        else buttons &= ~0x80;
+        if (last == 28)
+            buttons &= ~0x40;
+        else
+            buttons &= ~0x80;
     }
     return buttons;
 }
 
 int input_cancel_opposite_directions(int buttons, int last)
 {
-    if ((buttons & 0x3000) == 0x3000) {
-        if (last & 0x1000) buttons &= ~0x2000;
-        else buttons &= ~0x1000;
+    if ((buttons & SC_PAD_UP_DOWN) == SC_PAD_UP_DOWN) {
+        if (last & SC_PAD_DOWN)
+            buttons &= ~SC_PAD_UP;
+        else
+            buttons &= ~SC_PAD_DOWN;
     }
-    if ((buttons & 0xc00) == 0xc00) {
-        if (last & 0x400) buttons &= ~0x800;
-        else buttons &= ~0x400;
+    if ((buttons & SC_PAD_LEFT_RIGHT) == SC_PAD_LEFT_RIGHT) {
+        if (last & SC_PAD_RIGHT)
+            buttons &= ~SC_PAD_LEFT;
+        else
+            buttons &= ~SC_PAD_RIGHT;
     }
     return buttons;
 }
@@ -315,7 +505,8 @@ int input_map_button_bits(unsigned short *table, unsigned mask)
     i = 16;
     do {
         i--;
-        if (mask & 1) result |= *table;
+        if (mask & 1)
+            result |= *table;
         mask >>= 1;
         table += 1;
     } while (i);
@@ -325,15 +516,21 @@ int input_map_button_bits(unsigned short *table, unsigned mask)
 /* How many of the 2 ports are in use. */
 int input_count_connected_pads(void)
 {
-    int i, n;
-    n = 0;
-    for (i = 0; i < 2; i++) n += g_system.kind[i] != 0;
-    return n;
+    int i, count;
+    count = 0;
+    for (i = 0; i < 2; i++)
+        count += g_system.kind[i] != 0;
+    return count;
 }
 
-typedef struct { signed char x, y, r, l; } Stick;
-typedef struct { int key, mask; } KeyBit;
-extern unsigned short g_peripheral_button_maps[][16], g_stick_angle_steps[], g_stick_direction_bits[];
+typedef struct {
+    signed char x, y, r, l;
+} Stick;
+typedef struct {
+    int key, mask;
+} KeyBit;
+extern unsigned short g_peripheral_button_maps[][16], g_stick_angle_steps[],
+    g_stick_direction_bits[];
 extern KeyBit g_keyboard_pad_key_map[];
 extern float math_atan2_turns(float, float);
 extern int abs(int);
@@ -345,231 +542,524 @@ void input_poll_peripherals(void)
 {
     register PadWork *w = &g_system;
     register PadState *pad;
-    register PdPeripheral *per;
-    PdPeripheral **pp = w->per;
+    register PdPeripheral *peripheral;
+    PdPeripheral **next_peripheral = w->per;
     register int *type = w->type;
     register unsigned char *kind = w->kind;
     unsigned i;
-    register unsigned flags; register unsigned now;
-    unsigned two; register int btn; int v2; int one;
-    now = 0;
+    register unsigned flags;
+    register unsigned result_flags;
+    unsigned two;
+    register int mapped;
+    int held;
+    int one;
+    result_flags = 0;
     flags = w->flags;
     C98 = 0;
-    for (i = 0; i < 6; i++, kind++, type++) {
-        if (0) flags = 0;
+    for (i = 0; i < PLAYER_PORTS; i++, kind++, type++) {
+        if (0)
+            flags = 0; /* SHC regalloc barrier */
         pad = &w->pad[i];
         switch (i) {
-        case 0: case 1: case 2: case 3:
-            per = *pp++;
-            if (per->id == 0 && per->extend != 0 && input_is_name_in_first_entry(per->name)) per->id = 0x76503150;
-            if (*type != per->id) {
-                register unsigned sup; unsigned m;
-                *type = per->id;
-                sup = per->support;
-                *kind = input_identify_peripheral(per->name);
-                if ((*kind & 63) == 7) {
-                    m = ((sup & 0xc0000) == 0xc0000) << 1 | ((sup & 240) == 240);
-                    if (m && (sup & 1542) == 1542) {
-                        if (m & 2) *kind = 8;
-                        if (sup & 256) *kind |= 128;
+        /* The four controller ports. */
+        case 0:
+        case 1:
+        case 2:
+        case 3:
+            peripheral = *next_peripheral++;
+            if (peripheral->id == 0 && peripheral->extend != 0 &&
+                input_is_name_in_first_entry(peripheral->name))
+                peripheral->id = 0x76503150;
+            /* A different device was plugged in: work out what it is. */
+            if (*type != peripheral->id) {
+                register unsigned support;
+                unsigned layout_kind;
+                *type = peripheral->id;
+                support = peripheral->support;
+                *kind = input_identify_peripheral(peripheral->name);
+                if ((*kind & KIND_MASK) == 7) {
+                    layout_kind = ((support & SUPPORT_STICK) == SUPPORT_STICK) << 1 |
+                                  ((support & SUPPORT_DIRECTIONS) == SUPPORT_DIRECTIONS);
+                    if (layout_kind && (support & SUPPORT_ABXY) == SUPPORT_ABXY) {
+                        if (layout_kind & 2)
+                            *kind = 8;
+                        if (support & SUPPORT_Z)
+                            *kind |= KIND_HAS_Z;
                     } else {
                         *kind = 0;
-                        if (0) *type ^= per->id;
-                        if (0) { } else { }
+                        if (0)
+                            *type ^= peripheral->id; /* SHC regalloc barrier */
+                        if (0) {
+                        } else {
+                        } /* SHC regalloc barrier */
                     }
                 }
             }
-            one = flags & 1; now >>= 4; two = flags & 2;
-            switch (*kind & 63) {
-            case 0:
-                btn = 0; *(int *)pad->stick = 0;
-                if (0) two++;
+            one = flags & 1;
+            result_flags >>= 4;
+            two = flags & 2;
+            /* Turn the device state into button bits. */
+            switch (*kind & KIND_MASK) {
+            case SC_DEVICE_NONE:
+                mapped = 0;
+                *(int *)pad->stick = 0;
+                if (0)
+                    two++; /* SHC regalloc barrier */
                 break;
-            case 1: {
-                float fx; register int on; register Stick *st; int ang; register float mag; register float fy; register unsigned short *t; register int x; register int y; register unsigned short *q; int v; register int lim;
-                v = per->on; st = (Stick *)pad->stick; on = (unsigned short)v;
-                v = per->r;
-                if (one) { if (v > 28) { on |= 1; now |= 4096; } } else if (v > 48) { on |= 1; now |= 4096; }
-                st->r = v;
-                v = per->l;
-                if (two) { if (v > 28) { on |= 256; now |= 8192; } } else if (v > 48) { on |= 256; now |= 8192; }
-                st->l = v;
-                x = per->x1; y = per->y1; st->x = x; st->y = y;
-                if (!(on & 240) || (flags & 4)) {
-                    on &= ~240;
+            case SC_DEVICE_PAD: {
+                float stick_x;
+                register int buttons_on;
+                register Stick *stick;
+                int angle;
+                register float mag;
+                register float stick_y;
+                register unsigned short *limits;
+                register int x;
+                register int y;
+                register unsigned short *direction;
+                int v;
+                register int limit;
+                v = peripheral->on;
+                stick = (Stick *)pad->stick;
+                buttons_on = (unsigned short)v;
+                /* Triggers count as buttons, with a lower limit while already held. */
+                v = peripheral->r;
+                if (one) {
+                    if (v > TRIGGER_KEEP) {
+                        buttons_on |= BUTTON_C;
+                        result_flags |= RIGHT_TRIGGER_HELD;
+                    }
+                } else if (v > TRIGGER_PRESS) {
+                    buttons_on |= BUTTON_C;
+                    result_flags |= RIGHT_TRIGGER_HELD;
+                }
+                stick->r = v;
+                v = peripheral->l;
+                if (two) {
+                    if (v > TRIGGER_KEEP) {
+                        buttons_on |= BUTTON_Z;
+                        result_flags |= LEFT_TRIGGER_HELD;
+                    }
+                } else if (v > TRIGGER_PRESS) {
+                    buttons_on |= BUTTON_Z;
+                    result_flags |= LEFT_TRIGGER_HELD;
+                }
+                stick->l = v;
+                x = peripheral->x1;
+                y = peripheral->y1;
+                stick->x = x;
+                stick->y = y;
+                /* The analog stick gives directions when the pad gives none. */
+                if (!(buttons_on & BUTTON_DIRECTIONS) || (flags & WAS_STICK_USED)) {
+                    buttons_on &= ~BUTTON_DIRECTIONS;
                     if (x || y) {
-                        fx = x; fy = y; ang = (int)(math_atan2_turns(fy, fx) * 65536.0f) & 0xffff; ang = (unsigned short)ang;
-                        x *= x; mag = fy * fy; mag += x; mag = sqrtf(mag);
-                    } else { ang = 0; mag = 0.0f; }
-                    if (0) { mag += 0.0f; mag *= 65536.0f; }
-                    if (50.0f < mag || ((flags & 4) && mag > 40)) {
-                        t = g_stick_angle_steps; q = g_stick_direction_bits; now |= 16384;
-                        lim = *t++;
-                        while (ang > lim) { lim += *t++; q++; }
-                        on |= *q;
+                        stick_x = x;
+                        stick_y = y;
+                        angle = (int)(math_atan2_turns(stick_y, stick_x) * SC_ANGLE_UNITS) & 0xffff;
+                        angle = (unsigned short)angle;
+                        x *= x;
+                        mag = stick_y * stick_y;
+                        mag += x;
+                        mag = sqrtf(mag);
+                    } else {
+                        angle = 0;
+                        mag = 0.0f;
+                    }
+                    if (0) {
+                        mag += 0.0f;
+                        mag *= 65536.0f;
+                    } /* SHC regalloc barrier */
+                    if (STICK_PRESS < mag || ((flags & WAS_STICK_USED) && mag > STICK_KEEP)) {
+                        limits = g_stick_angle_steps;
+                        direction = g_stick_direction_bits;
+                        result_flags |= STICK_USED;
+                        limit = *limits++;
+                        while (angle > limit) {
+                            limit += *limits++;
+                            direction++;
+                        }
+                        buttons_on |= *direction;
                     }
                 }
-                btn = input_map_button_bits(g_peripheral_button_maps[1], on);
-                break; }
-            case 2:
-                { unsigned v; register unsigned on; v = per->on; on = (unsigned short)v; btn = input_map_button_bits(g_peripheral_button_maps[2], on); } *(int *)pad->stick = 0;
-                if (0) flags++;
+                mapped = input_map_button_bits(g_peripheral_button_maps[1], buttons_on);
                 break;
-            case 3:
-                { register int v; unsigned on; v = per->on; on = (unsigned short)v; btn = input_map_button_bits(g_peripheral_button_maps[3], on); } *(int *)pad->stick = 0;
+            }
+            case SC_DEVICE_ARCADE_STICK: {
+                unsigned v;
+                register unsigned buttons_on;
+                v = peripheral->on;
+                buttons_on = (unsigned short)v;
+                mapped = input_map_button_bits(g_peripheral_button_maps[2], buttons_on);
+            }
+                *(int *)pad->stick = 0;
+                if (0)
+                    flags++; /* SHC regalloc barrier */
                 break;
-            case 4: {
-                register unsigned on; register Stick *st; register int v;
-                v = per->on; st = (Stick *)pad->stick; on = (unsigned short)v;
-                while (0) ;
-                v = per->r;
-                if (one) { if (v > 28) { on |= 512; now |= 4096; } } else if (v > 48) { on |= 1; now |= 4096; }
-                st->r = v;
-                v = per->l;
-                if (two) { if (v > 28) { on |= 1024; now |= 8192; } } else if (v > 48) { on |= 256; now |= 8192; }
-                if (0) i++;
-                st->l = v;
-                st->x = per->x1; st->y = per->y1;
-                btn = input_map_button_bits(g_peripheral_button_maps[1], on);
-                break; }
-            case 5:
-                if (C98 < 2) {
-                    Out *k; register int m; int bits; register signed char *keys; int old; register int n; register int mask; unsigned short *b; register KeyBit *t; register unsigned key; register unsigned bt2;
-                    input_update_keyboard(per->extend);
-                    t = g_keyboard_pad_key_map, keys = ((signed char (*)[152])g_keyboard_key_states)[C98];
-                    for (bits = 0, n = 0; n < 33; n++) { key = t->key; mask = t->mask; t++; if (1 & keys[key]) bits |= mask; }
-                    k = &g_system_keyboard_ports[C98];
-                    b = &k->buttons; old = *b;
-                    bt2 = input_cancel_opposite_keys(bits, k->last);
-                    *b = bt2;
-                    if (bt2 & 0x10000) { per->r = 128; bt2 |= 2048; } else per->r = 0;
-                    if (bt2 & 0x20000) { per->l = 128; bt2 |= 4096; } else per->l = 0;
-                    m = bt2 & ~6144; old ^= bt2;
-                    per->on = m; per->press = (unsigned)old & m; per->release = old & ~m; per->old = m;
-                    btn = input_map_button_bits(g_peripheral_button_maps[5], bt2);
-                    C98++;
-                } else btn = 0;
+            case SC_DEVICE_POPN_MUSIC: {
+                register int v;
+                unsigned buttons_on;
+                v = peripheral->on;
+                buttons_on = (unsigned short)v;
+                mapped = input_map_button_bits(g_peripheral_button_maps[3], buttons_on);
+            }
                 *(int *)pad->stick = 0;
                 break;
-            case 6: {
-                register int on; int v; int f8; register int x; int a; register unsigned y; register int ay; register int d; register Stick *st;
-                v = per->on; st = (Stick *)pad->stick; on = (unsigned short)v;
-                x = per->x2; d = st->x;
-                if (g_key_repeat_delay - pad->timer > -6 && (pad->last & 512)) x = d;
-                d ^= x; st->x = x;
-                if (d < 0) v = 0; else v = abs(x);
-                f8 = flags & 8;
-                if (f8) { if (v > 75) { on |= 1024; now |= 0x8000; } } else if (v > 90) { on |= 1024; now |= 0x8000; }
-                if (0) { now++; now++; }
-                d = st->y; x = per->y2;
-                if (g_key_repeat_delay - pad->timer > -6 && (pad->last & 256)) x = d;
-                d ^= x; st->y = x;
-                if (d < 0) ay = 0; else ay = abs(x);
+            case SC_DEVICE_RACING: {
+                register unsigned buttons_on;
+                register Stick *stick;
+                register int v;
+                v = peripheral->on;
+                stick = (Stick *)pad->stick;
+                buttons_on = (unsigned short)v;
+                while (0)
+                    ; /* SHC regalloc barrier */
+                v = peripheral->r;
+                if (one) {
+                    if (v > TRIGGER_KEEP) {
+                        buttons_on |= BUTTON_Y;
+                        result_flags |= RIGHT_TRIGGER_HELD;
+                    }
+                } else if (v > TRIGGER_PRESS) {
+                    buttons_on |= BUTTON_C;
+                    result_flags |= RIGHT_TRIGGER_HELD;
+                }
+                stick->r = v;
+                v = peripheral->l;
+                if (two) {
+                    if (v > TRIGGER_KEEP) {
+                        buttons_on |= BUTTON_X;
+                        result_flags |= LEFT_TRIGGER_HELD;
+                    }
+                } else if (v > TRIGGER_PRESS) {
+                    buttons_on |= BUTTON_Z;
+                    result_flags |= LEFT_TRIGGER_HELD;
+                }
+                if (0)
+                    i++; /* SHC regalloc barrier */
+                stick->l = v;
+                stick->x = peripheral->x1;
+                stick->y = peripheral->y1;
+                mapped = input_map_button_bits(g_peripheral_button_maps[1], buttons_on);
+                break;
+            }
+            case SC_DEVICE_KEYBOARD:
+                /* Up to two keyboards: collect the mapped keys and fill in the pad data. */
+                if (C98 < 2) {
+                    Out *k;
+                    register int direction_keys;
+                    int bits;
+                    register signed char *keys;
+                    int old;
+                    register int code;
+                    register int mask;
+                    unsigned short *buttons;
+                    register KeyBit *limits;
+                    register unsigned key;
+                    register unsigned filtered;
+                    input_update_keyboard(peripheral->extend);
+                    limits = g_keyboard_pad_key_map,
+                    keys = ((signed char(*)[152])g_keyboard_key_states)[C98];
+                    for (bits = 0, code = 0; code < 33; code++) {
+                        key = limits->key;
+                        mask = limits->mask;
+                        limits++;
+                        if (1 & keys[key])
+                            bits |= mask;
+                    }
+                    k = &g_system_keyboard_ports[C98];
+                    buttons = &k->buttons;
+                    old = *buttons;
+                    filtered = input_cancel_opposite_keys(bits, k->last);
+                    *buttons = filtered;
+                    if (filtered & 0x10000) {
+                        peripheral->r = 128;
+                        filtered |= 2048;
+                    } else
+                        peripheral->r = 0;
+                    if (filtered & 0x20000) {
+                        peripheral->l = 128;
+                        filtered |= 4096;
+                    } else
+                        peripheral->l = 0;
+                    direction_keys = filtered & ~6144;
+                    old ^= filtered;
+                    peripheral->on = direction_keys;
+                    peripheral->press = (unsigned)old & direction_keys;
+                    peripheral->release = old & ~direction_keys;
+                    peripheral->old = direction_keys;
+                    mapped = input_map_button_bits(g_peripheral_button_maps[5], filtered);
+                    C98++;
+                } else
+                    mapped = 0;
+                *(int *)pad->stick = 0;
+                break;
+            case SC_DEVICE_FISHING: {
+                register int buttons_on;
+                int v;
+                int stick_only;
+                register int x;
+                int size_x;
+                register unsigned y;
+                register int size_y;
+                register int difference;
+                register Stick *stick;
+                v = peripheral->on;
+                stick = (Stick *)pad->stick;
+                buttons_on = (unsigned short)v;
+                /* Swinging the rod sideways or up and down presses X or Y. */
+                x = peripheral->x2;
+                difference = stick->x;
+                if (g_key_repeat_delay - pad->timer > ROD_HOLD_FRAMES && (pad->last & BUTTON_Y))
+                    x = difference;
+                difference ^= x;
+                stick->x = x;
+                if (difference < 0)
+                    v = 0;
+                else
+                    v = abs(x);
+                stick_only = flags & WAS_ROD_HELD;
+                if (stick_only) {
+                    if (v > ROD_KEEP) {
+                        buttons_on |= BUTTON_X;
+                        result_flags |= ROD_HELD;
+                    }
+                } else if (v > ROD_PRESS) {
+                    buttons_on |= BUTTON_X;
+                    result_flags |= ROD_HELD;
+                }
+                if (0) {
+                    result_flags++;
+                    result_flags++;
+                } /* SHC regalloc barrier */
+                difference = stick->y;
+                x = peripheral->y2;
+                if (g_key_repeat_delay - pad->timer > ROD_HOLD_FRAMES && (pad->last & BUTTON_Z))
+                    x = difference;
+                difference ^= x;
+                stick->y = x;
+                if (difference < 0)
+                    size_y = 0;
+                else
+                    size_y = abs(x);
                 y = 0;
-                if (f8) { if (ay > 75) y = 1; } else if (ay > 90) y = 1;
+                if (stick_only) {
+                    if (size_y > ROD_KEEP)
+                        y = 1;
+                } else if (size_y > ROD_PRESS)
+                    y = 1;
                 if (y) {
-                    if (now & 8) {
-                        a = abs(st->x);
-                        if (a > ay) { if ((float)ay / (float)a < 0.93f) y = 0; }
-                        else if ((float)a / (float)ay < 0.93f) on &= ~1024;
+                    if (result_flags & 8) {
+                        size_x = abs(stick->x);
+                        if (size_x > size_y) {
+                            if ((float)size_y / (float)size_x < ROD_DIAGONAL)
+                                y = 0;
+                        } else if ((float)size_x / (float)size_y < ROD_DIAGONAL)
+                            buttons_on &= ~BUTTON_X;
                     }
-                    if (y) { on |= 512; now |= 0x8000; }
+                    if (y) {
+                        buttons_on |= BUTTON_Y;
+                        result_flags |= ROD_HELD;
+                    }
                 }
-                v = per->r; st->r = v;
-                if (one) { if (v > 28) { on |= 1; now |= 4096; } } else if (v > 48) { on |= 1; now |= 4096; }
-                st->l = 0; on &= ~256;
-                btn = input_map_button_bits(g_peripheral_button_maps[1], on);
-                break; }
-            case 7: {
-                register Stick *st; register int v;
-                st = (Stick *)pad->stick;
-                v = per->r;
-                if (one) { if (v > 28) now |= 4096; } else if (v > 48) now |= 4096;
-                st->r = v;
-                v = per->l;
-                if (two) { if (v > 28) now |= 8192; } else if (v > 48) now |= 8192;
-                st->l = v;
-                { register int v; register unsigned on; v = per->on; on = (unsigned short)v; btn = input_map_button_bits(g_peripheral_button_maps[5], on); } *(int *)pad->stick = 0;
-                if (0) now++;
-                break; }
-            case 8: {
-                register int on; float fx; register int y; int v; register Stick *st; register float mag; register int lim; int ang; register int x; register unsigned short *t; register unsigned short *q; register float fy;
-                v = per->on; st = (Stick *)pad->stick; on = (unsigned short)v;
-                if (!(per->support & 240)) on &= ~240;
-                v = per->r;
-                if (one) { if (v > 28) { on |= 1; now |= 4096; } } else if (v > 48) { on |= 1; now |= 4096; }
-                st->r = v;
-                v = per->l;
-                if (two) { if (v > 28) { on |= 256; now |= 8192; } } else if (v > 48) { on |= 256; now |= 8192; }
-                st->l = v;
-                x = per->x1; y = per->y1; st->x = x; st->y = y;
-                if (!(on & 240) || (flags & 4)) {
-                    on &= ~240;
+                v = peripheral->r;
+                stick->r = v;
+                if (one) {
+                    if (v > TRIGGER_KEEP) {
+                        buttons_on |= BUTTON_C;
+                        result_flags |= RIGHT_TRIGGER_HELD;
+                    }
+                } else if (v > TRIGGER_PRESS) {
+                    buttons_on |= BUTTON_C;
+                    result_flags |= RIGHT_TRIGGER_HELD;
+                }
+                stick->l = 0;
+                buttons_on &= ~BUTTON_Z;
+                mapped = input_map_button_bits(g_peripheral_button_maps[1], buttons_on);
+                break;
+            }
+            case SC_DEVICE_UNKNOWN: {
+                register Stick *stick;
+                register int v;
+                stick = (Stick *)pad->stick;
+                v = peripheral->r;
+                if (one) {
+                    if (v > TRIGGER_KEEP)
+                        result_flags |= RIGHT_TRIGGER_HELD;
+                } else if (v > TRIGGER_PRESS)
+                    result_flags |= RIGHT_TRIGGER_HELD;
+                stick->r = v;
+                v = peripheral->l;
+                if (two) {
+                    if (v > TRIGGER_KEEP)
+                        result_flags |= LEFT_TRIGGER_HELD;
+                } else if (v > TRIGGER_PRESS)
+                    result_flags |= LEFT_TRIGGER_HELD;
+                stick->l = v;
+                {
+                    register int v;
+                    register unsigned buttons_on;
+                    v = peripheral->on;
+                    buttons_on = (unsigned short)v;
+                    mapped = input_map_button_bits(g_peripheral_button_maps[5], buttons_on);
+                }
+                *(int *)pad->stick = 0;
+                if (0)
+                    result_flags++; /* SHC regalloc barrier */
+                break;
+            }
+            case SC_DEVICE_GENERIC_PAD: {
+                register int buttons_on;
+                float stick_x;
+                register int y;
+                int v;
+                register Stick *stick;
+                register float mag;
+                register int limit;
+                int angle;
+                register int x;
+                register unsigned short *limits;
+                register unsigned short *direction;
+                register float stick_y;
+                v = peripheral->on;
+                stick = (Stick *)pad->stick;
+                buttons_on = (unsigned short)v;
+                /* Unknown pads: ignore direction bits the device does not have. */
+                if (!(peripheral->support & SUPPORT_DIRECTIONS))
+                    buttons_on &= ~BUTTON_DIRECTIONS;
+                v = peripheral->r;
+                if (one) {
+                    if (v > TRIGGER_KEEP) {
+                        buttons_on |= BUTTON_C;
+                        result_flags |= RIGHT_TRIGGER_HELD;
+                    }
+                } else if (v > TRIGGER_PRESS) {
+                    buttons_on |= BUTTON_C;
+                    result_flags |= RIGHT_TRIGGER_HELD;
+                }
+                stick->r = v;
+                v = peripheral->l;
+                if (two) {
+                    if (v > TRIGGER_KEEP) {
+                        buttons_on |= BUTTON_Z;
+                        result_flags |= LEFT_TRIGGER_HELD;
+                    }
+                } else if (v > TRIGGER_PRESS) {
+                    buttons_on |= BUTTON_Z;
+                    result_flags |= LEFT_TRIGGER_HELD;
+                }
+                stick->l = v;
+                x = peripheral->x1;
+                y = peripheral->y1;
+                stick->x = x;
+                stick->y = y;
+                if (!(buttons_on & BUTTON_DIRECTIONS) || (flags & WAS_STICK_USED)) {
+                    buttons_on &= ~BUTTON_DIRECTIONS;
                     if (x || y) {
-                        fx = x; fy = y; ang = (int)(math_atan2_turns(fy, fx) * 65536.0f) & 0xffff; ang = (unsigned short)ang;
-                        x *= x; mag = fy * fy; mag += x; mag = sqrtf(mag);
-                    } else { ang = 0; mag = 0.0f; }
-                    if (50.0f < mag || ((flags & 4) && mag > 40)) {
-                        t = g_stick_angle_steps; q = g_stick_direction_bits; now |= 16384;
-                        lim = *t++;
-                        while (ang > lim) { lim += *t++; q++; }
-                        on |= *q;
+                        stick_x = x;
+                        stick_y = y;
+                        angle = (int)(math_atan2_turns(stick_y, stick_x) * SC_ANGLE_UNITS) & 0xffff;
+                        angle = (unsigned short)angle;
+                        x *= x;
+                        mag = stick_y * stick_y;
+                        mag += x;
+                        mag = sqrtf(mag);
+                    } else {
+                        angle = 0;
+                        mag = 0.0f;
+                    }
+                    if (STICK_PRESS < mag || ((flags & WAS_STICK_USED) && mag > STICK_KEEP)) {
+                        limits = g_stick_angle_steps;
+                        direction = g_stick_direction_bits;
+                        result_flags |= STICK_USED;
+                        limit = *limits++;
+                        while (angle > limit) {
+                            limit += *limits++;
+                            direction++;
+                        }
+                        buttons_on |= *direction;
                     }
                 }
-                btn = input_map_button_bits(g_peripheral_button_maps[5], on);
-                break; }
+                mapped = input_map_button_bits(g_peripheral_button_maps[5], buttons_on);
+                break;
+            }
             }
             break;
+        /* Ports 1 and 2 merged. */
         case 4:
-            v2 = w->pad[0].held | w->pad[1].held; btn = input_cancel_opposite_directions(v2, pad->held); *(int *)pad->stick = 0;
+            held = w->pad[0].held | w->pad[1].held;
+            mapped = input_cancel_opposite_directions(held, pad->held);
+            *(int *)pad->stick = 0;
             break;
+        /* All ports merged. */
         case 5:
-            if (0) i++;
-            v2 = w->pad[2].held | w->pad[3].held | w->pad[4].held; btn = input_cancel_opposite_directions(v2, pad->held); *(int *)pad->stick = 0;
+            if (0)
+                i++; /* SHC regalloc barrier */
+            held = w->pad[2].held | w->pad[3].held | w->pad[4].held;
+            mapped = input_cancel_opposite_directions(held, pad->held);
+            *(int *)pad->stick = 0;
             break;
         }
         {
-            register int push; register unsigned pos; int t; register unsigned short *row; unsigned old; int idx;
+            register int push;
+            register unsigned write_index;
+            int limits;
+            register unsigned short *row;
+            unsigned old;
+            int read_index;
+            /* Input delay ring, then pushed, released and repeated buttons. */
             row = g_system.ring[i];
-            pos = g_system.pos;
-            idx = (pos - g_system.delay) & 15;
-            row[idx] = btn;
-            btn = row[pos];
+            write_index = g_system.pos;
+            read_index = (write_index - g_system.delay) & DELAY_RING_MASK;
+            row[read_index] = mapped;
+            mapped = row[write_index];
             old = pad->last;
-            pad->held = btn;
-            pad->last = btn;
-            old ^= btn;
-            push = (pad->last, btn) & old;
-            pad->released = old & ~btn;
+            pad->held = mapped;
+            pad->last = mapped;
+            old ^= mapped;
+            push = (pad->last, mapped) & old;
+            pad->released = old & ~mapped;
             pad->pushed = push;
             if (push) {
                 pad->timer = g_key_repeat_delay;
-                btn = push;
-            } else if (btn) {
-                t = pad->timer;
-                if (t < 0) t++; else if (t > 0) t--;
-                if (t) btn = 0; else t = g_key_repeat_interval;
-                pad->timer = t;
+                mapped = push;
+            } else if (mapped) {
+                limits = pad->timer;
+                if (limits < 0)
+                    limits++;
+                else if (limits > 0)
+                    limits--;
+                if (limits)
+                    mapped = 0;
+                else
+                    limits = g_key_repeat_interval;
+                pad->timer = limits;
             } else {
-                t = pad->timer;
-                if (t < -1) { t++; pad->timer = t; }
+                limits = pad->timer;
+                if (limits < -1) {
+                    limits++;
+                    pad->timer = limits;
+                }
             }
-            pad->repeat = btn;
+            pad->repeat = mapped;
         }
-        if (i != 2 && i != 5) flags >>= 4;
+        if (i != 2 && i != 5)
+            flags >>= 4;
     }
-    w->flags = now;
-    v2 = g_system.pos; v2 = (v2 + 1) & 15; g_system.pos = v2;
+    /* Remember the analog states and advance the delay ring. */
+    w->flags = result_flags;
+    held = g_system.pos;
+    held = (held + 1) & DELAY_RING_MASK;
+    g_system.pos = held;
 }
 
-void input_set_key_repeat(int a, int b)
+void input_set_key_repeat(int delay, int interval)
 {
-    if (a == 0 || b == 0) {
+    if (delay == 0 || interval == 0) {
         g_key_repeat_delay = -18;
         g_key_repeat_interval = 4;
     } else {
-        g_key_repeat_delay = -a;
-        g_key_repeat_interval = b;
+        g_key_repeat_delay = -delay;
+        g_key_repeat_interval = interval;
     }
 }
 

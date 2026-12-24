@@ -1,14 +1,22 @@
 /* @unit 8c08f2a0-8c08f540 -round=zero -speed */
+/* Opening demo: a curtain of light, then the glow in a fighter's hand. */
 #include "game/stage_task.h"
+#include "game/sc_ui_defs.h"
 
-typedef struct { float x, y, z, w; } Point;
-typedef struct { float m[4][4]; } Joint;
+#define BACKDROP_DEPTH 0.001f /* behind everything else */
+
+typedef struct {
+    float x, y, z, w;
+} Point;
+typedef struct {
+    float m[4][4];
+} Joint;
 
 typedef struct {
     Point pos;
-    float size;                     /* 0x10 */
+    float size; /* 0x10 */
     union {
-        unsigned int color;         /* 0x14 */
+        unsigned int color; /* 0x14 */
         unsigned char part[4];
     } u;
 } Glow;
@@ -26,7 +34,7 @@ typedef struct {
 } Texture;
 
 typedef struct {
-    Joint joint[96], hand;          /* 0x1800 */
+    Joint joint[96], hand; /* 0x1800 */
 } Pose;
 
 typedef struct {
@@ -53,24 +61,24 @@ void demo_light_curtain_glow_update(void)
     Sprite sprite;
     Sprite *quad = &sprite;
     Point point;
-    float t, w, y, k;
+    float elapsed, w, y, k;
     float speed;
-    int time, fading, n, alpha;
+    int time, fading, since_start, alpha;
     unsigned int now;
 
-    y = parent->pos_w;             /* unused, but the original reads it */
+    y = parent->pos_w; /* unused, but the original reads it */
     task->pos_w -= 0.0035f;
     if (task->pos_w < 0.34999997f)
         task->pos_w = 0.34999997f;
     speed = task->pos_w;
     task->pos.y -= speed;
     y = task->pos.y;
-    t = (unsigned int)task->frames;
-    w = t * 0.15f + (t + 1.0f) * t * 0.00088f;
+    elapsed = (unsigned int)task->frames;
+    w = elapsed * 0.15f + (elapsed + 1.0f) * elapsed * 0.00088f;
     quad->x = -w;
     quad->y = y;
-    quad->z = 0.001f;
-    quad->width = w * 2.0f + 640.0f;
+    quad->z = BACKDROP_DEPTH;
+    quad->width = w * 2.0f + SC_SCREEN_WIDTH_F;
     quad->height = 900.0f;
     quad->texture_width = 256;
     quad->texture_height = 256;
@@ -87,12 +95,12 @@ void demo_light_curtain_glow_update(void)
     if (now >= 302 && now <= 330) {
         time = task->frames;
         if (time > 316) {
-            time -= time - 316;     /* hold at the peak */
+            time -= time - 316; /* hold at the peak */
             fading = 1;
         } else
             fading = 0;
         if (time == 302) {
-            ld_ext((float (*)[4])&g_fighter_model_bones[*player].joints->hand);
+            ld_ext((float(*)[4]) & g_fighter_model_bones[*player].joints->hand);
             point.x = 0.5f;
             point.y = point.z = 0.0f;
             point.w = 1.0f;
@@ -100,15 +108,15 @@ void demo_light_curtain_glow_update(void)
             glow->pos.w = 1.0f;
             glow->u.color = 0x00E8E8FF;
         }
-        n = time - 302;
-        glow->size += (n * 20 + 100) * 0.615f;
+        since_start = time - 302;
+        glow->size += (since_start * 20 + 100) * 0.615f;
         alpha = glow->u.part[3];
-        k = n * 0.4f;
+        k = since_start * 0.4f;
         k = k * k;
         if (!fading) {
             alpha += k + 11.0f;
-            if (alpha > 255)
-                alpha = 255;
+            if (alpha > SC_COLOR_MAX)
+                alpha = SC_COLOR_MAX;
         } else {
             alpha -= k + 11.0f;
             if (alpha < 0)

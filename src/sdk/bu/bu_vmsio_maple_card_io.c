@@ -37,12 +37,10 @@ long kdGetStatus(long device, long seqno);
 long kdIsChanged(long device);
 void kdRecognizeChanged(long device);
 long kdSetGetMediaInfo(long device, long func, long pt);
-long kdSetBlockRead(long device, long func, long pt, long phase,
-                      long block);
-long kdSetBlockWrite(long device, long func, long pt, long phase,
-                       long block, const void *src, long size);
-long kdSetGetLastError(long device, long func, long pt, long phase,
-                         long block);
+long kdSetBlockRead(long device, long func, long pt, long phase, long block);
+long kdSetBlockWrite(long device, long func, long pt, long phase, long block, const void *src,
+                     long size);
+long kdSetGetLastError(long device, long func, long pt, long phase, long block);
 long kdDevGetStorageInfo(KDS_STORAGEINFO *sinfo, const KDS_DEVICEINFO *info);
 typedef struct {
     long last_block;
@@ -109,8 +107,7 @@ void vmsfb_sleep(void);
 long vmsfs_memcmp(const unsigned char *first, const unsigned char *second);
 void vmsfs_memcpyl(void *destination, const void *source, long bytes);
 extern const long vmsio_drive_devices[8];
-extern long (*vmsio_sim_error)(long drive, long block, unsigned char *response,
-                          long *error);
+extern long (*vmsio_sim_error)(long drive, long block, unsigned char *response, long *error);
 
 void vmsio_init(void)
 {
@@ -214,22 +211,21 @@ long vmsio_block_read(long drive, long block, void *buffer)
     device = vmsio_drive_devices[drive];
     state = kdGetDevice(device);
     cursor = buffer;
-    for (count = 0, phase = 0; count < record->media->read_count;
-         count++, phase++) {
+    for (count = 0, phase = 0; count < record->media->read_count; count++, phase++) {
     retry:
         for (;;) {
             if (kdIsChanged(device)) {
                 return ((long)0xffffff30);
             }
-            sequence =
-                kdSetBlockRead(device, 0x00000002, 0, phase, block);
+            sequence = kdSetBlockRead(device, 0x00000002, 0, phase, block);
             if (sequence >= 0) {
                 break;
             }
             vmsfb_sleep();
         }
         while (1) {
-            if (kdGetStatus(device, sequence)) break;
+            if (kdGetStatus(device, sequence))
+                break;
             vmsfb_sleep();
         }
         state = kdGetDevice(device);
@@ -247,8 +243,7 @@ long vmsio_block_read(long drive, long block, void *buffer)
         default:
             return ((long)0xffffff01);
         }
-        vmsfs_memcpyl(cursor, reply + (8 + 4),
-                      record->media->read_bytes);
+        vmsfs_memcpyl(cursor, reply + (8 + 4), record->media->read_bytes);
         cursor += record->media->read_bytes;
     }
     return 0;
@@ -276,22 +271,21 @@ long vmsio_block_write(long drive, long block, const void *buffer)
     state = kdGetDevice(device);
     cursor = buffer;
     bytes = record->media->write_bytes;
-    for (count = 0, phase = 0; count < record->media->write_count;
-         count++, phase++) {
+    for (count = 0, phase = 0; count < record->media->write_count; count++, phase++) {
     retry_write:
         for (;;) {
             if (kdIsChanged(device)) {
                 return ((long)0xffffff30);
             }
-            sequence = kdSetBlockWrite(device, 0x00000002, 0, phase,
-                                       block, cursor, bytes / 4);
+            sequence = kdSetBlockWrite(device, 0x00000002, 0, phase, block, cursor, bytes / 4);
             if (sequence >= 0) {
                 break;
             }
             vmsfb_sleep();
         }
         while (1) {
-            if (kdGetStatus(device, sequence)) break;
+            if (kdGetStatus(device, sequence))
+                break;
             vmsfb_sleep();
         }
         state = kdGetDevice(device);

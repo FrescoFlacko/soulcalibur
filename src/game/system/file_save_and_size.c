@@ -1,5 +1,8 @@
 /* @unit 8c0a5dc0-8c0a6000 @fill NOP:00 -round=zero -speed */
+/* Saves files to the development host, and finds file sizes on the host or the disc. */
 #include "game/file.h"
+
+#define SECTOR_MASK 2047 /* a disc sector has 2048 bytes */
 
 extern int file_get_disc_size(char *name);
 extern int file_get_host_size(char *name);
@@ -52,7 +55,7 @@ int file_get_disc_size(char *name)
     if ((file = gdFsOpen(name, 0)) != 0) {
         gdFsGetFileSize(file, &length);
         work->size = length;
-        work->sectors = sectors = (length + 2047) >> 11;
+        work->sectors = sectors = (length + SECTOR_MASK) >> 11;
         work->rounded_size = length = sectors << 11;
         gdFsClose(file);
         work->error = 0;
@@ -70,7 +73,7 @@ int file_get_host_size(char *name)
     if (!g_system_disc_only && (file = host_file_open(name, 0)) != -1) {
         size = host_file_seek(file, 0, 2);
         g_file_work.size = size;
-        sectors = (size + 2047) >> 11;
+        sectors = (size + SECTOR_MASK) >> 11;
         g_file_work.sectors = sectors;
         g_file_work.rounded_size = sectors << 11;
         host_file_close(file);

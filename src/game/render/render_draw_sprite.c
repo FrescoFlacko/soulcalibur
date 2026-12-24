@@ -1,5 +1,34 @@
 /* @unit 8c0cbd60-8c0cc820 -round=zero -speed */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
+
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
+
+/* Draws one textured rectangle straight into the tile accelerator through the store queues.
+   render_draw_palette_sprite is the same with a colour palette.  The file also holds a matrix
+   scale and an insertion sort of (id, key) pairs. */
+
+/* The store queues take the high address bits separately. */
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+
+/* First words of a sprite header: list type, depth test, blending and texture. */
+#define HEADER_OPAQUE 0x8080000A
+#define HEADER_OPAQUE_PALETTE 0x8080008A
+#define HEADER_TRANSLUCENT 0x8280000A
+#define DEPTH_GREATER 0x88000000
+#define TEXTURE_OPAQUE 0x20B1A0C0 /* source one, target zero */
+#define TEXTURE_TRANSLUCENT 0x94B1A0C0 /* source alpha, target one minus alpha */
+#define TEXTURE_ADDRESS(tex) ((tex)->address >> 3 & 0x1FFFFF)
+
+/* Makes no code: the extra uses only weigh on the register allocator of the SHC compiler. */
+#define SHC_KEEP(temp, place) \
+    if (0) {                  \
+        temp = place;         \
+        place = temp;         \
+    }
 
 typedef struct {
     int unk_00;
@@ -27,814 +56,646 @@ extern Texture g_texture_table[];
 extern char g_sprite_texture_width_error_msg[];
 extern char g_sprite_texture_height_error_msg[];
 
-void render_draw_sprite(Sprite *q)
+/* Full alpha goes to the opaque list, anything less to the translucent list. */
+void render_draw_sprite(Sprite *sprite)
 {
-    float tu[4];
-    float tv[4];
-    int pad[1];
-    float su[4];
-    float sv[4];
+    float corner_u[4];
+    float corner_v[4];
+    int unused[1];
+    float old_u[4];
+    float old_v[4];
     int alpha;
-    register float dw;
+    register float unused_width;
     register float y;
-    Texture *tex;
-    float *u3;
-    register unsigned int rot;
+    Texture *texture;
+    float *bottom_right_u;
+    register unsigned int turns;
     register float z;
     float x;
-    int n;
-    unsigned int *head;
-    unsigned int b;
-    float w;
-    unsigned int *base;
-    float *u1;
+    int tex_index;
+    unsigned int *header;
+    unsigned int blue;
+    float width;
+    unsigned int *writers;
+    float *top_right_u;
     unsigned int color;
     float y2;
-    unsigned int r;
-    register int vs;
-    register float h;
-    float *v0;
+    unsigned int red;
+    register int tex_height;
+    register float height;
+    float *top_left_v;
     unsigned int i;
-    float *v3;
-    register unsigned int cmd;
+    float *bottom_right_v;
+    register unsigned int queue_bits;
     Vertex *v;
-    unsigned int *address;
-    float *v1;
-    int ub;
+    unsigned int *write_place;
+    float *top_right_v;
+    int u_size;
     float x2;
-    int vb;
-    float *u2;
-    float *u0;
-    register char a;
+    int v_size;
+    float *bottom_left_u;
+    float *top_left_u;
+    register char raw_alpha;
     register float bright;
-    int us;
-    unsigned int g;
-    float *v2;
-    unsigned int d0;
-    unsigned int d3;
-    unsigned int d4;
-    unsigned int d19;
-    unsigned int d20;
-    unsigned int d21;
-    register float d22;
-    float d23;
-    register float d24;
-    unsigned int k0;
-    unsigned int k1;
-    unsigned int m0;
-    unsigned int m1;
-    unsigned int m2;
-    unsigned int m3;
-    float n0;
-    float n1;
-    unsigned int p0;
-    unsigned int p1;
-    unsigned int p2;
-    unsigned int r0;
+    int tex_width;
+    unsigned int green;
+    float *bottom_left_v;
+    /* Only used in code that is never reached: */
+    unsigned int unused_rotation1, unused_format1, unused_format2, unused_place1, unused_place2,
+        unused_place3;
+    register float unused_place4;
+    float unused_place5;
+    register float unused_place6;
+    unsigned int unused_rotation3, unused_rotation2, unused_format6, unused_format7, unused_format8,
+        unused_format9;
+    float unused_format10, unused_format11;
+    unsigned int unused_format3, unused_format4, unused_format5, unused_place7;
 
-    x = q->x;
-    y = q->y;
-    z = q->z;
-    if (0) { /* SHC regalloc barrier */
-        d0 = q->rotation;
-        q->rotation = d0;
-    }
-    if (0) { /* SHC regalloc barrier */
-        k1 = q->rotation;
-        q->rotation = k1;
-    }
-    w = q->w;
-    h = q->h;
-    n = q->tex;
-    if (0) { /* SHC regalloc barrier */
-        k0 = q->rotation;
-        q->rotation = k0;
-    }
-    us = q->u;
-    vs = q->v;
-    rot = q->rotation;
-    a = q->alpha;
-    bright = q->brightness;
-    tex = &g_texture_table[n];
-    switch (us) {
+    x = sprite->x;
+    y = sprite->y;
+    z = sprite->z;
+    SHC_KEEP(unused_rotation1, sprite->rotation)
+    SHC_KEEP(unused_rotation2, sprite->rotation)
+    width = sprite->w;
+    height = sprite->h;
+    tex_index = sprite->tex;
+    SHC_KEEP(unused_rotation3, sprite->rotation)
+    tex_width = sprite->u;
+    tex_height = sprite->v;
+    turns = sprite->rotation;
+    raw_alpha = sprite->alpha;
+    bright = sprite->brightness;
+    texture = &g_texture_table[tex_index];
+    /* Texture size fields of the header: 8, 16, 32... are 0, 1, 2...; width is 3 bits up. */
+    switch (tex_width) {
     case 32:
-        ub = 16;
+        u_size = 16;
         break;
     case 64:
-        ub = 24;
+        u_size = 24;
         break;
     case 128:
-        ub = 32;
+        u_size = 32;
         break;
     case 256:
-        ub = 40;
+        u_size = 40;
         break;
     case 512:
-        ub = 48;
+        u_size = 48;
         break;
     default:
         debug_print_stub(g_sprite_texture_width_error_msg);
-        ub = 24;
+        u_size = 24;
         break;
     }
-    if (0) { /* SHC regalloc barrier */
-        d3 = tex->format;
-        tex->format = d3;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d4 = tex->format;
-        tex->format = d4;
-    }
-    switch (vs) {
+    SHC_KEEP(unused_format1, texture->format)
+    SHC_KEEP(unused_format2, texture->format)
+    switch (tex_height) {
     case 32:
-        vb = 2;
+        v_size = 2;
         break;
     case 64:
-        vb = 3;
+        v_size = 3;
         break;
     case 128:
-        vb = 4;
+        v_size = 4;
         break;
     case 256:
-        vb = 5;
+        v_size = 5;
         break;
     case 512:
-        vb = 6;
+        v_size = 6;
         break;
     default:
-        if (0) ; /* SHC regalloc barrier */
+        if (0)
+            ; /* SHC regalloc barrier */
         debug_print_stub(g_sprite_texture_height_error_msg);
-        vb = 3;
+        v_size = 3;
         break;
     }
-    if (0) { /* SHC regalloc barrier */
-        p0 = tex->format;
-        tex->format = p0;
-    }
-    if (0) { /* SHC regalloc barrier */
-        p1 = tex->format;
-        tex->format = p1;
-    }
-    if (0) { /* SHC regalloc barrier */
-        p2 = tex->format;
-        tex->format = p2;
-    }
+    SHC_KEEP(unused_format3, texture->format)
+    SHC_KEEP(unused_format4, texture->format)
+    SHC_KEEP(unused_format5, texture->format)
     if (0) { /* SHC regalloc barrier */
     } else {
     }
-    if ((base = g_vertex_buffer_desc, (alpha = (unsigned char)a) == 255)) {
-        if (0) {
-            m0 = tex->format;
-            tex->format = m0;
-            m1 = tex->format;
-            tex->format = m1;
-            m2 = tex->format;
-            tex->format = m2;
-            m3 = tex->format;
-            tex->format = m3;
-            n0 = *(float *)&tex->format;
-            *(float *)&tex->format = n0;
-            n1 = *(float *)&tex->format;
-            *(float *)&tex->format = n1;
-            dw = *(float *)&tex->format;
-            *(float *)&tex->format = dw;
-            alpha += (int)base + (ub | vb);
+    if ((writers = g_vertex_buffer_desc, (alpha = (unsigned char)raw_alpha) == SC_COLOR_MAX)) {
+        if (0) { /* SHC regalloc barrier */
+            unused_format6 = texture->format;
+            texture->format = unused_format6;
+            unused_format7 = texture->format;
+            texture->format = unused_format7;
+            unused_format8 = texture->format;
+            texture->format = unused_format8;
+            unused_format9 = texture->format;
+            texture->format = unused_format9;
+            unused_format10 = *(float *)&texture->format;
+            *(float *)&texture->format = unused_format10;
+            unused_format11 = *(float *)&texture->format;
+            *(float *)&texture->format = unused_format11;
+            unused_width = *(float *)&texture->format;
+            *(float *)&texture->format = unused_width;
+            alpha += (int)writers + (u_size | v_size);
         } else {
-            address = base;
-            if (0) {
+            write_place = writers;
+            if (0) { /* SHC regalloc barrier */
                 return;
             } else {
-                *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-                head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
-                head[0] = 0x8080000A;
-                head[1] = 0x88000000;
-                head[2] = ub | vb | 0x20B1A0C0;
-                head[3] = (tex->address >> 3 & 0x1FFFFF) | tex->format;
+                QACR0 = QACR1 = *write_place >> 24;
+                header = (unsigned int *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+                header[0] = HEADER_OPAQUE;
+                header[1] = DEPTH_GREATER;
+                header[2] = u_size | v_size | TEXTURE_OPAQUE;
+                header[3] = TEXTURE_ADDRESS(texture) | texture->format;
                 if (0) /* SHC regalloc barrier */
-                    alpha += *address;
+                    alpha += *write_place;
             }
         }
     } else {
-        address = base + 2;
-        *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-        head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
-        head[0] = 0x8280000A;
-        head[1] = 0x88000000;
-        head[2] = ub | vb | 0x94B1A0C0;
-        head[3] = (tex->address >> 3 & 0x1FFFFF) | tex->format;
+        write_place = writers + 2;
+        QACR0 = QACR1 = *write_place >> 24;
+        header = (unsigned int *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+        header[0] = HEADER_TRANSLUCENT;
+        header[1] = DEPTH_GREATER;
+        header[2] = u_size | v_size | TEXTURE_TRANSLUCENT;
+        header[3] = TEXTURE_ADDRESS(texture) | texture->format;
     }
-    prefetch(head);
-    v = (Vertex *)(head + 8);
-    if (0) { /* SHC regalloc barrier */
-        d19 = *address;
-        *address = d19;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d20 = *address;
-        *address = d20;
-    }
-    u0 = &tu[0];
+    prefetch(header);
+    v = (Vertex *)(header + 8);
+    SHC_KEEP(unused_place1, *write_place)
+    SHC_KEEP(unused_place2, *write_place)
+    /* Corners in strip order: top left, top right, bottom left, bottom right. */
+    top_left_u = &corner_u[0];
     if (0) /* SHC regalloc barrier */
-        *(unsigned int *)tv = *address;
-    if (0) { /* SHC regalloc barrier */
-        d21 = *address;
-        *address = d21;
-    }
-    *u0 = 0.0f;
-    if (0) { /* SHC regalloc barrier */
-        d22 = *(float *)address;
-        *(float *)address = d22;
-    }
-    v0 = tv + 0;
-    *v0 = 0.0f;
-    if (0) { /* SHC regalloc barrier */
-        d23 = *(float *)address;
-        *(float *)address = d23;
-    }
-    u1 = &tu[1];
-    *u1 = 1.0f;
-    v1 = &tv[1];
-    u2 = &tu[2];
-    *v1 = 0.0f;
-    *u2 = 0.0f;
-    v2 = &tv[2];
-    *v2 = 1.0f;
-    u3 = &tu[3];
-    *u3 = 1.0f;
-    v3 = &tv[3];
-    *v3 = 1.0f;
+        *(unsigned int *)corner_v = *write_place;
+    SHC_KEEP(unused_place3, *write_place)
+    *top_left_u = 0.0f;
+    SHC_KEEP(unused_place4, *(float *)write_place)
+    top_left_v = corner_v + 0;
+    *top_left_v = 0.0f;
+    SHC_KEEP(unused_place5, *(float *)write_place)
+    top_right_u = &corner_u[1];
+    *top_right_u = 1.0f;
+    top_right_v = &corner_v[1];
+    bottom_left_u = &corner_u[2];
+    *top_right_v = 0.0f;
+    *bottom_left_u = 0.0f;
+    bottom_left_v = &corner_v[2];
+    *bottom_left_v = 1.0f;
+    bottom_right_u = &corner_u[3];
+    *bottom_right_u = 1.0f;
+    bottom_right_v = &corner_v[3];
+    *bottom_right_v = 1.0f;
     if (0) /* SHC regalloc barrier */
-        *(unsigned int *)v1 = *address;
+        *(unsigned int *)top_right_v = *write_place;
     if (0) /* SHC regalloc barrier */
-        *(unsigned int *)v3 = *address;
-    if (rot) {
-        rot &= 3;
+        *(unsigned int *)bottom_right_v = *write_place;
+
+    /* Turn the picture by quarter turns: move the texture places between the corners. */
+    if (turns) {
+        turns &= 3;
         for (i = 0; i < 4; i++) {
-            su[i] = tu[i];
-            sv[i] = tv[i];
+            old_u[i] = corner_u[i];
+            old_v[i] = corner_v[i];
         }
-        switch (rot) {
+        switch (turns) {
         case 1:
         default:
-            *u0 = su[2];
-            *v0 = sv[2];
-            *u1 = su[0];
-            *v1 = sv[0];
-            *u2 = su[3];
-            *v2 = sv[3];
-            *u3 = su[1];
-            *v3 = sv[1];
+            *top_left_u = old_u[2];
+            *top_left_v = old_v[2];
+            *top_right_u = old_u[0];
+            *top_right_v = old_v[0];
+            *bottom_left_u = old_u[3];
+            *bottom_left_v = old_v[3];
+            *bottom_right_u = old_u[1];
+            *bottom_right_v = old_v[1];
             break;
         case 2:
-            *u0 = su[3];
-            *v0 = sv[3];
-            *u1 = su[2];
-            *v1 = sv[2];
-            *u2 = su[1];
-            *v2 = sv[1];
-            *u3 = su[0];
-            *v3 = sv[0];
+            *top_left_u = old_u[3];
+            *top_left_v = old_v[3];
+            *top_right_u = old_u[2];
+            *top_right_v = old_v[2];
+            *bottom_left_u = old_u[1];
+            *bottom_left_v = old_v[1];
+            *bottom_right_u = old_u[0];
+            *bottom_right_v = old_v[0];
             break;
         case 3:
-            *u0 = su[1];
-            *v0 = sv[1];
-            *u1 = su[3];
-            *v1 = sv[3];
-            *u2 = su[0];
-            *v2 = sv[0];
-            *u3 = su[2];
-            *v3 = sv[2];
+            *top_left_u = old_u[1];
+            *top_left_v = old_v[1];
+            *top_right_u = old_u[3];
+            *top_right_v = old_v[3];
+            *bottom_left_u = old_u[0];
+            *bottom_left_v = old_v[0];
+            *bottom_right_u = old_u[2];
+            *bottom_right_v = old_v[2];
             break;
         }
     }
-    if (0) { /* SHC regalloc barrier */
-        d24 = *(float *)address;
-        *(float *)address = d24;
-    }
-    r = g = b = bright * 255.0f;
-    color = r << 16 | g << 8 | b;
-    v[0].command = v[1].command = 0xE0000000;
+    SHC_KEEP(unused_place6, *(float *)write_place)
+    red = green = blue = bright * SC_COLOR_MAX_F;
+    color = red << 16 | green << 8 | blue;
+
+    /* The four corners; the last one ends the strip. */
+    v[0].command = v[1].command = SC_TA_VERTEX;
     v->x = x;
     v->y = y;
     v->z = z;
-    v->u = *u0;
-    v->v = *v0;
+    v->u = *top_left_u;
+    v->v = *top_left_v;
     v->color = alpha << 24 | color;
     prefetch(v);
     v++;
-    x2 = x + w;
+    x2 = x + width;
     v->x = x2;
     v->y = y;
     v->z = z;
-    v->u = *u1;
-    v->v = *v1;
+    v->u = *top_right_u;
+    v->v = *top_right_v;
     v->color = alpha << 24 | color;
     prefetch(v);
     v++;
-    y2 = y + h;
+    y2 = y + height;
     v->x = x;
     v->y = y2;
     v->z = z;
-    v->u = *u2;
-    v->v = *v2;
+    v->u = *bottom_left_u;
+    v->v = *bottom_left_v;
     v->color = alpha << 24 | color;
     prefetch(v);
     v++;
     v->x = x2;
     v->y = y2;
     v->z = z;
-    v->u = *u3;
-    v->v = *v3;
+    v->u = *bottom_right_u;
+    v->v = *bottom_right_v;
     v->color = alpha << 24 | color;
-    v->command = 0xF0000000;
+    v->command = SC_TA_VERTEX_END;
     prefetch(v);
     if (0) { /* SHC regalloc barrier */
-        r0 = *address;
-        *address = r0;
+        unused_place7 = *write_place;
+        *write_place = unused_place7;
     } else {
         v++;
-        cmd = 0xFC000000;
-        *address = (cmd & *address) | ((unsigned int)v & 0x3FFFFFF);
+        queue_bits = QUEUE_AREA;
+        *write_place = (queue_bits & *write_place) | ((unsigned int)v & QUEUE_OFFSET);
     }
 }
 
-void render_draw_palette_sprite(Quad *q)
+/* Like render_draw_sprite, with the palette number in the texture word. */
+void render_draw_palette_sprite(Quad *sprite)
 {
-    float tu[4];
-    float tv[4];
-    int pad[1];
-    float su[4];
-    float sv[4];
-    unsigned int d0;
-    float d1;
-    unsigned int d2;
-    unsigned int d4;
-    unsigned int d5;
-    unsigned int d6;
-    unsigned int d7;
-    unsigned int d8;
-    unsigned int d9;
-    unsigned int d10;
-    unsigned int d11;
-    register float d12;
-    register float d13;
-    unsigned int d17;
-    register float d18;
-    register float d19;
-    unsigned int d20;
-    unsigned int d21;
-    unsigned int d22;
-    unsigned int d23;
-    unsigned int d24;
-    unsigned int d25;
-    unsigned int d26;
-    unsigned int d27;
-    unsigned int d28;
-    unsigned int d29;
-    unsigned int d30;
-    unsigned int d31;
-    unsigned int d32;
-    unsigned int d33;
-    unsigned int d34;
-    unsigned int d35;
-    unsigned int d36;
-    unsigned int d37;
-    float d38;
-    unsigned int d39;
-    unsigned int d40;
+    float corner_u[4];
+    float corner_v[4];
+    int unused[1];
+    float old_u[4];
+    float old_v[4];
+    /* Only used in code that is never reached: */
+    unsigned int unused_format1;
+    float unused_format2;
+    unsigned int unused_format3, unused_place1, unused_place2, unused_place3, unused_place4,
+        unused_place5, unused_place6, unused_place7, unused_header1;
+    register float unused_header2, unused_header3;
+    unsigned int unused_place12;
+    register float unused_place13, unused_place14;
+    unsigned int unused_place15, unused_place16, unused_place17, unused_place18, unused_place19,
+        unused_place20, unused_place21, unused_place22, unused_place23, unused_place24,
+        unused_place25, unused_place26;
+    unsigned int unused_place27, unused_place28, unused_place29, unused_place30, unused_place31,
+        unused_place8;
+    float unused_place11;
+    unsigned int unused_place9, unused_place10;
     register float one;
-    unsigned int fb;
+    unsigned int palette_bits;
     register int alpha;
     register float y;
-    Texture *tex;
-    float *u3;
-    register unsigned int rot;
+    Texture *texture;
+    float *bottom_right_u;
+    register unsigned int turns;
     register float z;
     float x;
-    register int n;
-    unsigned int *head;
-    unsigned int col;
-    unsigned int b;
-    float w;
-    unsigned int *base;
-    float *u1;
+    register int tex_index;
+    unsigned int *header;
+    unsigned int corner_color;
+    unsigned int blue;
+    float width;
+    unsigned int *writers;
+    float *top_right_u;
     unsigned int color;
-    float y2;
-    unsigned int r;
-    register int vs;
-    register float h;
-    float *v0;
+    float bottom;
+    unsigned int red;
+    register int tex_height;
+    register float height;
+    float *top_left_v;
     unsigned int i;
-    float *v3;
-    register unsigned int cmd;
+    float *bottom_right_v;
+    register unsigned int queue_bits;
     Vertex *v;
-    register unsigned int *address;
-    float *v1;
-    int ub;
-    float x2;
-    int vb;
-    float *u2;
-    float *u0;
-    register char a;
+    register unsigned int *write_place;
+    float *top_right_v;
+    int u_size;
+    float right;
+    int v_size;
+    float *bottom_left_u;
+    float *top_left_u;
+    register char raw_alpha;
     register float bright;
-    register unsigned int fog;
-    register int us;
-    unsigned int g;
-    float *v2;
+    register unsigned int palette;
+    register int tex_width;
+    unsigned int green;
+    float *bottom_left_v;
 
-    x = q->x;
-    y = q->y;
-    z = q->z;
-    w = q->w;
-    h = q->h;
-    n = q->tex;
-    us = q->u;
-    vs = q->v;
-    rot = q->rotation;
-    fog = q->palette;
-    a = q->alpha;
-    bright = q->brightness;
-    tex = &g_texture_table[n];
-    r = g = b = bright * 255.0f;
-    color = r << 16 | g << 8 | b;
-    switch (us) {
+    x = sprite->x;
+    y = sprite->y;
+    z = sprite->z;
+    width = sprite->w;
+    height = sprite->h;
+    tex_index = sprite->tex;
+    tex_width = sprite->u;
+    tex_height = sprite->v;
+    turns = sprite->rotation;
+    palette = sprite->palette;
+    raw_alpha = sprite->alpha;
+    bright = sprite->brightness;
+    texture = &g_texture_table[tex_index];
+    red = green = blue = bright * SC_COLOR_MAX_F;
+    color = red << 16 | green << 8 | blue;
+    /* Texture size fields of the header: 8, 16, 32... are 0, 1, 2...; width is 3 bits up. */
+    switch (tex_width) {
     case 32:
-        ub = 16;
+        u_size = 16;
         break;
     case 64:
-        ub = 24;
+        u_size = 24;
         break;
     case 128:
-        ub = 32;
+        u_size = 32;
         break;
     case 256:
-        ub = 40;
+        u_size = 40;
         break;
     case 512:
-        ub = 48;
+        u_size = 48;
         break;
     default:
         debug_print_stub(g_sprite_texture_width_error_msg);
-        ub = 24;
+        u_size = 24;
         break;
     }
-    switch (vs) {
+    switch (tex_height) {
     case 32:
-        vb = 2;
+        v_size = 2;
         break;
     case 64:
-        vb = 3;
+        v_size = 3;
         break;
     case 128:
-        vb = 4;
+        v_size = 4;
         break;
     case 256:
-        vb = 5;
+        v_size = 5;
         break;
     case 512:
-        vb = 6;
+        v_size = 6;
         break;
     default:
         debug_print_stub(g_sprite_texture_height_error_msg);
-        vb = 3;
+        v_size = 3;
         break;
     }
-    if (0) { /* SHC regalloc barrier */
-        d0 = tex->format;
-        tex->format = d0;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d1 = *(float *)tex->format;
-        *(float *)tex->format = d1;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d2 = tex->format;
-        tex->format = d2;
-    }
-    if ((base = g_vertex_buffer_desc, (fb = fog << 21, (alpha = (unsigned char)a) == 255))) {
-        address = base;
-        if (0) {
-            alpha += a + fog + color;
-            alpha ^= fog;
+    SHC_KEEP(unused_format1, texture->format)
+    SHC_KEEP(unused_format2, *(float *)texture->format)
+    SHC_KEEP(unused_format3, texture->format)
+    if ((writers = g_vertex_buffer_desc,
+         (palette_bits = palette << 21, (alpha = (unsigned char)raw_alpha) == SC_COLOR_MAX))) {
+        write_place = writers;
+        if (0) { /* SHC regalloc barrier */
+            alpha += raw_alpha + palette + color;
+            alpha ^= palette;
         } else {
-            *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-            head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
-            head[0] = 0x8080008A;
-            head[1] = 0x88000000;
-            head[2] = ub | vb | 0x20B1A0C0;
-            head[3] = (tex->address >> 3 & 0x1FFFFF) | tex->format | fb;
+            QACR0 = QACR1 = *write_place >> 24;
+            header = (unsigned int *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+            header[0] = HEADER_OPAQUE_PALETTE;
+            header[1] = DEPTH_GREATER;
+            header[2] = u_size | v_size | TEXTURE_OPAQUE;
+            header[3] = TEXTURE_ADDRESS(texture) | texture->format | palette_bits;
             if (0) /* SHC regalloc barrier */
-                *address ^= tex->format;
+                *write_place ^= texture->format;
         }
     } else {
-        address = base + 2;
-        if (0) {
+        write_place = writers + 2;
+        if (0) { /* SHC regalloc barrier */
             if (0) /* SHC regalloc barrier */
-                *address ^= tex->format;
-            if (0) { /* SHC regalloc barrier */
-                d4 = *address;
-                *address = d4;
-            }
-            if (0) { /* SHC regalloc barrier */
-                d5 = *address;
-                *address = d5;
-            }
-            if (0) { /* SHC regalloc barrier */
-                d6 = *address;
-                *address = d6;
-            }
-            if (0) { /* SHC regalloc barrier */
-                d7 = *address;
-                *address = d7;
-            }
-            if (0) { /* SHC regalloc barrier */
-                d8 = *address;
-                *address = d8;
-            }
-            if (0) { /* SHC regalloc barrier */
-                d9 = *address;
-                *address = d9;
-            }
-            alpha += (tex->format | fb | (ub | vb)) + ((*address & 0x3FFFFFF) | 0xE0000000);
+                *write_place ^= texture->format;
+            SHC_KEEP(unused_place1, *write_place)
+            SHC_KEEP(unused_place2, *write_place)
+            SHC_KEEP(unused_place3, *write_place)
+            SHC_KEEP(unused_place4, *write_place)
+            SHC_KEEP(unused_place5, *write_place)
+            SHC_KEEP(unused_place6, *write_place)
+            alpha += (texture->format | palette_bits | (u_size | v_size)) +
+                     ((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
         } else {
-            *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-            head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
-            head[0] = 0x8280000A;
-            head[1] = 0x88000000;
-            head[2] = ub | vb | 0x94B1A0C0;
-            head[3] = (tex->address >> 3 & 0x1FFFFF) | tex->format | fb;
-            if (0) { /* SHC regalloc barrier */
-                d10 = *address;
-                *address = d10;
-            }
+            QACR0 = QACR1 = *write_place >> 24;
+            header = (unsigned int *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+            header[0] = HEADER_TRANSLUCENT;
+            header[1] = DEPTH_GREATER;
+            header[2] = u_size | v_size | TEXTURE_TRANSLUCENT;
+            header[3] = TEXTURE_ADDRESS(texture) | texture->format | palette_bits;
+            SHC_KEEP(unused_place7, *write_place)
         }
     }
-    if (0) { /* SHC regalloc barrier */
-        d11 = head[0];
-        head[0] = d11;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d12 = *(float *)&head[0];
-        *(float *)&head[0] = d12;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d13 = *(float *)&head[0];
-        *(float *)&head[0] = d13;
-    }
-    prefetch(head);
-    if (0) { /* SHC regalloc barrier */
-        d37 = *address;
-        *address = d37;
-    }
-    v = (Vertex *)(head + 8);
-    if (0) { /* SHC regalloc barrier */
-        d39 = *address;
-        *address = d39;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d40 = *address;
-        *address = d40;
-    }
-    u0 = &tu[0];
-    *u0 = 0.0f;
+    SHC_KEEP(unused_header1, header[0])
+    SHC_KEEP(unused_header2, *(float *)&header[0])
+    SHC_KEEP(unused_header3, *(float *)&header[0])
+    prefetch(header);
+    SHC_KEEP(unused_place8, *write_place)
+    v = (Vertex *)(header + 8);
+    SHC_KEEP(unused_place9, *write_place)
+    SHC_KEEP(unused_place10, *write_place)
+    /* Corners in strip order: top left, top right, bottom left, bottom right. */
+    top_left_u = &corner_u[0];
+    *top_left_u = 0.0f;
     if (0) /* SHC regalloc barrier */
-        *(unsigned int *)u0 = *address;
-    if (0) { /* SHC regalloc barrier */
-        d38 = *(float *)address;
-        *(float *)address = d38;
-    }
-    v0 = &tv[0];
-    *v0 = 0.0f;
+        *(unsigned int *)top_left_u = *write_place;
+    SHC_KEEP(unused_place11, *(float *)write_place)
+    top_left_v = &corner_v[0];
+    *top_left_v = 0.0f;
     one = 1.0f;
-    u1 = &tu[1];
-    *u1 = one;
-    v1 = &tv[1];
-    u2 = &tu[2];
-    *v1 = 0.0f;
-    *u2 = 0.0f;
-    v2 = &tv[2];
+    top_right_u = &corner_u[1];
+    *top_right_u = one;
+    top_right_v = &corner_v[1];
+    bottom_left_u = &corner_u[2];
+    *top_right_v = 0.0f;
+    *bottom_left_u = 0.0f;
+    bottom_left_v = &corner_v[2];
     if (0) /* SHC regalloc barrier */
-        *(unsigned int *)v2 = *address;
-    *v2 = one;
-    u3 = &tu[3];
-    *u3 = one;
-    v3 = &tv[3];
-    *v3 = one;
-    if (0) { /* SHC regalloc barrier */
-        d17 = *address;
-        *address = d17;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d18 = *(float *)address;
-        *(float *)address = d18;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d19 = *(float *)address;
-        *(float *)address = d19;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d20 = *address;
-        *address = d20;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d21 = *address;
-        *address = d21;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d22 = *address;
-        *address = d22;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d23 = *address;
-        *address = d23;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d24 = *address;
-        *address = d24;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d25 = *address;
-        *address = d25;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d26 = *address;
-        *address = d26;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d27 = *address;
-        *address = d27;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d28 = *address;
-        *address = d28;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d29 = *address;
-        *address = d29;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d30 = *address;
-        *address = d30;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d31 = *address;
-        *address = d31;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d32 = *address;
-        *address = d32;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d33 = *address;
-        *address = d33;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d34 = *address;
-        *address = d34;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d35 = *address;
-        *address = d35;
-    }
-    if (0) { /* SHC regalloc barrier */
-        d36 = *address;
-        *address = d36;
-    }
+        *(unsigned int *)bottom_left_v = *write_place;
+    *bottom_left_v = one;
+    bottom_right_u = &corner_u[3];
+    *bottom_right_u = one;
+    bottom_right_v = &corner_v[3];
+    *bottom_right_v = one;
+    SHC_KEEP(unused_place12, *write_place)
+    SHC_KEEP(unused_place13, *(float *)write_place)
+    SHC_KEEP(unused_place14, *(float *)write_place)
+    SHC_KEEP(unused_place15, *write_place)
+    SHC_KEEP(unused_place16, *write_place)
+    SHC_KEEP(unused_place17, *write_place)
+    SHC_KEEP(unused_place18, *write_place)
+    SHC_KEEP(unused_place19, *write_place)
+    SHC_KEEP(unused_place20, *write_place)
+    SHC_KEEP(unused_place21, *write_place)
+    SHC_KEEP(unused_place22, *write_place)
+    SHC_KEEP(unused_place23, *write_place)
+    SHC_KEEP(unused_place24, *write_place)
+    SHC_KEEP(unused_place25, *write_place)
+    SHC_KEEP(unused_place26, *write_place)
+    SHC_KEEP(unused_place27, *write_place)
+    SHC_KEEP(unused_place28, *write_place)
+    SHC_KEEP(unused_place29, *write_place)
+    SHC_KEEP(unused_place30, *write_place)
+    SHC_KEEP(unused_place31, *write_place)
     if (0) /* SHC regalloc barrier */
-        address++;
-    if (rot) {
-        rot &= 3;
+        write_place++;
+
+    /* Turn the picture by quarter turns: move the texture places between the corners. */
+    if (turns) {
+        turns &= 3;
         for (i = 0; i < 4; i++) {
-            su[i] = tu[i];
-            sv[i] = tv[i];
+            old_u[i] = corner_u[i];
+            old_v[i] = corner_v[i];
         }
-        switch (rot) {
+        switch (turns) {
         case 1:
         default:
-            *u0 = su[2];
-            *v0 = sv[2];
-            *u1 = su[0];
-            *v1 = sv[0];
-            *u2 = su[3];
-            *v2 = sv[3];
-            *u3 = su[1];
-            *v3 = sv[1];
+            *top_left_u = old_u[2];
+            *top_left_v = old_v[2];
+            *top_right_u = old_u[0];
+            *top_right_v = old_v[0];
+            *bottom_left_u = old_u[3];
+            *bottom_left_v = old_v[3];
+            *bottom_right_u = old_u[1];
+            *bottom_right_v = old_v[1];
             break;
         case 2:
-            *u0 = su[3];
-            *v0 = sv[3];
-            *u1 = su[2];
-            *v1 = sv[2];
-            *u2 = su[1];
-            *v2 = sv[1];
-            *u3 = su[0];
-            *v3 = sv[0];
+            *top_left_u = old_u[3];
+            *top_left_v = old_v[3];
+            *top_right_u = old_u[2];
+            *top_right_v = old_v[2];
+            *bottom_left_u = old_u[1];
+            *bottom_left_v = old_v[1];
+            *bottom_right_u = old_u[0];
+            *bottom_right_v = old_v[0];
             break;
         case 3:
-            *u0 = su[1];
-            *v0 = sv[1];
-            *u1 = su[3];
-            *v1 = sv[3];
-            *u2 = su[0];
-            *v2 = sv[0];
-            *u3 = su[2];
-            *v3 = sv[2];
+            *top_left_u = old_u[1];
+            *top_left_v = old_v[1];
+            *top_right_u = old_u[3];
+            *top_right_v = old_v[3];
+            *bottom_left_u = old_u[0];
+            *bottom_left_v = old_v[0];
+            *bottom_right_u = old_u[2];
+            *bottom_right_v = old_v[2];
             break;
         }
     }
-    v[0].command = v[1].command = 0xE0000000;
+
+    /* The four corners; the last one ends the strip. */
+    v[0].command = v[1].command = SC_TA_VERTEX;
     v->x = x;
     v->y = y;
     v->z = z;
-    v->u = *u0;
-    v->v = *v0;
-    col = color;
-    col |= alpha << 24;
-    v->color = col;
+    v->u = *top_left_u;
+    v->v = *top_left_v;
+    corner_color = color;
+    corner_color |= alpha << 24;
+    v->color = corner_color;
     prefetch(v);
     v++;
-    x2 = x + w;
-    v->x = x2;
+    right = x + width;
+    v->x = right;
     v->y = y;
     v->z = z;
-    v->u = *u1;
-    v->v = *v1;
-    v->color = col;
+    v->u = *top_right_u;
+    v->v = *top_right_v;
+    v->color = corner_color;
     prefetch(v);
     v++;
-    y2 = y + h;
+    bottom = y + height;
     v->x = x;
-    v->y = y2;
+    v->y = bottom;
     v->z = z;
-    v->u = *u2;
-    v->v = *v2;
-    v->color = col;
+    v->u = *bottom_left_u;
+    v->v = *bottom_left_v;
+    v->color = corner_color;
     prefetch(v);
     v++;
-    v->x = x2;
-    v->y = y2;
+    v->x = right;
+    v->y = bottom;
     v->z = z;
-    v->u = *u3;
-    v->v = *v3;
-    v->color = col;
-    v->command = 0xF0000000;
+    v->u = *bottom_right_u;
+    v->v = *bottom_right_v;
+    v->color = corner_color;
+    v->command = SC_TA_VERTEX_END;
     prefetch(v);
     v++;
-    cmd = 0xFC000000;
-    *address = (cmd & *address) | ((unsigned int)v & 0x3FFFFFF);
+    queue_bits = QUEUE_AREA;
+    *write_place = (queue_bits & *write_place) | ((unsigned int)v & QUEUE_OFFSET);
 }
 
 typedef struct {
     float m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23, m30, m31, m32, m33;
 } MtxF;
 
-void math_matrix_scale_all(MtxF *m, float s)
+/* Scale the three axes and the position; the fourth column stays. */
+void math_matrix_scale_all(MtxF *matrix, float scale)
 {
-    m->m00 *= s;
-    m->m10 *= s;
-    m->m20 *= s;
-    m->m01 *= s;
-    m->m11 *= s;
-    m->m21 *= s;
-    m->m02 *= s;
-    m->m12 *= s;
-    m->m22 *= s;
-    m->m30 *= s;
-    m->m31 *= s;
-    m->m32 *= s;
+    matrix->m00 *= scale;
+    matrix->m10 *= scale;
+    matrix->m20 *= scale;
+    matrix->m01 *= scale;
+    matrix->m11 *= scale;
+    matrix->m21 *= scale;
+    matrix->m02 *= scale;
+    matrix->m12 *= scale;
+    matrix->m22 *= scale;
+    matrix->m30 *= scale;
+    matrix->m31 *= scale;
+    matrix->m32 *= scale;
 }
 
-int math_sort_int_pairs(SortItem *a, int n, int desc)
+/* Insertion sort by unsigned key.  Only returns a value for lists of one item or none. */
+int math_sort_int_pairs(SortItem *items, int count, int descending)
 {
-    SortItem tmp;
-    SortItem *p, *q;
-    SortItem *r;
-    SortItem *t;
-    int i, k;
+    SortItem hold;
+    SortItem *low, *high;
+    SortItem *mark;
+    SortItem *spare;
+    int i, swap;
 
-    if (n < 2)
+    if (count < 2)
         return 1;
-    for (r = a, i = 0, t = &tmp; i < n - 1; i++, r++) {
-        p = r;
-        q = r + 1;
+    for (mark = items, i = 0, spare = &hold; i < count - 1; i++, mark++) {
+        low = mark;
+        high = mark + 1;
         do {
-            if (desc == 0)
-                k = p->key < q->key;
+            if (descending == 0)
+                swap = low->key < high->key;
             else
-                k = p->key > q->key;
-            if (!k)
+                swap = low->key > high->key;
+            if (!swap)
                 break;
             else {
-                t->key = p->key;
-                t->id = p->id;
-                p->key = q->key;
-                p->id = q->id;
-                q->key = t->key;
-                q->id = t->id;
-                p--;
-                q--;
+                spare->key = low->key;
+                spare->id = low->id;
+                low->key = high->key;
+                low->id = high->id;
+                high->key = spare->key;
+                high->id = spare->id;
+                low--;
+                high--;
             }
-        }
-        while (q != a) ;
+        } while (high != items);
     }
 }

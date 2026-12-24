@@ -1,20 +1,29 @@
 /* @unit 8c0af220-8c0af300 -round=zero -speed */
+/* Starts the shower of sparks of a hit. */
 
-typedef struct { float unk_00[12]; float x, y, z, w; } Mtx;
-typedef struct { float x, y, z; } Vec;
-typedef struct { char unk_0000[0x5BA4]; Vec rot; } Fighter;
+typedef struct {
+    float unk_00[12];
+    float x, y, z, w;
+} Mtx;
+typedef struct {
+    float x, y, z;
+} Vec;
+typedef struct {
+    char unk_0000[0x5BA4];
+    Vec rot;
+} Fighter;
 
 typedef struct Node {
     struct Node *prev, *next;
     int unk_08[8];
-} Node;                             /* 0x28 bytes */
+} Node; /* 0x28 bytes */
 
 typedef struct {
     Node *free;
     Node *used;
     Node *tail;
     Node node[64];
-    Fighter *fighter;               /* 0xA0C */
+    Fighter *fighter; /* 0xA0C */
     Mtx matrix;
     Mtx second;
     int count;

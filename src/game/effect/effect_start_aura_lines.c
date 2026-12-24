@@ -1,18 +1,25 @@
 /* @unit 8c0b36a0-8c0b3810 -round=zero -speed */
+/* Starts the lines of light of an aura. */
 
-typedef struct { float m[3][4]; float x, y, z, w; } Mtx;
+typedef struct {
+    float m[3][4];
+    float x, y, z, w;
+} Mtx;
 
 typedef struct Node {
     struct Node *prev, *next;
     int unk_08[9];
-} Node;                             /* 0x2C bytes */
+} Node; /* 0x2C bytes */
 
-typedef struct { int unk_00[3]; int count; } Part;
+typedef struct {
+    int unk_00[3];
+    int count;
+} Part;
 
 typedef struct {
     char unk_0000[0x5920];
     int part;
-    Part parts[8];                  /* 0x5924 */
+    Part parts[8]; /* 0x5924 */
 } Fighter;
 
 typedef struct {
@@ -20,13 +27,13 @@ typedef struct {
     Node *used;
     Node *tail;
     Node node[64];
-    Fighter *fighter;               /* 0xB0C */
+    Fighter *fighter; /* 0xB0C */
     Part *part;
     Mtx matrix;
     int still;
     int look;
     int node_count;
-    int count;                      /* 0xB60 */
+    int count; /* 0xB60 */
     int active;
 } Effect;
 

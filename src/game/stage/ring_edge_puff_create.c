@@ -1,5 +1,7 @@
 /* @unit 8c088780-8c088980 -round=zero -speed */
+/* Creates the puff where something crosses the ring's edge. */
 #include "game/stage_task.h"
+#include "game/sc_gameplay_defs.h"
 
 typedef struct {
     int unk_000[8];
@@ -29,7 +31,10 @@ typedef struct {
     float frame_time;
 } Effect;
 
-typedef struct { int unk_00[7]; unsigned int address; } Texture;
+typedef struct {
+    int unk_00[7];
+    unsigned int address;
+} Texture;
 
 extern Task *task_create(int group, int priority, void (*update)(void), char *name);
 extern int rand(void);
@@ -40,9 +45,21 @@ extern char k_task_name_ring_edge_puff[], g_smoke_puff_images[];
 
 #define ABS(x) ((x) < 0 ? -(x) : (x))
 
+#define SCALE_LEAST 0.9f
+#define SCALE_RANGE 0.2f
+#define WIDTH_LEAST 100
+#define WIDTH_SCALE 0.615f
+#define HEIGHT_LEAST 100
+#define HEIGHT_SCALE 0.615f
+#define FRAME_TIME 15.99f
+#define PVR_ISP_WORD 0x8A400000
+#define PVR_TSP_WORD 0x8491A0ED
+#define PVR_TEXTURE_WORD 0x2EC00000
+
 void ring_edge_puff_create(Vec3 *position, Vec3 *facing, Vec3 *speed)
 {
-    Task *task = task_create(2, 1, ring_edge_puff_update, k_task_name_ring_edge_puff);
+    Task *task = task_create(SC_TASK_KIND_SPRITE_FACING, 1, ring_edge_puff_update,
+                             k_task_name_ring_edge_puff);
     Effect *work;
     Texture *texture;
     float scale;
@@ -50,7 +67,7 @@ void ring_edge_puff_create(Vec3 *position, Vec3 *facing, Vec3 *speed)
     if (task) {
         texture = &g_effect_glow_texture;
         work = (Effect *)(task + 1);
-        scale = 0.9f + RANDOM(0.2f);
+        scale = SCALE_LEAST + RANDOM(SCALE_RANGE);
         task->pos.x = position->x;
         task->pos.y = position->y;
         task->pos.z = position->z;
@@ -58,21 +75,21 @@ void ring_edge_puff_create(Vec3 *position, Vec3 *facing, Vec3 *speed)
         work->speed_x = task->pos.x * 0.001f - speed->x * scale * (facing->x > 0 ? 1.0f : -1.0f);
         work->speed_y = speed->y * scale;
         work->speed_z = _builtin_fabsf(task->pos.z * 0.001f) - speed->z * scale;
-        work->width = ((rand() & 127) + 100) * 0.615f;
-        work->height = ((rand() & 127) + 100) * 0.615f;
+        work->width = ((rand() & SC_ROLL_128) + WIDTH_LEAST) * WIDTH_SCALE;
+        work->height = ((rand() & SC_ROLL_128) + HEIGHT_LEAST) * HEIGHT_SCALE;
         work->scale_x = 1.0f;
         work->scale_y = 1.0f;
         work->unk_030 = 1.99f;
         work->unk_034 = 2;
-        work->flip = rand() & 3;
+        work->flip = rand() & SC_ROLL_4;
         work->unk_038 = 1;
         work->packet = &work->parameter;
         work->images = g_smoke_puff_images;
-        work->frame_time = 15.99f;
-        work->parameter = 0xA0800009;
-        work->isp = 0x8A400000;
-        work->tsp = 0x8491A0ED;
-        work->tcw = 0x2EC00000 | ((texture->address >> 3) & 0x1FFFFF);
+        work->frame_time = FRAME_TIME;
+        work->parameter = SC_PVR_TA_SPRITE;
+        work->isp = PVR_ISP_WORD;
+        work->tsp = PVR_TSP_WORD;
+        work->tcw = PVR_TEXTURE_WORD | ((texture->address >> 3) & SC_PVR_TEXTURE_ADDRESS);
         work->color = -1;
     }
 }

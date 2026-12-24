@@ -186,9 +186,8 @@ Sint32 sdSndMemAllocateBank(Sint32 id, Sint8 no, Sint32 adr, Sint32 size)
         loc = &wrk->bank.fx_prg;
         break;
     case 0x57504653:
-        if (no >= one)
-            {
-range:
+        if (no >= one) {
+        range:
             ret = 0x8000003;
             goto end;
         }

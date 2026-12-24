@@ -129,13 +129,13 @@ DC_INLINE void _builtin_nop(void)
 
 DC_INLINE float _builtin_fabsf(float x)
 {
-    return __builtin_fabsf(x);              /* FABS */
+    return __builtin_fabsf(x); /* FABS */
 }
 
 DC_INLINE float _builtin_sqrtf(float x)
 {
     float r;
-    __asm__("fsqrt %0" : "=f"(r) : "0"(x));    /* FSQRT, correctly rounded */
+    __asm__("fsqrt %0" : "=f"(r) : "0"(x)); /* FSQRT, correctly rounded */
     return r;
 }
 
@@ -152,7 +152,7 @@ DC_INLINE void _builtin_fsca(int angle, float *sine, float *cosine)
 DC_INLINE float _builtin_fsrra(float x)
 {
     float r;
-    __asm__("fsrra %0" : "=f"(r) : "0"(x));    /* FSRRA, 1/sqrt approximation */
+    __asm__("fsrra %0" : "=f"(r) : "0"(x)); /* FSRRA, 1/sqrt approximation */
     return r;
 }
 
@@ -214,7 +214,9 @@ DC_INLINE float _builtin_fipr(float *vec1, float *vec2)
     register float b1 __asm__("fr9") = vec2[1];
     register float b2 __asm__("fr10") = vec2[2];
     register float b3 __asm__("fr11") = vec2[3];
-    __asm__("fipr fv4,fv8" : "+f"(b3) : "f"(a0), "f"(a1), "f"(a2), "f"(a3), "f"(b0), "f"(b1), "f"(b2));
+    __asm__("fipr fv4,fv8"
+            : "+f"(b3)
+            : "f"(a0), "f"(a1), "f"(a2), "f"(a3), "f"(b0), "f"(b1), "f"(b2));
     return b3;
 }
 
@@ -263,7 +265,8 @@ DC_INLINE void _builtin_mtrx4mul(float (*input)[4], float (*output)[4])
 
 DC_INLINE void _builtin_sub4(float *left, float *right, float *output)
 {
-    float x = left[0] - right[0], y = left[1] - right[1], z = left[2] - right[2], w = left[3] - right[3];
+    float x = left[0] - right[0], y = left[1] - right[1], z = left[2] - right[2],
+          w = left[3] - right[3];
     output[3] = w;
     output[2] = z;
     output[1] = y;
@@ -272,7 +275,8 @@ DC_INLINE void _builtin_sub4(float *left, float *right, float *output)
 
 DC_INLINE void _builtin_add4(float *left, float *right, float *output)
 {
-    float x = left[0] + right[0], y = left[1] + right[1], z = left[2] + right[2], w = left[3] + right[3];
+    float x = left[0] + right[0], y = left[1] + right[1], z = left[2] + right[2],
+          w = left[3] + right[3];
     output[3] = w;
     output[2] = z;
     output[1] = y;
@@ -297,17 +301,17 @@ DC_INLINE void _builtin_st_ext(float (*matrix)[4])
 /* Leaves two values in the first two float argument registers, as SHC's code happens to. opening_update calls
  * camera_apply_smoothed without its two rates, so the last task's leftovers decide how fast the opening's camera eases
  * (FIXUPS in tools/dc_gcc_prepare.py). Last in its function: nothing after it may work with floats. */
-#define DC_LEAVE(first, second) \
-    do { \
-        float dc_first = (first), dc_second = (second); \
-        register float dc_fr4 __asm__("fr4") = dc_first; \
-        register float dc_fr5 __asm__("fr5") = dc_second; \
+#define DC_LEAVE(first, second)                            \
+    do {                                                   \
+        float dc_first = (first), dc_second = (second);    \
+        register float dc_fr4 __asm__("fr4") = dc_first;   \
+        register float dc_fr5 __asm__("fr5") = dc_second;  \
         __asm__ volatile("" : : "f"(dc_fr4), "f"(dc_fr5)); \
     } while (0)
-#define DC_LEAVE_FIRST(first) \
-    do { \
+#define DC_LEAVE_FIRST(first)                           \
+    do {                                                \
         register float dc_fr4 __asm__("fr4") = (first); \
-        __asm__ volatile("" : : "f"(dc_fr4)); \
+        __asm__ volatile("" : : "f"(dc_fr4));           \
     } while (0)
 
 /* ---- variadic functions ----
@@ -317,7 +321,11 @@ DC_INLINE void _builtin_st_ext(float (*matrix)[4])
    (macro or already-expanded statement) here. With -mrenesas gcc passes the anonymous
    arguments on the stack exactly as SHC does, __builtin_va_list is a plain pointer to the
    first of them, and the units' own va_arg macros keep walking it 4 bytes at a time. */
-#define __dc_va_start(ap, last) \
-    ((void)((ap) = ({ __builtin_va_list __dc_va; __builtin_va_start(__dc_va, last); (char *)__dc_va; })))
+#define __dc_va_start(ap, last)                    \
+    ((void)((ap) = ({                              \
+                __builtin_va_list __dc_va;         \
+                __builtin_va_start(__dc_va, last); \
+                (char *)__dc_va;                   \
+            })))
 
 #endif /* DC_MACHINE_H */

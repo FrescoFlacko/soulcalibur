@@ -1523,7 +1523,7 @@ FIXUPS = {
                   '{\n        extern float dc_pose_time;\n        dc_pose_time = time;\n    }\n    body = g_pose_frame_bones;',
                   'for pose_unpack_weapon')],
     0x8C04B86A: [('cloth_build_weapon_links(actor)', 'cloth_build_weapon_links(actor, given)', 'r5 still holds the parameter')],
-    0x8C04CC28: [('*m = 1.0f;\nm -= 4;', 'm -= 4;\n    m[3] = 1.0f;',
+    0x8C04CC28: [('*m = 1.0f;\n    m -= 4;', 'm -= 4;\n    m[3] = 1.0f;',
                   'the last corner goes one word past the matrix: over the saved registers in a tighter frame')],
     0x8C05C520: [('Work *v, *w;', 'Work *v = WORK, *w = WORK;', 'SHC works out the element to store to first')],
     0x8C0632BE: [(END, '    DC_LEAVE(y0, x0);\n}', LEFT)],

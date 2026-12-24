@@ -1,12 +1,12 @@
 /* Scene tasks at 8c0d6d40-8c0fdf40: the shared state, the fighters, the selection slots and the sprites. */
-#ifndef BAND6_SCENE_H
-#define BAND6_SCENE_H
+#ifndef GAME_OPENING_SETUP_H
+#define GAME_OPENING_SETUP_H
 
 #include "game/raw_access.h"
 
 typedef struct {
     char pad_000[0x1D4];
-    char *pose_matrices;                  /* bone matrices: 0x100, 0x1840 */
+    char *pose_matrices; /* bone matrices: 0x100, 0x1840 */
 } FighterModel;
 
 typedef struct Fighter {
@@ -250,8 +250,8 @@ typedef struct Task {
     int state;
     char pad_18[0x38 - 0x18];
     int param;
-    int frames;                     /* frames run */
-} Task;                             /* the work area follows it */
+    int frames; /* frames run */
+} Task; /* the work area follows it */
 
 #define TASK_FRAMES(t) (*(unsigned int *)&(t)->frames)
 
@@ -305,7 +305,7 @@ typedef struct {
     float brightness;
     unsigned int rotation;
     char alpha;
-} Quad;                             /* render_draw_palette_sprite draws it */
+} Quad; /* render_draw_palette_sprite draws it */
 
 typedef struct {
     float x, y, z;
@@ -315,10 +315,10 @@ typedef struct {
     float brightness;
     unsigned int rotation;
     char alpha;
-} Sprite;                           /* render_draw_sprite draws it */
+} Sprite; /* render_draw_sprite draws it */
 
-extern int g_opening_scene_order[];         /* scene order: which character each stage shows */
-extern int g_opening_scene_def_ids[];         /* character to SceneDef */
+extern int g_opening_scene_order[]; /* scene order: which character each stage shows */
+extern int g_opening_scene_def_ids[]; /* character to SceneDef */
 extern SceneDef g_opening_scene_table[];
 extern int g_system_fighter_draw_mode[];
 extern signed char g_character_body_parts_kind[];
@@ -326,10 +326,12 @@ extern Fighter g_fighters[];
 extern CameraState g_camera_state;
 extern SceneState g_opening_state;
 extern SceneCamera g_render_state;
-extern Task *g_task_current;         /* the running task */
-extern SceneWork *g_task_current_work;    /* its work area */
+extern Task *g_task_current; /* the running task */
+extern SceneWork *g_task_current_work; /* its work area */
 
-#define DEBUG_LOG if (0) debug_log_stub     /* compiled out, but it still keeps the call before it from being a tail call */
+#define DEBUG_LOG \
+    if (0)        \
+    debug_log_stub /* compiled out, but it still keeps the call before it from being a tail call */
 
 #define SEL (s->slot[s->cur])
 

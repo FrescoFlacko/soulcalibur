@@ -1,5 +1,8 @@
 /* @unit 8c02d900-8c0305c0 -round=zero -speed */
+/* Loads a fighter's body, motion and weapon files, then poses and draws it. Also pose overlays, foot pins and
+   costume colours. */
 #include "game/battle.h"
+#include "game/sc_gameplay_defs.h"
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
@@ -36,12 +39,39 @@ extern void model_set_look_target(int id, int on, Vec4 *v);
 extern int move_get_motion_number(Fighter *f, int v);
 extern int move_get_motion_pack(Fighter *f, int v);
 extern int motion_get_pack_count(int pack);
-extern void pose_evaluate_blend(int a, int b, int c, int d, float e, float f, float g, float h, Fighter *p, int n);
+extern void pose_evaluate_blend(int a, int b, int c, int d, float e, float f, float g, float h,
+                                Fighter *p, int n);
 extern void weapon_update_form(Fighter *f);
 extern float math_wrap_half_turn(float x);
 extern void face_update(Fighter *f);
 void fighter_invalidate_weapon_file(Fighter *f);
 
+/* Drawing. Some stages make a fighter that drops below the floor darker, and hide it further down. */
+#define SHADE_WINTER_CASTLE 48
+#define SHADE_CITY_OF_WATER 12
+#define HIDE_DEPTH (-5.0f)
+#define SHADE_MAX 255
+#define SHADE_START (-1.0f)
+#define SHADE_DEPTH_FADING 2.5f
+#define SHADE_DEPTH 3.5f
+
+/* Bits of a fighter's draw flags; 1 alone draws everything. */
+#define DRAW_BODY 2
+#define DRAW_WEAPON 4
+#define DRAW_SHADOWS 8
+#define DRAW_BODY_MODE_2 16
+#define DRAW_WEAPON_MODE_2 32
+#define DRAW_SHADOW_MODE_1 64
+#define DRAW_MODE_INFERNO 3
+#define EYE_HEIGHT 1.7f
+#define LOOK_REPEATS 16
+#define FULL_ALPHA 255
+#define WEAPON_VARIANT_START 3
+#define FINAL_ARCADE_STAGE 7
+#define INFERNO_ARCADE_STAGE 6
+
+/* Gets both fighters ready to be drawn: how strong their shadows and tints are on this stage and height, which draw
+ * mode each eye, body and weapon pass uses, then the helper bones, cloth and pad vibration. */
 void fighter_draw_all(void)
 {
     Fighter *f = g_fighters;
@@ -50,31 +80,32 @@ void fighter_draw_all(void)
     int eye_l, eye_r, brow_l, brow_r;
     int i;
 
+    /* What the stage does with a fighter that drops below the floor. */
     fade = 0;
     shade = 0;
-    if (g_system.play_kind == 1) {
+    if (g_system.play_kind == SC_PLAY_IN_GAME) {
         switch (g_match.stage_base_index) {
-        case 3:
-        case 7:
-        case 9:
-        case 10:
-        case 11:
-        case 13:
-        case 16:
-        case 18:
+        case SC_STAGE_HARBOR_OF_SOULS:
+        case SC_STAGE_PROVING_GROUNDS:
+        case SC_STAGE_CITY_OF_WATER:
+        case SC_STAGE_PALGAEA_SHRINE:
+        case SC_STAGE_EMPERORS_GARDEN:
+        case SC_STAGE_COLOSSEUM:
+        case SC_STAGE_ROW_ADRIAN:
+        case SC_STAGE_ROW_KUNPAETKU_SHRINE:
             fade = 1;
-        case 1:
-        case 2:
-        case 4:
-        case 5:
-        case 6:
-        case 12:
-        case 15:
+        case SC_STAGE_TAKAMATSU_CASTLE:
+        case SC_STAGE_HOKO_TEMPLE:
+        case SC_STAGE_MONEY_PIT:
+        case SC_STAGE_EURYDICE_SHRINE:
+        case SC_STAGE_OSTRHEINSBURG_CASTLE:
+        case SC_STAGE_WATER_LABYRINTH:
+        case SC_STAGE_VALENTINE_MANSION:
             shade = 1;
             break;
-        case 8:
-        case 14:
-        case 17:
+        case SC_STAGE_SILK_ROAD_RUINS:
+        case SC_STAGE_CHAOS:
+        case SC_STAGE_ROW_MAZE_OF_THE_DEAD:
             break;
             break; /* unreachable: only moves the compiler's scratch register choice */
         }
@@ -82,11 +113,11 @@ void fighter_draw_all(void)
         default:
             level = 0;
             break;
-        case 16:
-            level = 48;
+        case SC_STAGE_TAKAMATSU_CASTLE_WINTER:
+            level = SHADE_WINTER_CASTLE;
             break;
-        case 9:
-            level = 12;
+        case SC_STAGE_CITY_OF_WATER:
+            level = SHADE_CITY_OF_WATER;
             break;
         }
     }
@@ -102,51 +133,60 @@ void fighter_draw_all(void)
         if (f->hidden)
             hits = -1;
         switch (g_system.mode) {
-        case 71:
-        case 47:
-        case 15:
+        case SC_MODE_OPENING:
+        case SC_MODE_OPENING_THEATER:
+        case SC_MODE_CHARACTER_SELECT:
             break;
         default:
-            if (fade && f->root_matrix->y < -5.0f)
+            if (fade && f->root_matrix->y < HIDE_DEPTH)
                 hits = -1;
             if (shade) {
-                int rest = 255 - level;
-                int v;
+                int rest = SHADE_MAX - level;
+                int shade_alpha;
 
                 if (fade)
-                    v = (int)((float)rest * MIN(MAX(0.0f, -f->root_matrix->y + -1.0f), 2.5f) / 2.5f);
+                    shade_alpha =
+                        (int)((float)rest *
+                              MIN(MAX(0.0f, -f->root_matrix->y + SHADE_START), SHADE_DEPTH_FADING) /
+                              SHADE_DEPTH_FADING);
                 else
-                    v = (int)((float)rest * MIN(MAX(0.0f, -f->root_matrix->y + -1.0f), 3.5f) / 3.5f);
-                g_render_state.skin[f->player_number].alpha = v + level;
+                    shade_alpha =
+                        (int)((float)rest *
+                              MIN(MAX(0.0f, -f->root_matrix->y + SHADE_START), SHADE_DEPTH) /
+                              SHADE_DEPTH);
+                g_render_state.skin[f->player_number].alpha = shade_alpha + level;
             } else {
                 g_render_state.skin[f->player_number].alpha = level;
             }
             break;
         }
-        if (f->character.i_5C30 == 19) {
+        /* Inferno has draw modes of his own. */
+        if (f->character.i_5C30 == SC_CHAR_INFERNO) {
             if (f->costume != 2)
                 eye_l = 2;
             else
-                eye_l = 3;
+                eye_l = DRAW_MODE_INFERNO;
             eye_r = 1;
             brow_r = 0;
         } else {
             eye_l = 1;
             eye_r = 1;
-            if ((hits & 16) || (side & 1))
+            if ((hits & DRAW_BODY_MODE_2) || (side & 1))
                 eye_l = 2;
-            if ((hits & 32) || (side & 2))
+            if ((hits & DRAW_WEAPON_MODE_2) || (side & 2))
                 eye_r = 2;
         }
         {
-            Model *m = &g_fighter_models[i];
+            Model *model = &g_fighter_models[i];
 
-            m->body_shadow_mode.b_0199 = m->weapon_shadow_mode.b_019B = m->body_draw_mode.b_0198 = m->weapon_draw_mode.b_019A = 0;
+            model->body_shadow_mode.b_0199 = model->weapon_shadow_mode.b_019B =
+                model->body_draw_mode.b_0198 = model->weapon_draw_mode.b_019A = 0;
         }
         if (f->active) {
             Model *p;
-            int t;
+            int shadow_mode;
 
+            /* The draw flags pick the passes: 2 body, 4 weapon, 8 shadows. */
             if (g_match.replay_recording)
                 replay_record_fighter(f);
             switch ((p = &g_fighter_models[i], hits)) {
@@ -166,39 +206,41 @@ void fighter_draw_all(void)
                 }
                 break;
             default:
-                if (hits & 64)
-                    t = 1;
+                if (hits & DRAW_SHADOW_MODE_1)
+                    shadow_mode = 1;
                 else
-                    t = 2;
-                if (hits & 2) {
+                    shadow_mode = 2;
+                if (hits & DRAW_BODY) {
                     p->body_draw_mode.b_0198 = eye_l;
-                    if (hits & 8)
-                        g_fighter_models[i].body_shadow_mode.b_0199 = t;
+                    if (hits & DRAW_SHADOWS)
+                        g_fighter_models[i].body_shadow_mode.b_0199 = shadow_mode;
                 }
-                if (hits & 4) {
+                if (hits & DRAW_WEAPON) {
                     g_fighter_models[i].weapon_draw_mode.b_019A = eye_r;
-                    if (hits & 8)
-                        g_fighter_models[i].weapon_shadow_mode.b_019B = t;
+                    if (hits & DRAW_SHADOWS)
+                        g_fighter_models[i].weapon_shadow_mode.b_019B = shadow_mode;
                 }
                 break;
             }
-            if (hits != 4)
+            if (hits != DRAW_WEAPON)
                 pose_update_helper_bones(i);
             cloth_update(f);
             vibration_update(f);
-            if (0) /* dead reference: keeps p on the stack */
-                t = p->unk_0000;
+            if (0) /* SHC regalloc barrier: keeps p on the stack */
+                shadow_mode = p->unk_0000;
         }
-next:
+    next:
         g_system.hits[i] = 0;
     }
     if (g_system.effects_on)
         effect_update_all();
 }
 
+/* Poses a fighter for this frame: chooses what the head looks at in this scene, blends the current motion with the
+ * one before it, and works out the heading and body angle that follow from the pose. */
 void fighter_update_pose(Fighter *f)
 {
-    float s, c;
+    float sine, cosine;
     int side = f->side;
     int i;
 
@@ -209,33 +251,33 @@ void fighter_update_pose(Fighter *f)
         pose_clear_limb_goals(f);
     f->last_look_mode = f->look_mode;
     switch (g_match.scene) {
-    case 20:
-        fsca((int)(f->angle * 65536.0f), &s, &c);
-        f->look.y = 1.7f;
-        f->look.x = s + f->root_matrix->x;
-        f->look.z = c + f->root_matrix->z;
+    case SC_SCENE_HELD_POSE:
+        fsca((int)(f->angle * SC_ANGLE_UNITS), &sine, &cosine);
+        f->look.y = EYE_HEIGHT;
+        f->look.x = sine + f->root_matrix->x;
+        f->look.z = cosine + f->root_matrix->z;
         break;
-    case 6:
-    case 25:
-    case 16:
-    case 3:
+    case SC_SCENE_CHALLENGER:
+    case SC_SCENE_CHALLENGER_AFTER_KO:
+    case SC_SCENE_NAME_ENTRY:
+    case SC_SCENE_GAME_OVER:
         f->look = *(Vec4 *)&g_camera_position.x;
         break;
-    case 4:
-    case 0:
+    case SC_SCENE_INTRO_BOTH:
+    case SC_SCENE_READY:
         f->look = *(Vec4 *)&f->opponent->pose_matrices[2].cur.x;
-        for (i = 0; i < 16; i++)
+        for (i = 0; i < LOOK_REPEATS; i++)
             model_set_look_target(side, f->last_look_mode, &f->look);
         break;
-    case 15:
-    case 10:
+    case SC_SCENE_PROFILE:
+    case SC_SCENE_INTRO_INFERNO:
         break;
     default:
         f->look = *(Vec4 *)&f->opponent->pose_matrices[2].cur.x;
         break;
     }
-    f->model->look_offset = (int)((f->look_offset_a + f->look_offset_b) * 65536.0f);
-    if (g_match.scene != 23) {
+    f->model->look_offset = (int)((f->look_offset_a + f->look_offset_b) * SC_ANGLE_UNITS);
+    if (g_match.scene != SC_SCENE_REPLAY) {
         int from, to;
         float time, rate;
 
@@ -251,13 +293,14 @@ void fighter_update_pose(Fighter *f)
             from = f->motion_pack;
             time = f->frame;
         }
-        if (g_match.scene == 20) {
+        if (g_match.scene == SC_SCENE_HELD_POSE) {
             rate = 0.0f;
             to = f->motion_id;
             from = f->motion_pack;
             time = f->frame;
         }
-        pose_evaluate_blend(f->motion_pack, f->motion_id, from, to, f->frame, time, rate, f->pose_blend, f, f->pose_blend_source.i_7AE8);
+        pose_evaluate_blend(f->motion_pack, f->motion_id, from, to, f->frame, time, rate,
+                            f->pose_blend, f, f->pose_blend_source.i_7AE8);
         weapon_update_form(f);
     }
     f->pose_updates++;
@@ -316,28 +359,47 @@ void fighter_invalidate_weapon_file(Fighter *f)
 int fighter_uses_final_stage_weapon(Fighter *f)
 {
     switch (g_match.rule) {
-    case 1:
-    case 2:
-        if (f->character.i_5C30 == 13 && g_match.is_versus == 0 && g_match.stage_number == 7)
+    case SC_RULE_ARCADE:
+    case SC_RULE_TIME_ATTACK:
+        if (f->character.i_5C30 == SC_CHAR_XIANGHUA && g_match.is_versus == 0 &&
+            g_match.stage_number == FINAL_ARCADE_STAGE)
             return 1;
         break;
     }
     return 0;
 }
 
-typedef struct { char unk_00[16]; int r, g, b; char unk_1C[12]; char path[88]; } PathWork;
+typedef struct {
+    char unk_00[16];
+    int r, g, b;
+    char unk_1C[12];
+    char path[88];
+} PathWork;
 extern PathWork g_scratch_work;
 extern char g_body_file_name[], g_move_file_name[], g_weapon_file_name[];
-extern char k_fmt_human_file_name[], k_str_fighter_gdrom_dir[], k_fmt_motion_file_name[], k_fmt_weapon_file_name[], k_fmt_set_character_dress_log[];
+extern char k_fmt_human_file_name[], k_str_fighter_gdrom_dir[], k_fmt_motion_file_name[],
+    k_fmt_weapon_file_name[], k_fmt_set_character_dress_log[];
 extern char *g_body_file_dirs[], *g_motion_file_dirs[], *g_weapon_file_dirs[];
 extern Who g_character_setup_table[];
 extern Body g_character_info_table[];
 extern signed char g_character_body_parts_kind[];
 /* What is loaded for one player. A mark says that the data after it is whole. */
-typedef struct { int mark[1]; char data[0x29FFC]; } BodyArea;
-typedef struct { int mark[2]; char data[0x237FF8]; } MoveArea;
-typedef struct { BodyArea body; MoveArea move; } Area;
-typedef struct { char file[0x2C8000]; Area area[2]; } Memory;
+typedef struct {
+    int mark[1];
+    char data[0x29FFC];
+} BodyArea;
+typedef struct {
+    int mark[2];
+    char data[0x237FF8];
+} MoveArea;
+typedef struct {
+    BodyArea body;
+    MoveArea move;
+} Area;
+typedef struct {
+    char file[0x2C8000];
+    Area area[2];
+} Memory;
 extern Memory *g_work_ram;
 extern int g_file_loaded_size;
 
@@ -404,11 +466,11 @@ int fighter_load(int side, int who, int dress, int move)
 
     f->active = 1;
     g_system.fighter_shade[side] = 0;
-    g_system.fighter_alpha[side] = 255;
-    if (g_system.mode != 44) {
-        if (g_system.mode == 22 || g_system.demo_kind) {
-            if (f->character.i_5C30 == 16)
-                f->weapon_variant = 3;
+    g_system.fighter_alpha[side] = FULL_ALPHA;
+    if (g_system.mode != SC_MODE_ENBU_THEATER_INIT) {
+        if (g_system.mode == SC_MODE_ENBU_INIT || g_system.demo_kind) {
+            if (f->character.i_5C30 == SC_CHAR_EDGE_MASTER)
+                f->weapon_variant = WEAPON_VARIANT_START;
             else
                 f->weapon_variant = dress & 1;
         }
@@ -434,7 +496,7 @@ int fighter_load_files(int side, int who, int dress, int move)
         kind = f->moveset;
     if (!fighter_load_motion_file(side, kind) || sys->load_error)
         return 0;
-    if (sys->demo_kind == -1)
+    if (sys->demo_kind == SC_DEMO_ENBU)
         kind = f->style;
     if (!fighter_load_weapon_file(side, kind, f->weapon_variant) || sys->load_error)
         return 0;
@@ -443,22 +505,58 @@ int fighter_load_files(int side, int who, int dress, int move)
     return 1;
 }
 
+/* Marks and keys in work RAM that tell whether a loaded file is still there. */
+#define BODY_MARK 0x55470296
+#define MOTION_MARK 0x98765432
+#define WEAPON_MARK 0xfeda7650
+#define BODY_KEY_DEMO 0x123456
+#define MOTION_KEY_DEMO 0x1234567
+#define BODY_KEY_SKIN_OVERRIDE 128
+#define BODY_KEY_COSTUME_SHIFT 8
+#define WEAPON_KEY_COSTUME_SHIFT 16
+#define VOLDO_WESTERN_COSTUME 3
+
+/* The archives. One has ten files for each character: the costumes, the motion file, then the weapons. */
+#define CHARACTER_ARCHIVE 3
+#define EXTRA_MOTION_ARCHIVE 4
+#define FILES_PER_CHARACTER 10
+#define MOTION_FILE 4
+#define FIRST_WEAPON_FILE 5
+#define FIRST_EXTRA_MOTION 64
+#define BODY_ENTRY_FACE 3
+#define BODY_ENTRY_TEXTURES 5
+#define BODY_ENTRY_VMU 6
+#define SPECIAL_MOTION_SOURCE 3
+#define SPECIAL_MOTION_FILE 153
+#define PACKED_PARTS 5
+#define PART_THROW_CAMERA 3
+#define PART_SHOT_TABLE 4
+#define WEAPON_WORK_OFFSET 0x140000
+#define BUILD_TYPE_KAERU 9
+#define BUILD_TYPE_YOTO 7
+#define ALIGN_32 31
+#define COSTUME_SKIN_OVERRIDE 0x80000000
+#define COSTUME_MASK 15
+
+/* Loads the body file of a character and costume (model, shadow, voices, cloth, face, VMU picture) unless it is in
+ * memory already. The bytes come from the disc archive or, with a file source set, from a loose file. Returns 0 when
+ * the load was interrupted. */
 int fighter_load_body_file(int side, int who, int dress)
 {
     Fighter *f = &g_fighters[side];
-    int key = dress << 8 | who;
+    int key = dress << BODY_KEY_COSTUME_SHIFT | who;
     int *mark, *p;
     int buf, end;
 
     if (g_system.skin_override[side])
-        key |= 128;
-    if (g_system.demo_kind == -1)
-        key = 0x123456;
+        key |= BODY_KEY_SKIN_OVERRIDE;
+    if (g_system.demo_kind == SC_DEMO_ENBU)
+        key = BODY_KEY_DEMO;
     mark = &g_work_ram->area[side].body.mark[0];
     p = mark;
     p++;
     buf = align_up_32((int)g_work_ram->file);
-    if (*mark != 0x55470296)
+    if (*mark != BODY_MARK)
         f->body_file_key = -1;
     if (f->body_file_key == key) {
         f->body_load_status = 2;
@@ -470,16 +568,16 @@ int fighter_load_body_file(int side, int who, int dress)
     switch (g_system.region) {
     case 1:
     case 2:
-        if (who == 5 && dress == 1)
-            dress = 3;
+        if (who == SC_CHAR_VOLDO && dress == 1)
+            dress = VOLDO_WESTERN_COSTUME;
         break;
     }
     if (!g_system.body_file_source[f->side]) {
-        who = (who - 1) * 10 + dress;
+        who = (who - 1) * FILES_PER_CHARACTER + dress;
         g_system.body_load_done[side] = 0;
         if (bgm_is_playing())
             bgm_toggle_pause();
-        archive_read_file(3, who, 0, buf, 0, &g_system.body_load_done[side]);
+        archive_read_file(CHARACTER_ARCHIVE, who, 0, buf, 0, &g_system.body_load_done[side]);
         while (!g_system.body_load_done[side]) {
             if (game_poll_load_interrupt()) {
                 f->body_load_status = 0;
@@ -496,12 +594,12 @@ int fighter_load_body_file(int side, int who, int dress)
     sound_load_fighter_voice_bank(f, archive_get_entry(buf, 1), archive_get_entry_size(buf, 1));
     pose_init_bone_offsets(f);
     end = cloth_setup_body_links(f, (int)p);
-    face_load(f, archive_get_entry(buf, 3));
-    vmu_lcd_load_fighter_face(f, archive_get_entry(buf, 6));
-    effect_load_boss_textures(f, archive_get_entry(buf, 5), end);
+    face_load(f, archive_get_entry(buf, BODY_ENTRY_FACE));
+    vmu_lcd_load_fighter_face(f, archive_get_entry(buf, BODY_ENTRY_VMU));
+    effect_load_boss_textures(f, archive_get_entry(buf, BODY_ENTRY_TEXTURES), end);
     fighter_setup_look_limits(f, f->profile);
     g_system.body_unpacked_size[side] = end - (int)mark;
-    *mark = 0x55470296;
+    *mark = BODY_MARK;
     f->body_file_key = key;
     f->body_load_status = 1;
     return 1;
@@ -515,11 +613,13 @@ char *fighter_body_file_name(int who, int dress)
 
 char *fighter_body_file_dir(int side)
 {
-    if (g_system.disc_only) return 0;
+    if (g_system.disc_only)
+        return 0;
     return g_body_file_dirs[g_system.body_file_source[side]];
 }
 
-char *fighter_body_file_path(int side, int who, int dress) {
+char *fighter_body_file_path(int side, int who, int dress)
+{
     register PathWork *work = &g_scratch_work;
     work->path[0] = 0;
     if ((!g_system.disc_only) && g_system.body_file_source[side])
@@ -530,6 +630,9 @@ char *fighter_body_file_path(int side, int who, int dress) {
     return work->path;
 }
 
+/* Loads the motion file of a character unless it is in memory already. The motion pack is used in place; the five
+ * packed parts behind it (two move banks, throw camera tracks, the shot table) are moved out of the way and unpacked
+ * one after another. Returns 0 when the load was interrupted. */
 int fighter_load_motion_file(int side, int who)
 {
     Fighter *f = &g_fighters[side];
@@ -538,12 +641,12 @@ int fighter_load_motion_file(int side, int who)
     int key, cur, heap, i;
     int size[5], at[5];
 
-    if (g_system.motion_file_source[f->side] == 3)
-        who = 153;
+    if (g_system.motion_file_source[f->side] == SPECIAL_MOTION_SOURCE)
+        who = SPECIAL_MOTION_FILE;
     key = who;
-    if (g_system.demo_kind == -1)
-        key = 0x1234567;
-    if (mark->mark[0] != 0x98765432)
+    if (g_system.demo_kind == SC_DEMO_ENBU)
+        key = MOTION_KEY_DEMO;
+    if (mark->mark[0] != MOTION_MARK)
         clear_5D18(f);
     if (g_system.motion_file_source[f->side])
         clear_5D18(f);
@@ -552,19 +655,19 @@ int fighter_load_motion_file(int side, int who)
     } else {
         clear_5D18(f);
         if (!g_system.motion_file_source[f->side]) {
-            int kind, n;
+            int kind, number;
 
             g_system.motion_load_done[side] = 0;
-            if (who < 64) {
-                kind = 3;
-                n = (who - 1) * 10 + 4;
+            if (who < FIRST_EXTRA_MOTION) {
+                kind = CHARACTER_ARCHIVE;
+                number = (who - 1) * FILES_PER_CHARACTER + MOTION_FILE;
             } else {
-                kind = 4;
-                n = who - 64;
+                kind = EXTRA_MOTION_ARCHIVE;
+                number = who - FIRST_EXTRA_MOTION;
             }
             if (bgm_is_playing())
                 bgm_toggle_pause();
-            archive_read_file(kind, n, 0, buf, 0, &g_system.motion_load_done[side]);
+            archive_read_file(kind, number, 0, buf, 0, &g_system.motion_load_done[side]);
             while (!g_system.motion_load_done[side]) {
                 if (game_poll_load_interrupt()) {
                     f->motion_load_status = 0;
@@ -576,56 +679,58 @@ int fighter_load_motion_file(int side, int who)
         }
         g_system.motion_file_size[side] = g_file_loaded_size;
         f->motion_packs[0] = archive_get_entry(buf, 0);
-        if (0) key = 5; /* dead reference: allocation order */
-            motion_relocate_pack(f->motion_packs[0]);
+        if (0)
+            key = 5; /* SHC regalloc barrier: allocation order */
+        motion_relocate_pack(f->motion_packs[0]);
+        /* Copy the packed parts to work RAM, so they can be unpacked behind the motion pack. */
         cur = g_file_loaded_size + buf;
         heap = (int)g_work_ram;
-        for (i = 0; i < 5; i++) {
-            int n = i + 1;
+        for (i = 0; i < PACKED_PARTS; i++) {
+            int number = i + 1;
 
             at[i] = heap;
-            size[i] = archive_get_entry_size(buf, n);
+            size[i] = archive_get_entry_size(buf, number);
             if (size[i] > 0) {
-                mem_copy_aligned(heap, archive_get_entry(buf, n), size[i]);
+                mem_copy_aligned(heap, archive_get_entry(buf, number), size[i]);
                 heap += size[i];
             }
         }
-        for (i = 0; i < 5; i++) {
-            int n, k = i - 1;
+        for (i = 0; i < PACKED_PARTS; i++) {
+            int number, k = i - 1;
 
             if (size[i] > 0) {
-                n = align_up_4(lz_decompress(at[i], cur));
+                number = align_up_4(lz_decompress(at[i], cur));
                 switch (i) {
                 case 1:
                 case 2:
                     f->move_bank_data[k] = cur;
                     moveset_bind_tables(f, f->move_bank_data[k], k);
                     break;
-                case 3:
+                case PART_THROW_CAMERA:
                     f->unk_8054 = cur;
-                    g_system.unk_0198 = n;
-                    if (n > 0) {
-                        if (g_system.demo_kind == -1)
-                            camera_set_demo_tracks(cur, n);
+                    g_system.unk_0198 = number;
+                    if (number > 0) {
+                        if (g_system.demo_kind == SC_DEMO_ENBU)
+                            camera_set_demo_tracks(cur, number);
                         else
-                            camera_set_fighter_throw_tracks(f, cur, n);
+                            camera_set_fighter_throw_tracks(f, cur, number);
                     }
                     break;
-                case 4:
+                case PART_SHOT_TABLE:
                     if (g_system.unk_0198 > 0)
-                        camera_set_fighter_shot_table(f, cur, n);
+                        camera_set_fighter_shot_table(f, cur, number);
                     break;
                 }
             } else {
-                n = 0;
-                if (i == 3)
-                    g_system.unk_0198 = n;
+                number = 0;
+                if (i == PART_THROW_CAMERA)
+                    g_system.unk_0198 = number;
             }
-            cur += n;
+            cur += number;
         }
         g_system.motion_unpacked_size[side] = cur - buf;
         f->weapon_data = cur;
-        mark->mark[0] = 0x98765432;
+        mark->mark[0] = MOTION_MARK;
         f->motion_file_key = key;
         f->motion_load_status = 1;
         fighter_push_character_history(f, f->character.i_5C30);
@@ -638,16 +743,17 @@ int fighter_load_weapon_file(int side, int who, int dress)
     Fighter *f = &g_fighters[side];
     int *mark = &g_work_ram->area[side].move.mark[1];
     int buf = align_up_32((int)g_work_ram->file);
-    int work = buf + 0x140000;
+    int work = buf + WEAPON_WORK_OFFSET;
     int key, end;
 
     if (fighter_uses_final_stage_weapon(f)) {
         who = 13;
         dress = 2;
-        if (0) dress++; /* dead reference: allocation order */
-        }
-    key = dress << 16 | who;
-    if (*mark != 0xfeda7650)
+        if (0)
+            dress++; /* SHC regalloc barrier: allocation order */
+    }
+    key = dress << WEAPON_KEY_COSTUME_SHIFT | who;
+    if (*mark != WEAPON_MARK)
         f->weapon_file_key = -1;
     if (g_system.weapon_file_source[side])
         f->weapon_file_key = -1;
@@ -656,12 +762,13 @@ int fighter_load_weapon_file(int side, int who, int dress)
     } else {
         f->weapon_file_key = -1;
         if (!g_system.weapon_file_source[side]) {
-            int n = (who - 1) * 10 + dress + 5;
+            int number = (who - 1) * FILES_PER_CHARACTER + dress + FIRST_WEAPON_FILE;
 
             g_system.weapon_load_done[side] = 0;
             if (bgm_is_playing())
                 bgm_toggle_pause();
-            archive_read_file(3, n, 0, buf, 0, &g_system.weapon_load_done[side]);
+            archive_read_file(CHARACTER_ARCHIVE, number, 0, buf, 0,
+                              &g_system.weapon_load_done[side]);
             while (!g_system.weapon_load_done[side]) {
                 if (game_poll_load_interrupt()) {
                     f->weapon_load_status = 0;
@@ -675,7 +782,7 @@ int fighter_load_weapon_file(int side, int who, int dress)
         end = cloth_setup_weapon_links(f, model_unpack_weapon(side, -1, f->weapon_data, buf, work));
         noop_stub_weapon_loaded(f);
         g_system.weapon_unpacked_size[side] = end - f->weapon_data;
-        *mark = 0xfeda7650;
+        *mark = WEAPON_MARK;
         f->weapon_file_key = key;
         f->weapon_load_status = 1;
     }
@@ -686,7 +793,11 @@ void fighter_reset_after_load(Fighter *f)
 {
     f->motion_id = 0;
     f->hit_sector = f->pos.x = f->pos.y = f->pos.z = f->pitch = f->angle = f->roll = 0.0f;
-    f->contact_blend_on = f->contact_blend_motion = f->contact_blend = f->motion_status = f->constant_event_count = f->order_count = f->order_count = f->throw_role = f->continue_motion = f->unk_7A98 = f->pose_blend = *(unsigned int *)&f->body_mask = f->attack_mask = f->blend_motion_id = f->blend_rate = *(unsigned int *)&f->unk_7B48 = 0;
+    f->contact_blend_on = f->contact_blend_motion = f->contact_blend = f->motion_status =
+        f->constant_event_count = f->order_count = f->order_count = f->throw_role =
+            f->continue_motion = f->unk_7A98 = f->pose_blend = *(unsigned int *)&f->body_mask =
+                f->attack_mask = f->blend_motion_id = f->blend_rate =
+                    *(unsigned int *)&f->unk_7B48 = 0;
     f->next_move = -1;
     fighter_set_hit_node_mask(f, 0, 0);
     pose_overlay_clear(f);
@@ -702,7 +813,8 @@ char *fighter_motion_file_name(int who)
 
 char *fighter_motion_file_dir(int side)
 {
-    if (g_system.disc_only) return 0;
+    if (g_system.disc_only)
+        return 0;
     return g_motion_file_dirs[g_system.motion_file_source[side]];
 }
 
@@ -712,8 +824,10 @@ char *fighter_motion_file_path(int side, int who)
     PathWork *work = &g_scratch_work;
 
     work->path[0] = 0;
-    if (!g_system.disc_only && g_system.motion_file_source[side]) strcpy(work->path, fighter_motion_file_dir(side));
-    else strcpy(work->path, k_str_fighter_gdrom_dir);
+    if (!g_system.disc_only && g_system.motion_file_source[side])
+        strcpy(work->path, fighter_motion_file_dir(side));
+    else
+        strcpy(work->path, k_str_fighter_gdrom_dir);
     strcat(work->path, fighter_motion_file_name(who));
     return work->path;
 }
@@ -727,7 +841,8 @@ char *fighter_weapon_file_name(int who, int dress)
 
 char *fighter_weapon_file_dir(int side)
 {
-    if (g_system.disc_only) return 0;
+    if (g_system.disc_only)
+        return 0;
     return g_weapon_file_dirs[g_system.weapon_file_source[side]];
 }
 
@@ -736,8 +851,10 @@ char *fighter_weapon_file_path(int side, int who, int dress)
     register PathWork *work = &g_scratch_work;
 
     work->path[0] = 0;
-    if (!g_system.disc_only && g_system.weapon_file_source[side]) strcpy(work->path, fighter_weapon_file_dir(side));
-    else strcpy(work->path, k_str_fighter_gdrom_dir);
+    if (!g_system.disc_only && g_system.weapon_file_source[side])
+        strcpy(work->path, fighter_weapon_file_dir(side));
+    else
+        strcpy(work->path, k_str_fighter_gdrom_dir);
     strcat(work->path, fighter_weapon_file_name(who, dress));
     return work->path;
 }
@@ -754,15 +871,16 @@ extern char k_str_motion_dir_kaeru[], k_str_motion_dir_yoto[], k_str_common_moti
 
 void motion_setup_common_pack(int base, int unused)
 {
-    int a = archive_get_entry_size(base, 0);
-    unsigned int b = archive_get_entry_size(base, 1);
+    int pack_size = archive_get_entry_size(base, 0);
+    unsigned int table_size = archive_get_entry_size(base, 1);
     int p = archive_get_entry(base, 0);
 
     g_fighters[0].motion_packs[1] = g_fighters[1].motion_packs[1] = p;
     motion_relocate_pack(p);
     p = archive_get_entry(base, 1);
     g_match.counter_scales = archive_get_entry(p, 0);
-    g_system.common_data_end = (unsigned int)base - (unsigned int)g_common_data_buffer + (unsigned int)a + (unsigned int)b;
+    g_system.common_data_end = (unsigned int)base - (unsigned int)g_common_data_buffer +
+                               (unsigned int)pack_size + (unsigned int)table_size;
 }
 
 char *motion_common_file_dir(void)
@@ -770,9 +888,9 @@ char *motion_common_file_dir(void)
     switch (g_system.build_type) {
     default:
         return 0;
-    case 9:
+    case BUILD_TYPE_KAERU:
         return k_str_motion_dir_kaeru;
-    case 7:
+    case BUILD_TYPE_YOTO:
         return k_str_motion_dir_yoto;
     }
 }
@@ -782,8 +900,8 @@ void motion_load_common_file(void)
     char *name = motion_common_file_dir();
 
     if (name) {
-        file_load(g_common_data_buffer + 31 & -32, k_str_common_motion_file_name, 0, name);
-        motion_setup_common_pack(g_common_data_buffer + 31 & -32, 0);
+        file_load(g_common_data_buffer + ALIGN_32 & -32, k_str_common_motion_file_name, 0, name);
+        motion_setup_common_pack(g_common_data_buffer + ALIGN_32 & -32, 0);
     }
 }
 
@@ -796,10 +914,10 @@ void fighter_set_character(int side, int who, int dress)
     Who *row = &g_character_setup_table[who];
     Who *info;
 
-    if (dress & 0x80000000) {
+    if (dress & COSTUME_SKIN_OVERRIDE) {
         debug_print_stub(k_fmt_set_character_dress_log, dress);
         g_system.skin_override[side] = 1;
-        dress &= 15;
+        dress &= COSTUME_MASK;
     }
     f->setup_row = (short *)row;
     f->character.i_5C30 = who;
@@ -817,7 +935,7 @@ void fighter_set_character(int side, int who, int dress)
     f->unk_7858 = row->unk_000F;
     f->profile = (char *)(info = fighter_get_profile(f));
     f->unk_7840 = info->unk_0014;
-    f->min_hold_distance = info->min_hold_distance / 1000.0f;
+    f->min_hold_distance = info->min_hold_distance / SC_MILLI;
     f->distance_scale = math_fixed12_to_float(info->distance_scale);
     fighter_pick_borrowed_style(f, 0);
     fighter_ringout_reset(f);
@@ -833,7 +951,7 @@ void *fighter_get_profile(Fighter *f)
     f->announcer_character = f->file_character = f->character.i_5C30;
     f->unk_5CD0 = ((Who *)f->setup_row)->unk_0010[dress];
     switch (f->character.i_5C30) {
-    case 21:
+    case SC_CHAR_MAXI_TWO_NUNCHAKU:
         f->file_character = 4;
         break;
     }
@@ -845,6 +963,9 @@ void fighter_clear_style_lock(void)
     g_fighters[0].locked_style = g_fighters[1].locked_style = 0;
 }
 
+/* Edge Master and Inferno have no moves of their own: this picks the character whose style they fight with. A locked
+ * style wins; practice copies the opponent, scenes and the last arcade stages have fixed choices, and otherwise
+ * edgemaster_pick_style() decides. Every other character uses its own style. Returns 1 when a style was borrowed. */
 int fighter_pick_borrowed_style(Fighter *f, int load)
 {
     int who = f->character.i_5C30;
@@ -853,7 +974,7 @@ int fighter_pick_borrowed_style(Fighter *f, int load)
     Who *row;
     Body *body;
 
-    if (who != 16 && who != 19) {
+    if (who != SC_CHAR_EDGE_MASTER && who != SC_CHAR_INFERNO) {
         f->style = f->character.i_5C30;
         f->style_row = 0;
         f->style_profile = 0;
@@ -864,24 +985,24 @@ int fighter_pick_borrowed_style(Fighter *f, int load)
         next = f->style;
         goto set;
     }
-    if (who == 16)
+    if (who == SC_CHAR_EDGE_MASTER)
         f->borrowed_style_kind = 1;
     else
         f->borrowed_style_kind = -1;
     clear_5D18(f);
-    if (g_system.mode == 7) {
+    if (g_system.mode == SC_MODE_TITLE_LOGO) {
         next = f->style;
-    } else if (g_match.rule == 6) {
+    } else if (g_match.rule == SC_RULE_PRACTICE) {
         Fighter *other = f->opponent;
         int his = other->character.i_5C30;
         int done = 0;
 
         while (!done) {
             next = character_pick_random(f, 0x8000);
-            if (next != 16 && next != 19)
+            if (next != SC_CHAR_EDGE_MASTER && next != SC_CHAR_INFERNO)
                 done = 1;
         }
-        if (his == 19 || his == 16) {
+        if (his == SC_CHAR_INFERNO || his == SC_CHAR_EDGE_MASTER) {
             if (f->side)
                 next = other->style;
         } else
@@ -891,32 +1012,32 @@ int fighter_pick_borrowed_style(Fighter *f, int load)
         next = f->locked_style;
     } else {
         switch (g_match.scene) {
-        case 10:
-            next = 17;
+        case SC_SCENE_INTRO_INFERNO:
+            next = SC_CHAR_NIGHTMARE;
             goto set;
-        case 15:
-            if (f->character.i_5C30 == 16)
-                next = 12;
+        case SC_SCENE_PROFILE:
+            if (f->character.i_5C30 == SC_CHAR_EDGE_MASTER)
+                next = SC_CHAR_KILIK;
             else
-                next = 17;
+                next = SC_CHAR_NIGHTMARE;
             goto set;
         default:
             switch (g_match.rule) {
-            case 1:
-            case 2:
+            case SC_RULE_ARCADE:
+            case SC_RULE_TIME_ATTACK:
                 if (!g_match.is_versus && g_match.round_number == 1) {
-                    if (g_match.stage_number == 6) {
+                    if (g_match.stage_number == INFERNO_ARCADE_STAGE) {
                         if (f->borrowed_style_kind > 0) {
-                            if (f->control_type == 1)
-                                next = 12;
+                            if (f->control_type == SC_CONTROL_CPU)
+                                next = SC_CHAR_KILIK;
                             else
-                                next = 9;
+                                next = SC_CHAR_HWANG;
                         } else
-                            next = 17;
+                            next = SC_CHAR_NIGHTMARE;
                         goto set;
-                    } else if (g_match.stage_number == 7) {
-                        if (f->control_type == 1) {
-                            next = 17;
+                    } else if (g_match.stage_number == FINAL_ARCADE_STAGE) {
+                        if (f->control_type == SC_CONTROL_CPU) {
+                            next = SC_CHAR_NIGHTMARE;
                             goto set;
                         }
                     }
@@ -965,15 +1086,32 @@ void pose_overlay_clear(Fighter *f)
     f->pose_blend = f->pose_blend_step = 0.0f;
 }
 
+/* Pinning the hands and feet, and fading the pins. */
+#define LIMBS 4
+#define SCRIPTED_MOVE 0xffff
+#define MOTION_LOOKS_AWAY 8
+#define MOVE_NO_PINS_FIRST 0x1017
+#define MOVE_NO_PINS_LAST 0x1036
+#define RAND_BITS 0x7fff
+#define RAND_SCALE 0.000030517578125f /* 1/32768 */
+#define PIN_FADE_FRAMES 16.0f
+#define MATRIX_POSITION 12
+#define MATRIX_ROW_POSITION 3
+#define FOOT_LIMB_2 3
+#define BOTH_FEET 3
+#define UNPINNED_FADE 0.25f
+#define FOOT_PIN_KEEP 0.9921865f
+#define DRIFT_KEEP 0.9375f
+
 void pose_clear_limb_goals(Fighter *f)
 {
-    Vec4 *p = f->limb_goals;
-    Vec4 *q = f->limb_goal_drift;
+    Vec4 *goal = f->limb_goals;
+    Vec4 *drift = f->limb_goal_drift;
     int i;
 
-    for (i = 0; i < 4; i++, p++, q++) {
-        p->w = 0.0f;
-        q->x = q->y = q->z = 0.0f;
+    for (i = 0; i < LIMBS; i++, goal++, drift++) {
+        goal->w = 0.0f;
+        drift->x = drift->y = drift->z = 0.0f;
     }
 }
 
@@ -988,26 +1126,26 @@ extern int *g_look_ahead_move_header[2];
 extern int g_look_ahead_motion_id[2];
 extern int *move_get_header(Fighter *f, int n);
 
-void pose_overlay_start_motion(Fighter *f, int n)
+void pose_overlay_start_motion(Fighter *f, int move)
 {
     int len;
     int *p;
 
     switch (g_match.scene) {
-    case 16:
-    case 3:
-    case 6:
-    case 25:
-    case 21:
+    case SC_SCENE_NAME_ENTRY:
+    case SC_SCENE_GAME_OVER:
+    case SC_SCENE_CHALLENGER:
+    case SC_SCENE_CHALLENGER_AFTER_KO:
+    case SC_SCENE_CHALLENGER_IN_REPLAY:
         return;
     }
-    if (n == 0xffff)
-        n = f->next_move;
+    if (move == SCRIPTED_MOVE)
+        move = f->next_move;
     f->pose_blend_mode = 2;
     f->pose_blend = 0.0f;
     len = f->tick_count - f->tick;
     f->pose_blend_step = 1.0f / (float)(len < 1 ? 1 : len);
-    p = move_get_header(f, n);
+    p = move_get_header(f, move);
     g_look_ahead_move_header[f->side] = p;
     g_look_ahead_motion_id[f->side] = ((unsigned short *)p)[4];
 }
@@ -1015,27 +1153,28 @@ void pose_overlay_start_motion(Fighter *f, int n)
 extern int motion_id_get_pack(int id);
 extern int motion_id_get_number(int id);
 extern int motion_get_flags(int motion, int k);
-extern void pose_evaluate_to_buffer(int a, int b, int c, float x, int d, float y, float z, Fighter *f, void *out);
+extern void pose_evaluate_to_buffer(int a, int b, int c, float x, int d, float y, float z,
+                                    Fighter *f, void *out);
 
 void pose_overlay_update_motion(Fighter *f)
 {
     float x = f->angle;
-    int n = 0;
+    int look_mode = 0;
     int *p = g_look_ahead_move_header[f->side];
     int id = g_look_ahead_motion_id[f->side];
     int motion = f->motion_packs[motion_id_get_pack(id)];
 
     id = motion_id_get_number(id);
-    if (motion_get_flags(motion, id) & 8)
-        n = -1;
-    if (*p & 16)
-        n = 1;
+    if (motion_get_flags(motion, id) & MOTION_LOOKS_AWAY)
+        look_mode = -1;
+    if (*p & SC_MOVE_FLAG_LOOK)
+        look_mode = 1;
     if (f->move_turn)
         f->angle += f->move_turn;
     else
         f->angle += f->motion_turn + f->motion_base_turn;
     pose_clear_limb_goals(f);
-    model_set_look_target(f->side, n, (Vec4 *)&f->opponent->pose_matrices[2].cur.x);
+    model_set_look_target(f->side, look_mode, (Vec4 *)&f->opponent->pose_matrices[2].cur.x);
     pose_evaluate_to_buffer(motion, id, motion, 0.0f, id, 0.0f, 0.0f, f, &f->overlay_pose);
     f->pose_blend_source.g_7AE8 = &f->overlay_pose;
     f->angle = x;
@@ -1045,27 +1184,27 @@ extern int g_drag_node_table[];
 
 void pose_pin_limbs_to_current(Fighter *f)
 {
-    Vec4 *p = f->limb_goals;
-    Vec4 *q = f->limb_goal_drift;
-    Mtx *mtx = (Mtx *)f->pose_matrices;
-    int *t = g_drag_node_table;
+    Vec4 *goal = f->limb_goals;
+    Vec4 *drift = f->limb_goal_drift;
+    Mtx *nodes = (Mtx *)f->pose_matrices;
+    int *node = g_drag_node_table;
     int state = f->move_id;
     int i;
 
-    if (state >= 0x1017 && state <= 0x1036) {
+    if (state >= MOVE_NO_PINS_FIRST && state <= MOVE_NO_PINS_LAST) {
         pose_clear_limb_goals(f);
         return;
     }
-    for (i = 0; i < 4; i++, p++, q++) {
-        Mtx *m;
+    for (i = 0; i < LIMBS; i++, goal++, drift++) {
+        Mtx *node_matrix;
 
-        m = &mtx[*t++];
-        p->w = 1.0f;
-        p->x = m->x;
-        p->y = m->y;
-        p->z = m->z;
-        q->w = ((float)(rand() & 0x7fff) * 0.000030517578125f + 1.0f) / 16.0f;
-        q->x = q->y = q->z = 0.0f;
+        node_matrix = &nodes[*node++];
+        goal->w = 1.0f;
+        goal->x = node_matrix->x;
+        goal->y = node_matrix->y;
+        goal->z = node_matrix->z;
+        drift->w = ((float)(rand() & RAND_BITS) * RAND_SCALE + 1.0f) / PIN_FADE_FRAMES;
+        drift->x = drift->y = drift->z = 0.0f;
     }
 }
 
@@ -1086,40 +1225,41 @@ void pose_set_foot_pins(Fighter *f, int mode)
         f->foot_pinned[0] = 0;
         f->foot_pinned[1] = 1;
         break;
-    case 3:
+    case BOTH_FEET:
         f->foot_pinned[0] = f->foot_pinned[1] = 1;
         break;
     }
     for (i = 0; i < 2; i++) {
-        Vec4 *a;
-        Vec4 *b;
-        float *p;
+        Vec4 *drift;
+        Vec4 *pin;
+        float *foot;
 
         if (i == 0) {
-            b = &f->foot_pin_a;
-            a = &f->limb_goal_drift[2];
-            p = (float *)((Mtx *)f->last_pose_matrices + 16);
+            pin = &f->foot_pin_a;
+            drift = &f->limb_goal_drift[2];
+            foot = (float *)((Mtx *)f->last_pose_matrices + SC_NODE_FOOT_1);
         } else {
-            b = &f->foot_pin_b;
-            a = &f->limb_goal_drift[3];
-            p = (float *)((Mtx *)f->last_pose_matrices + 19);
+            pin = &f->foot_pin_b;
+            drift = &f->limb_goal_drift[FOOT_LIMB_2];
+            foot = (float *)((Mtx *)f->last_pose_matrices + SC_NODE_FOOT_2);
         }
-        p += 12;
+        foot += MATRIX_POSITION;
         if (f->foot_pinned[i]) {
-            b->w = f->foot_pinned[i];
-            b->x = p[0];
-            b->y = p[1];
-            b->z = p[2];
-            a->w = 0.0f;
-            a->z = 0.0f;
-            a->y = 0.0f;
-            a->x = 0.0f;
+            pin->w = f->foot_pinned[i];
+            pin->x = foot[0];
+            pin->y = foot[1];
+            pin->z = foot[2];
+            drift->w = 0.0f;
+            drift->z = 0.0f;
+            drift->y = 0.0f;
+            drift->x = 0.0f;
         } else
-            a->w = 0.25f;
+            drift->w = UNPINNED_FADE;
     }
 }
 /* Pins a trail spot to the hand that holds it, and fades it. */
-void pose_follow_foot_pins(Fighter *f) {
+void pose_follow_foot_pins(Fighter *f)
+{
     int i;
     Vec4 *to, *from;
 
@@ -1127,42 +1267,51 @@ void pose_follow_foot_pins(Fighter *f) {
         if (f->foot_pinned[i] != 0) {
             if (i == 0) {
                 to = &f->foot_pin_a;
-                from = &((Vec4 *)((Mtx *)f->last_pose_matrices + 16))[3];
+                from =
+                    &((Vec4 *)((Mtx *)f->last_pose_matrices + SC_NODE_FOOT_1))[MATRIX_ROW_POSITION];
             } else {
                 to = &f->foot_pin_b;
-                from = &((Vec4 *)((Mtx *)f->last_pose_matrices + 19))[3];
+                from =
+                    &((Vec4 *)((Mtx *)f->last_pose_matrices + SC_NODE_FOOT_2))[MATRIX_ROW_POSITION];
             }
             to->x = from->x;
             to->y = from->y;
             to->z = from->z;
-            to->w *= 0.9921865f;
+            to->w *= FOOT_PIN_KEEP;
         }
     }
 }
 
 /* Moves the four trail spots by their drift, which slows down, until they have faded. */
-void pose_update_limb_goal_drift(Fighter *f) {
+void pose_update_limb_goal_drift(Fighter *f)
+{
     int i;
     Vec4 *spot = f->limb_goals;
     Vec4 *drift = f->limb_goal_drift;
 
-    for (i = 0; i < 4; i++, spot++, drift++) {
+    for (i = 0; i < LIMBS; i++, spot++, drift++) {
         if (spot->w > 0.0f) {
-            float left = spot->w - drift->w; spot->w = 0.0f > left ? 0.0f : left;
+            float left = spot->w - drift->w;
+            spot->w = 0.0f > left ? 0.0f : left;
             spot->x = spot->x + drift->x;
-            drift->x = drift->x * 0.9375f;
+            drift->x = drift->x * DRIFT_KEEP;
             spot->y += drift->y;
-            drift->y *= 0.9375f;
+            drift->y *= DRIFT_KEEP;
             spot->z += drift->z;
-            drift->z = drift->z * 0.9375f;
+            drift->z = drift->z * DRIFT_KEEP;
         }
     }
 }
 
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
-typedef struct { short hue, sat, value, unk_6; } Hue;
-typedef struct { char pad_00[34]; short turn, x, y; } Swing;
+typedef struct {
+    short hue, sat, value, unk_6;
+} Hue;
+typedef struct {
+    char pad_00[34];
+    short turn, x, y;
+} Swing;
 
 extern Hue g_costume_hue_table[];
 #define HUE(n) (&g_costume_hue_table[n] + 1)
@@ -1188,7 +1337,8 @@ void pose_overlay_update(Fighter *f)
         f->pose_blend = 0.0f;
         return;
     case 1:
-        while (0) ; /* SHC regalloc barrier */
+        while (0)
+            ; /* SHC regalloc barrier */
         f->pose_blend_source.g_7AE8 = f->last_pose_matrices;
         break;
     case 2:
@@ -1204,6 +1354,19 @@ void pose_overlay_update(Fighter *f)
         f->pose_blend_mode = 0;
 }
 
+/* Tint of a costume: entries of g_costume_hue_table. A player picks one with the attack buttons held. */
+#define TINT_CHOICES 8
+#define TINT_CLEARED 8
+#define ARCADE_CLEARS_NEEDED 100
+#define TINT_BUTTON_SHIFT 7
+#define TINT_BUTTON_MASK 7
+#define TINT_ONE 0x1000
+#define TINT_MORE 0x1800
+#define TINT_LESS 0xa00
+#define HUE_STEP 8
+#define TINT_VALUE_SHIFT 4
+#define TINT_VALUE_MAX 255
+
 /* Picks the colour of the weapon's light: at random for the computer, by the buttons held for a player. */
 void fighter_pick_tint_color(Fighter *f)
 {
@@ -1212,13 +1375,13 @@ void fighter_pick_tint_color(Fighter *f)
     Hue own;
 
     switch (f->character.i_5C30) {
-    case 2:
+    case SC_CHAR_SEUNG_MINA:
         break;
-    case 6:
+    case SC_CHAR_SOPHITIA:
         if (costume == 2)
             return;
         break;
-    case 13:
+    case SC_CHAR_XIANGHUA:
         switch (costume) {
         case 0:
         case 2:
@@ -1228,122 +1391,152 @@ void fighter_pick_tint_color(Fighter *f)
     default:
         return;
     }
-    while (0) ; /* SHC regalloc barrier */
+    while (0)
+        ; /* SHC regalloc barrier */
     switch (g_system_region) {
     case 0: {
-        int n = 0;
+        int tint = 0;
 
-        if (f->control_type == 1) {
+        if (f->control_type == SC_CONTROL_CPU) {
             int other = f->opponent->character.i_5C30;
 
             switch (f->character.i_5C30) {
-            case 2:
+            case SC_CHAR_SEUNG_MINA:
                 switch (other) {
-                case 9:
+                case SC_CHAR_HWANG:
                     switch (rand() % 3) {
-                    case 0: n = 5; break;
-                    case 1: n = 6; break;
-                    case 2: n = 7; break;
+                    case 0:
+                        tint = 5;
+                        break;
+                    case 1:
+                        tint = 6;
+                        break;
+                    case 2:
+                        tint = 7;
+                        break;
                     }
                     break;
-                case 3:
+                case SC_CHAR_TAKI:
                     switch (rand() % 2) {
-                    case 0: n = 2; break;
-                    case 1: n = 4; break;
+                    case 0:
+                        tint = 2;
+                        break;
+                    case 1:
+                        tint = 4;
+                        break;
                     }
                     break;
                 }
-            case 6:
+            case SC_CHAR_SOPHITIA:
                 switch (other) {
-                case 4:
-                case 12:
-                case 11:
-                    n = rand() % 8 + 1;
+                case SC_CHAR_MAXI:
+                case SC_CHAR_KILIK:
+                case SC_CHAR_IVY:
+                    tint = rand() % TINT_CHOICES + 1;
                     break;
-                case 16:
-                case 5:
-                case 20:
+                case SC_CHAR_EDGE_MASTER:
+                case SC_CHAR_VOLDO:
+                case SC_CHAR_CERVANTES:
                     switch (rand() % 2) {
-                    case 0: n = 2; break;
-                    case 1: n = 4; break;
+                    case 0:
+                        tint = 2;
+                        break;
+                    case 1:
+                        tint = 4;
+                        break;
                     }
                     break;
                 }
                 break;
-            case 13:
+            case SC_CHAR_XIANGHUA:
                 switch (other) {
-                case 4:
-                case 12:
+                case SC_CHAR_MAXI:
+                case SC_CHAR_KILIK:
                     switch (rand() % 2) {
-                    case 0: n = 7; break;
-                    case 1: n = 1; break;
+                    case 0:
+                        tint = 7;
+                        break;
+                    case 1:
+                        tint = 1;
+                        break;
                     }
                     break;
-                case 16:
-                case 5:
-                case 20:
+                case SC_CHAR_EDGE_MASTER:
+                case SC_CHAR_VOLDO:
+                case SC_CHAR_CERVANTES:
                     switch (rand() % 2) {
-                    case 0: n = 2; break;
-                    case 1: n = 4; break;
+                    case 0:
+                        tint = 2;
+                        break;
+                    case 1:
+                        tint = 4;
+                        break;
                     }
                     break;
                 }
                 break;
             }
-            hue = HUE(n);
+            hue = HUE(tint);
         } else {
             unsigned int held = f->buttons_held.i_7888;
-            int n;
+            int tint;
             int less, more;
 
-            if ((held & 0x3c0) == 0x3c0 && save_get_arcade_clear_count(f->character.i_5C30) > 100)
-                n = 8;
+            if ((held & SC_BTN_ALL) == SC_BTN_ALL &&
+                save_get_arcade_clear_count(f->character.i_5C30) > ARCADE_CLEARS_NEEDED)
+                tint = TINT_CLEARED;
             else
-                n = held >> 7 & 7;
-            own = *HUE(n);
+                tint = held >> TINT_BUTTON_SHIFT & TINT_BUTTON_MASK;
+            own = *HUE(tint);
             hue = &own;
-            less = (more = held & 0x2000, held & 0x1000);
-            if (n != 1) {
+            less = (more = held & SC_PAD_UP, held & SC_PAD_DOWN);
+            if (tint != 1) {
                 if (more)
-                    own.sat = own.sat * 0x1800 / 0x1000;
+                    own.sat = own.sat * TINT_MORE / TINT_ONE;
                 if (less)
-                    own.sat = own.sat * 0xa00 / 0x1000;
+                    own.sat = own.sat * TINT_LESS / TINT_ONE;
             } else {
                 if (more)
-                    own.value = own.value * 0x1800 / 0x1000;
+                    own.value = own.value * TINT_MORE / TINT_ONE;
                 if (less)
-                    own.value = own.value * 0xa00 / 0x1000;
+                    own.value = own.value * TINT_LESS / TINT_ONE;
             }
-            if (held & 0x400)
-                own.hue += 8;
-            if (held & 0x800)
-                own.hue -= 8;
+            if (held & SC_PAD_RIGHT)
+                own.hue += HUE_STEP;
+            if (held & SC_PAD_LEFT)
+                own.hue -= HUE_STEP;
         }
         break;
     }
     default:
-    if (0) f->buttons_held.i_7888 = (int)g_costume_hue_table; /* SHC regalloc barrier */
+        if (0)
+            f->buttons_held.i_7888 = (int)g_costume_hue_table; /* SHC regalloc barrier */
         hue = HUE(0);
         break;
     }
 
-    if (g_system_mode == 71)
+    if (g_system_mode == SC_MODE_OPENING)
         hue = HUE(0);
-    color_hsv_to_rgb(hue->hue, hue->sat, MIN(hue->value >> 4, 255));
+    color_hsv_to_rgb(hue->hue, hue->sat, MIN(hue->value >> TINT_VALUE_SHIFT, TINT_VALUE_MAX));
     model_set_tint_yuv(f->side, g_scratch_work.r, g_scratch_work.g, g_scratch_work.b);
 }
+
+/* How far the head can turn. */
+#define ANGLE_12_SHIFT 4
+#define LOOK_LIMIT 0x2000
+#define LOOK_EASE 0.25f
 
 /* Places the light of a swing. */
 void fighter_setup_look_limits(Fighter *f, void *info)
 {
-    Swing *s = info;
+    Swing *swing = info;
     short turn, x, y;
 
     (void)&turn, (void)&x, (void)&y;
-    turn = -(s->turn << 4);
-    y = s->y << 4;
-    x = s->x << 4;
-    model_set_look_limits(f->side, -0x2000, 0x2000, x, y, turn, 0.25f);
-    f->look_offset_a = -(s->turn / 4096.0f);
+    turn = -(swing->turn << ANGLE_12_SHIFT);
+    y = swing->y << ANGLE_12_SHIFT;
+    x = swing->x << ANGLE_12_SHIFT;
+    model_set_look_limits(f->side, -LOOK_LIMIT, LOOK_LIMIT, x, y, turn, LOOK_EASE);
+    f->look_offset_a = -(swing->turn / SC_FIXED_ONE);
     f->look_offset_b = 0.0f;
 }

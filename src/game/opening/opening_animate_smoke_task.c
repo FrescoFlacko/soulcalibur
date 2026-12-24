@@ -1,5 +1,7 @@
 /* @unit 8c0da500-8c0da5a0 -round=zero -speed */
+/* Opening: moves one puff of smoke through its ten pictures. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     char pad_00[0x37];
@@ -22,21 +24,21 @@ typedef struct {
 
 void opening_animate_smoke_task(void)
 {
-    SmokeTask *t = (SmokeTask *)g_task_current;
+    SmokeTask *smoke_task = (SmokeTask *)g_task_current;
     SmokeWork *w = (SmokeWork *)g_task_current_work;
-    float f = w->frame_time;
-    int n;
+    float time = w->frame_time;
+    int frame;
 
-    f += w->frame_step;
-    n = (int)f;
-    n %= 10;
-    if (f >= 10.0f) {
-        task_destroy((Task *)t, 0);
+    time += w->frame_step;
+    frame = (int)time;
+    frame %= 10;
+    if (time >= 10.0f) {
+        task_destroy((Task *)smoke_task, SC_TASK_END);
         return;
     }
-    t->x += w->dx;
-    t->y += w->dy;
-    w->frame_time = f;
-    w->turn = f >= 10.0f;
-    w->frame = n;
+    smoke_task->x += w->dx;
+    smoke_task->y += w->dy;
+    w->frame_time = time;
+    w->turn = time >= 10.0f;
+    w->frame = frame;
 }

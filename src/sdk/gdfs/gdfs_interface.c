@@ -88,8 +88,7 @@ struct GDS_FS_WORK {
 };
 struct GDS_FS_LIF {
     void *reserved_00[3];
-    long (*init)(long max_open, void *gdfs_work, long max_dirent,
-                   void *dirbuf, GDFS_LIF *lif);
+    long (*init)(long max_open, void *gdfs_work, long max_dirent, void *dirbuf, GDFS_LIF *lif);
     long (*reinit)(void);
     void (*finish)(void);
     long (*set_global_err)(long err);
@@ -178,8 +177,7 @@ long gdFsGetGlobalErr(void)
     return 0;
 }
 
-long gdFsInitOvl(long max_open, void *gdfs_work, long max_dirent,
-                   void *dirbuf)
+long gdFsInitOvl(long max_open, void *gdfs_work, long max_dirent, void *dirbuf)
 {
     long ret;
 

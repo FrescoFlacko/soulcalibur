@@ -3,7 +3,10 @@
    structure follows the Sonic Adventure decompilation's _fmtout.c, checked against this ROM. */
 typedef unsigned int u32;
 /* where the text goes */
-enum { TO_STREAM, TO_STRING };
+enum {
+    TO_STREAM,
+    TO_STRING
+};
 /* FormatSpec flags */
 enum {
     STOP = 1, /* invalid directive: the output ends */
@@ -38,15 +41,13 @@ typedef struct {
     int suffix_zeros;
     int spaces;
 } FormatSpec;
-#define va_arg(ap, type)                                                       \
-    ((ap) = (int)((ap) + sizeof(type)) % 4U                                    \
-                ? (ap) + (((sizeof(type) / 4U) + 1U) * 4U)                     \
-                : (ap) + sizeof(type),                                         \
-     *(type *)((int)((ap) - sizeof(type)) % 4U                                 \
-                   ? (ap) - (((sizeof(type) / 4U) + 1U) * 4U)                  \
-                   : (ap) - sizeof(type)))
+#define va_arg(ap, type)                                                                  \
+    ((ap) = (int)((ap) + sizeof(type)) % 4U ? (ap) + (((sizeof(type) / 4U) + 1U) * 4U)    \
+                                            : (ap) + sizeof(type),                        \
+     *(type *)((int)((ap) - sizeof(type)) % 4U ? (ap) - (((sizeof(type) / 4U) + 1U) * 4U) \
+                                               : (ap) - sizeof(type)))
 extern const unsigned char _ctype[]; /* character classes; 4 is a digit */
-extern volatile int _errno;          /* errno */
+extern volatile int _errno; /* errno */
 extern u32 strlen(const char *text);
 extern void *mem_copy_aligned(void *to, const void *from, u32 bytes); /* memcpy */
 extern void _xtostr(char **arguments, char *text, int conversion, FormatSpec *parts);
@@ -55,8 +56,8 @@ void formatter_stream_write_bytes(const char *text, int length, FormatOutput *ou
 void buffer_clear_if_status_one(FormatOutput *output);
 int formatter_stream_file_error(FormatOutput *output);
 
-int _fmtout(int mode, int (*put)(int c, Stream *stream), void *destination,
-            const char *format, char *arguments)
+int _fmtout(int mode, int (*put)(int c, Stream *stream), void *destination, const char *format,
+            char *arguments)
 {
     FormatOutput output_storage;
     FormatSpec parts_storage;
@@ -98,8 +99,7 @@ int _fmtout(int mode, int (*put)(int c, Stream *stream), void *destination,
             _errno = 1300;
             return -1;
         }
-        if (!(((Stream *)destination)->flags & 4) &&
-            (((Stream *)destination)->flags & 1)) {
+        if (!(((Stream *)destination)->flags & 4) && (((Stream *)destination)->flags & 1)) {
             _errno = 1302;
             return -1;
         }
@@ -128,8 +128,7 @@ int _fmtout(int mode, int (*put)(int c, Stream *stream), void *destination,
             parts->zeros = 0;
             parts->suffix_zeros = 0;
             parts->spaces = 0;
-            while (*format == '-' || *format == '+' || *format == ' ' ||
-                   *format == '#') {
+            while (*format == '-' || *format == '+' || *format == ' ' || *format == '#') {
                 switch (*format) {
                 case '-':
                     parts->flags |= LEFT;
@@ -223,15 +222,13 @@ int _fmtout(int mode, int (*put)(int c, Stream *stream), void *destination,
                 if (parts->length == 'l') {
                     value = va_arg(arguments, long);
                 } else if (parts->length == 'h') {
-                    if (*format == 'u' || *format == 'X' || *format == 'x' ||
-                        *format == 'o') {
+                    if (*format == 'u' || *format == 'X' || *format == 'x' || *format == 'o') {
                         value = (unsigned short)va_arg(arguments, int);
                     } else {
                         value = (short)va_arg(arguments, int);
                     }
                 } else {
-                    if (*format == 'u' || *format == 'X' || *format == 'x' ||
-                        *format == 'o') {
+                    if (*format == 'u' || *format == 'X' || *format == 'x' || *format == 'o') {
                         value = va_arg(arguments, unsigned int);
                     } else {
                         value = va_arg(arguments, int);
@@ -310,8 +307,7 @@ int _fmtout(int mode, int (*put)(int c, Stream *stream), void *destination,
                         parts->spaces--;
                     }
                 }
-                if (parts->prefix_zeros == 0 && parts->zeros == 0 &&
-                    parts->suffix_zeros == 0) {
+                if (parts->prefix_zeros == 0 && parts->zeros == 0 && parts->suffix_zeros == 0) {
                     formatter_stream_write_bytes(text, length, output);
                 } else {
                     segment = parts->prefix_end - text;
@@ -369,107 +365,134 @@ void runtime_format_integer_digits(int value, char *out, int conversion, FormatS
     zero = 0;
     *start = zero;
     switch (conversion) {
-    case 'd': case 'i': case 'u': base = 10; break;
-    case 'o': base = 8; break;
-    case 'x': case 'X': base = 16; break;
+    case 'd':
+    case 'i':
+    case 'u':
+        base = 10;
+        break;
+    case 'o':
+        base = 8;
+        break;
+    case 'x':
+    case 'X':
+        base = 16;
+        break;
     }
-    if ((conversion == 'd' || conversion == 'i') && value < 0) u = 0u - (u32)value;
-    else u = value;
+    if ((conversion == 'd' || conversion == 'i') && value < 0)
+        u = 0u - (u32)value;
+    else
+        u = value;
     {
-    char buf[12];
-    int n, len, total, i;
-    n = zero;
-    len = zero;
-    if (u == 0 && spec->precision != 0) {
-        buf[0] = '0';
-        n = 1;
-    } else {
-        if (u > 0) do {
-            buf[n] = u % base;
-            if (buf[n] <= 9) buf[n] += 48;
-            else {
-                if (conversion == 'x') buf[n] += 87;
-                else buf[n] += 55;
-            }
-            u = u / base;
-            n++;
-        } while (u > 0);
-    }
-    if (spec->flags & 4) {
-        switch (conversion) {
-        case 'o':
-            if (value != 0) buf[n++] = '0';
-            break;
-        case 'x': case 'X':
-            if (value != 0) {
-                *out++ = '0';
-                *out++ = conversion;
-                len = 2;
-            }
-            break;
-        }
-    }
-    len += n;
-    {
-    int digit_count = n;
-    if ((conversion == 'd' || conversion == 'i') && (spec->precision != 0 || value != 0)) {
-        if (value >= 0) {
-            if (spec->flags & 8) {
-                len++;
-                *out++ = '+';
-            } else if (spec->flags & 16) {
-                len++;
-                *out++ = ' ';
-            }
+        char buf[12];
+        int n, len, total, i;
+        n = zero;
+        len = zero;
+        if (u == 0 && spec->precision != 0) {
+            buf[0] = '0';
+            n = 1;
         } else {
-            len++;
-            *out++ = '-';
+            if (u > 0)
+                do {
+                    buf[n] = u % base;
+                    if (buf[n] <= 9)
+                        buf[n] += 48;
+                    else {
+                        if (conversion == 'x')
+                            buf[n] += 87;
+                        else
+                            buf[n] += 55;
+                    }
+                    u = u / base;
+                    n++;
+                } while (u > 0);
         }
-    }
-    {
-        char *after_sign = start + 1;
-        if ((c = *start) == '+' || c == '-' || c == ' ') spec->text = after_sign;
-    else if (spec->flags & 4) {
-        switch (conversion) {
-        case 'X': case 'x': spec->text = start + 2; break;
-        case 'o': spec->text = after_sign; break;
-        default: break;
+        if (spec->flags & 4) {
+            switch (conversion) {
+            case 'o':
+                if (value != 0)
+                    buf[n++] = '0';
+                break;
+            case 'x':
+            case 'X':
+                if (value != 0) {
+                    *out++ = '0';
+                    *out++ = conversion;
+                    len = 2;
+                }
+                break;
+            }
         }
-    } else spec->text = start;
-    }
-    if (spec->precision > len) {
-        total = spec->precision;
-        spec->zeros = spec->precision - len;
-    } else {
-        total = len;
-        spec->zeros = zero;
-    }
-    c = *start;
-    if (c == '+' || c == '-' || c == ' ') {
-        if (spec->width <= total) goto no_spaces;
-        if (spec->pad == '0') {
-            spec->zeros += spec->width - total;
-            spec->spaces = zero;
-            goto write_digits;
+        len += n;
+        {
+            int digit_count = n;
+            if ((conversion == 'd' || conversion == 'i') && (spec->precision != 0 || value != 0)) {
+                if (value >= 0) {
+                    if (spec->flags & 8) {
+                        len++;
+                        *out++ = '+';
+                    } else if (spec->flags & 16) {
+                        len++;
+                        *out++ = ' ';
+                    }
+                } else {
+                    len++;
+                    *out++ = '-';
+                }
+            }
+            {
+                char *after_sign = start + 1;
+                if ((c = *start) == '+' || c == '-' || c == ' ')
+                    spec->text = after_sign;
+                else if (spec->flags & 4) {
+                    switch (conversion) {
+                    case 'X':
+                    case 'x':
+                        spec->text = start + 2;
+                        break;
+                    case 'o':
+                        spec->text = after_sign;
+                        break;
+                    default:
+                        break;
+                    }
+                } else
+                    spec->text = start;
+            }
+            if (spec->precision > len) {
+                total = spec->precision;
+                spec->zeros = spec->precision - len;
+            } else {
+                total = len;
+                spec->zeros = zero;
+            }
+            c = *start;
+            if (c == '+' || c == '-' || c == ' ') {
+                if (spec->width <= total)
+                    goto no_spaces;
+                if (spec->pad == '0') {
+                    spec->zeros += spec->width - total;
+                    spec->spaces = zero;
+                    goto write_digits;
+                }
+            }
+            if (spec->width > total)
+                spec->spaces = spec->width - total;
+            else {
+            no_spaces:
+                spec->spaces = zero;
+            }
+        write_digits:
+            i = digit_count - 1;
+            if (i >= 0)
+                do {
+                    *(out++) = buf[i--];
+                } while (i >= 0);
+            *out = zero;
         }
-    }
-    if (spec->width > total) spec->spaces = spec->width - total;
-    else {
-no_spaces:
-        spec->spaces = zero;
-    }
-write_digits:
-    i = digit_count - 1;
-    if (i >= 0) do {
-        *(out++) = buf[i--];
-    } while (i >= 0);
-    *out = zero;
-    }
     }
 }
 
-void formatter_stream_write_bytes(const char *text, int length,
-                      FormatOutput *output)
+void formatter_stream_write_bytes(const char *text, int length, FormatOutput *output)
 {
     int i;
 

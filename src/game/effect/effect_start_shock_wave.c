@@ -1,8 +1,17 @@
 /* @unit 8c0afc60-8c0afde0 -round=zero -speed */
+/* Starts the shock wave of a hit; strong hits have their own pictures. */
 
-typedef struct { float x, y, z; } Vec3;
-typedef struct { float m[3][4]; float x, y, z, w; } Mtx;
-typedef struct { int unk_00[2]; int flags; } Unk;
+typedef struct {
+    float x, y, z;
+} Vec3;
+typedef struct {
+    float m[3][4];
+    float x, y, z, w;
+} Mtx;
+typedef struct {
+    int unk_00[2];
+    int flags;
+} Unk;
 typedef struct Fighter {
     char unk_0000[0x5BA4];
     int unk_5BA4[4];
@@ -14,9 +23,9 @@ typedef struct {
     int priority;
     int unk_08;
     int unk_0C[4];
-    Mtx matrix;                     /* 0x1C */
-    Mtx second;                     /* 0x5C */
-    int color;                      /* 0x9C */
+    Mtx matrix; /* 0x1C */
+    Mtx second; /* 0x5C */
+    int color; /* 0x9C */
     int color_step;
     void *texture;
     int flat;
@@ -31,10 +40,10 @@ extern char g_shock_wave_images_flat[], g_shock_wave_images_weak[], g_shock_wave
 
 #define AT(type, p, offset) (*(type *)((char *)(p) + (offset)))
 
-void effect_start_shock_wave(Fighter *fighter, Vec3 *pos, int arg, float size)
+void effect_start_shock_wave(Fighter *fighter, Vec3 *place, int angle, float size)
 {
     Wave *wave = effect_alloc(5);
-    int k303 = 23864;
+    int state_offset = 23864;
     register Vec3 *scale;
     register Mtx *matrix;
     register Vec3 *base;
@@ -47,10 +56,10 @@ void effect_start_shock_wave(Fighter *fighter, Vec3 *pos, int arg, float size)
         wave->fighter = fighter;
         matrix = &wave->matrix;
         wave->priority = 24;
-        wave->unk_08 = arg;
+        wave->unk_08 = angle;
         math_mtx_rot_zyx(matrix, base->x, base->y, base->z);
         scale = g_effect_scratch_vec;
-        if (AT(int, AT(char *, fighter, k303), 32236) & 16) {
+        if (AT(int, AT(char *, fighter, state_offset), 32236) & 16) {
             scale->x = size * 4.0f;
             scale->y = scale->z = 0.064f;
             wave->flat = 1;
@@ -65,9 +74,9 @@ void effect_start_shock_wave(Fighter *fighter, Vec3 *pos, int arg, float size)
                 wave->texture = g_shock_wave_images_strong;
         }
         math_matrix_scale_axes(matrix, scale);
-        matrix->x = pos->x;
-        matrix->y = pos->y;
-        matrix->z = pos->z;
+        matrix->x = place->x;
+        matrix->y = place->y;
+        matrix->z = place->z;
         matrix->w = 1.0f;
         second = &wave->second;
         math_mtx_set_scale(second, 1.0f);

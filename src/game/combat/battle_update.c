@@ -1,12 +1,15 @@
 /* @unit 8c0211c0-8c0227c0 -round=zero -speed */
+/* battle_update() runs one frame of the match for both fighters; also match and round set-up, clock and body push. */
 #include "game/battle.h"
+#include "game/sc_gameplay_defs.h"
 
 extern CamRow g_stage_start_position_table[];
 extern Fighter g_fighters[2];
 extern GameState g_match;
 extern System g_system;
 extern int g_system_demo_kind;
-extern int g_match_scene, g_camera_state, g_screen_side_swap_enabled, g_system_active_fighters, g_system_paused;
+extern int g_match_scene, g_camera_state, g_screen_side_swap_enabled, g_system_active_fighters,
+    g_system_paused;
 extern int g_team_member_used[2][8];
 extern unsigned char g_stage_start_row_table[];
 extern void kmSetAutoSortMode(int n);
@@ -123,21 +126,30 @@ void battle_start(void)
 }
 
 /* Move header: the values at 0x16 and 0x18 */
-typedef struct { char pad[22]; unsigned short a, b; } Info2;
-typedef struct { int pad[70]; int n; } Tape2;
+typedef struct {
+    char pad[22];
+    unsigned short a, b;
+} Info2;
+typedef struct {
+    int pad[70];
+    int n;
+} Tape2;
 
+/* Runs one frame of a match: the rule and the scene first, then the stage, the measurements between the fighters,
+ * both fighters, the push between their bodies, light and wind, and last the hits. A replay plays its recorded events
+ * in place of the hits. Always returns 0. */
 int battle_update(void)
 {
-    GameState *gs = &g_match;
-    int n;
+    GameState *game = &g_match;
+    int wind;
 
-    switch (gs->rule) {
-    case 8:
+    switch (game->rule) {
+    case SC_RULE_MISSION:
         mission_notice_update();
         mission_update_conditions();
         break;
-    case 12:
-        if (gs->scene == 1)
+    case SC_RULE_BATTLE_THEATER:
+        if (game->scene == SC_SCENE_FIGHT)
             enbu_update_camera();
         break;
     }
@@ -157,14 +169,14 @@ int battle_update(void)
     match_update_distance();
     match_update_screen_sides();
 
-    if (gs->paused == 0) {
-        Fighter *a = &g_fighters[0];
+    if (game->paused == 0) {
+        Fighter *first = &g_fighters[0];
 
-        fighter_update_lying_orientation(a);
+        fighter_update_lying_orientation(first);
         fighter_update_lying_orientation(&g_fighters[1]);
-        fighter_track_opponent_position(a);
+        fighter_track_opponent_position(first);
         fighter_track_opponent_position(&g_fighters[1]);
-        fighter_update_opponent_angle(a);
+        fighter_update_opponent_angle(first);
         fighter_update_opponent_angle(&g_fighters[1]);
     }
     fighter_update(&g_fighters[0]);
@@ -176,55 +188,60 @@ int battle_update(void)
     }
 
     match_resolve_body_push();
-    stage_light_update(&gs->set[0]);
-    if (gs->wind_update)
-        n = (int)gs->wind_update;
+    stage_light_update(&game->set[0]);
+    if (game->wind_update)
+        wind = (int)game->wind_update;
     else
-        n = ((Tape2 *)gs->current_stage)->n;
-    stage_update_wind(n);
-    switch (gs->scene) {
-    case 23:
+        wind = ((Tape2 *)game->current_stage)->n;
+    stage_update_wind(wind);
+    switch (game->scene) {
+    case SC_SCENE_REPLAY:
         replay_play_events();
         fighter_update_hip_motion(&g_fighters[0]);
         fighter_update_hip_motion(&g_fighters[1]);
         break;
-    case 21:
-    case 14:
+    case SC_SCENE_CHALLENGER_IN_REPLAY:
+    case SC_SCENE_ENBU:
         break;
     default:
-        if (0) { fighter_update_hip_motion(&g_fighters[0]); if (0) ; } /* SHC regalloc barrier */
+        if (0) {
+            fighter_update_hip_motion(&g_fighters[0]);
+            if (0)
+                ;
+        } /* SHC regalloc barrier */
         fighter_check_incoming_hit(&g_fighters[0]);
         fighter_check_incoming_hit(&g_fighters[1]);
 
         match_apply_hit_reactions();
-        if (gs->replay_recording && g_system_paused == 0) {
+        if (game->replay_recording && g_system_paused == 0) {
             replay_end_frame();
             replay_begin_frame();
         }
         match_update_clock();
         break;
     }
-    if (0) fighter_update_hip_motion(&g_fighters[0]); /* SHC regalloc barrier */
+    if (0)
+        fighter_update_hip_motion(&g_fighters[0]); /* SHC regalloc barrier */
     return 0;
 }
 
 void match_init(int replay)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
     Fighter *f;
 
-    gs->round_number = 1;
-    gs->battle_outcome = 0;
-    gs->sudden_death = 0;
+    game->round_number = 1;
+    game->battle_outcome = SC_OUTCOME_NONE;
+    game->sudden_death = 0;
     match_assign_sides();
     inferno_light_detect();
     match_apply_round_rules();
-    *(Vec3 *)gs->saved_total_time = *(Vec3 *)&gs->total_time;
+    *(Vec3 *)game->saved_total_time = *(Vec3 *)&game->total_time;
     hud_life_chips_setup();
     if (replay == 0)
         round_init();
     if (replay) {
-        round_set_scene(0);
+        round_set_scene(SC_SCENE_READY);
     } else {
         round_set_scene(round_get_first_scene());
         g_fighters[1].unk_7CC0 = 0;
@@ -232,118 +249,147 @@ void match_init(int replay)
     }
     g_fighters[1].round_wins = 0;
     g_fighters[0].round_wins = 0;
-    g_camera_state = 23;
-    gs->saved_scene = gs->scene;
-    gs->battle_time = 0;
+    g_camera_state = SC_CAM_MANUAL;
+    game->saved_scene = game->scene;
+    game->battle_time = 0;
 }
 
+/* Round clock. */
+#define CLOCK_MAX_SECONDS 99
+#define START_DISTANCE_SCALE 2000.0f /* half the distance between the two, in thousandths */
+#define EXTRA_SURVIVAL_DISTANCE 1.1f
+#define ANGLE_QUARTER_TURN 0x4000
+#define ANGLE_HALF_TURN 0x8000
+#define HIP_SPEED_RATE 0.25f
+#define HIP_LEAST_SWING 0.03f
+#define HIP_SWING_SCALE 8.0f
+#define HIP_STILL_SPEED 0.002f
+
+/* Gets everything ready for a round: the clock, the faces, the places to stand, and for each fighter its life, stats,
+ * move state and starting pose. A sudden death round first takes back the round that ended in a draw. */
 void round_init(void)
 {
-    GameState *gs;
+    GameState *game;
     Fighter *f;
     int motion, zero;
     int i, k;
 
     inferno_light_detect();
-    if ((gs = &g_match)->sudden_death == 1) {
-        gs->sudden_death = -1;
+    if ((game = &g_match)->sudden_death == 1) {
+        game->sudden_death = -1;
         fighter_add_round_wins(&g_fighters[0], -1);
         fighter_add_round_wins(&g_fighters[1], -1);
     }
 
-    round_set_scene(0);
-    gs->scene_time = 0;
-    gs->round_time = 0;
+    round_set_scene(SC_SCENE_READY);
+    game->scene_time = 0;
+    game->round_time = 0;
     zero = 0;
     switch (g_system_demo_kind) {
-    case -1:
+    case SC_DEMO_ENBU:
         break;
     }
     motion = zero;
     if (0) /* SHC regalloc barrier */
         motion = 2;
-    switch (gs->rule) {
+    switch (game->rule) {
     default: {
-        int n = gs->round_seconds;
+        int seconds = game->round_seconds;
 
-        if (n != -1) {
+        if (seconds != -1) {
             int num;
 
-            if (gs->sudden_death)
+            if (game->sudden_death)
                 num = 10;
             else
-                num = n;
-            game_time_set(&gs->clock, 0, num, 0);
+                num = seconds;
+            game_time_set(&game->clock, 0, num, 0);
             if (num > 30)
-                gs->clock -= 0x3000;
+                game->clock -= 0x3000;
             else
-                gs->clock -= 0x2000;
+                game->clock -= 0x2000;
         } else {
-            game_time_set(&gs->clock, 0, 99, 99);
+            game_time_set(&game->clock, 0, CLOCK_MAX_SECONDS, CLOCK_MAX_SECONDS);
         }
         break;
     }
-    case 8:
+    case SC_RULE_MISSION:
         mission_init_round_time();
         mission_init_round_state();
         break;
     }
 
-    while (0) ; /* SHC regalloc barrier */
+    while (0)
+        ; /* SHC regalloc barrier */
     face_reset_all();
-    if (0) { f->eight_way_run_state = zero; f->form = zero; f->reaction_move = -1; f->guard_impact_move = -1; f->round_wins = -1; } /* SHC regalloc barrier */
+    if (0) {
+        f->eight_way_run_state = zero;
+        f->form = zero;
+        f->reaction_move = -1;
+        f->guard_impact_move = -1;
+        f->round_wins = -1;
+    } /* SHC regalloc barrier */
     g_fighters[0].defeat_kind = g_fighters[1].defeat_kind = zero;
-    gs->round_result = zero;
+    game->round_result = zero;
 
-    stage_place_fighters(gs->stage_base_index);
+    stage_place_fighters(game->stage_base_index);
 
+    /* Reset both fighters. */
     i = zero;
     f = &g_fighters[0];
     do {
-        float a, b;
+        float own_weight, opp_weight;
 
         if (f->active == 0)
             break;
-        f->gravity_limit = math_fixed12_to_float(((Info2 *)f->profile)->a) / 1000.0f;
+        f->gravity_limit = math_fixed12_to_float(((Info2 *)f->profile)->a) / SC_MILLI;
         f->ground_friction = math_fixed12_to_float(((Info2 *)f->profile)->b);
 
         fighter_init_life_and_power(f);
         ai_set_difficulty(f);
         fighter_reset_run_buildup(f);
-        f->pending_damage = f->damage = f->down_time = f->pending_down_time = f->down_power = f->stun_time = f->unk_7E44 = f->stun_power
-            = f->contact_blend = f->contact_blend_step = f->contact_decay_time = f->last_pos.w = f->continue_motion = f->turn_pending = f->landed = f->hold_distance_on
-            = f->script_counter = zero;
+        f->pending_damage = f->damage = f->down_time = f->pending_down_time = f->down_power =
+            f->stun_time = f->unk_7E44 = f->stun_power = f->contact_blend = f->contact_blend_step =
+                f->contact_decay_time = f->last_pos.w = f->continue_motion = f->turn_pending =
+                    f->landed = f->hold_distance_on = f->script_counter = zero;
         f->reaction_move = -1;
         f->guard_impact_move = -1;
         f->form = zero;
         f->eight_way_run_state = zero;
 
         fighter_reset_action_state(f);
-        a = ((unsigned char *)f->profile)[18];
-        b = ((unsigned char *)f->opponent->profile)[18];
-        f->mass_ratio = a * 2.0f / (a + b);
+        own_weight = ((unsigned char *)f->profile)[18];
+        opp_weight = ((unsigned char *)f->opponent->profile)[18];
+        f->mass_ratio = own_weight * 2.0f / (own_weight + opp_weight);
         f->voice_tone_base = fighter_calc_voice_tone_base(f);
         fighter_clear_hit_shakes(f);
         f->unk_5D48 = 1;
-        if (0) f->unk_5D48 = 1; /* SHC regalloc barrier */
+        if (0)
+            f->unk_5D48 = 1; /* SHC regalloc barrier */
         weapon_reset_form(f);
         fighter_clear_move_stats(f);
         input_history_clear(f, 0);
         fighter_clear_velocity(f);
         f->root_matrix->x = f->last_root_matrix->x = f->pos.x;
         f->root_matrix->z = f->last_root_matrix->z = f->pos.z;
-        if (0) { f->eight_way_run_state = zero; f->form = zero; f->form = zero; } /* SHC regalloc barrier */
+        if (0) {
+            f->eight_way_run_state = zero;
+            f->form = zero;
+            f->form = zero;
+        } /* SHC regalloc barrier */
         fighter_start_move(f, motion);
         pose_overlay_clear(f);
-        switch (gs->rule) {
-        case 7:
+        switch (game->rule) {
+        case SC_RULE_TEAM_BATTLE:
             g_team_member_used[-(-i)][f->opponent->round_wins] = 1;
             break;
         }
-        while (0) ; /* SHC regalloc barrier */
+        while (0)
+            ; /* SHC regalloc barrier */
         f++;
         i++;
-        if (0) i = f->round_wins; /* SHC regalloc barrier */
+        if (0)
+            i = f->round_wins; /* SHC regalloc barrier */
     } while (i < 2);
 
     hud_life_chips_reset_all();
@@ -354,109 +400,113 @@ void round_init(void)
 
 void match_assign_sides(void)
 {
-    int tmp;
-    register GameState *gs;
+    int human;
+    register GameState *game;
 
-    tmp = 0; if ((gs = &g_match, 0 == g_fighters[tmp].control_type && 0 == g_fighters[1].control_type) || 12 == g_match.rule) {
-        gs->is_versus = 1;
-        gs->cpu_side = gs->player_side = -1;
-        gs->player_fighter = 0;
-        gs->cpu_fighter = 0;
-        gs->pad[3] = gs->pad[2];
+    human = 0;
+    if ((game = &g_match, 0 == g_fighters[human].control_type && 0 == g_fighters[1].control_type) ||
+        12 == g_match.rule) {
+        game->is_versus = 1;
+        game->cpu_side = game->player_side = -1;
+        game->player_fighter = 0;
+        game->cpu_fighter = 0;
+        game->pad[3] = game->pad[2];
     } else {
-        int tmp2;
-        gs->is_versus = 0;
-        tmp2 = 0;
-        if (g_fighters[tmp2].control_type) {
-            gs->cpu_side = 0;
-            gs->player_side = 1;
-            gs->pad[3] = gs->pad[1];
+        int other_human;
+        game->is_versus = 0;
+        other_human = 0;
+        if (g_fighters[other_human].control_type) {
+            game->cpu_side = 0;
+            game->player_side = 1;
+            game->pad[3] = game->pad[1];
         } else {
-            gs->cpu_side = 1;
-            gs->player_side = 0;
-            gs->pad[3] = gs->pad[0];
+            game->cpu_side = 1;
+            game->player_side = 0;
+            game->pad[3] = game->pad[0];
         }
-        gs->cpu_fighter = &g_fighters[gs->cpu_side];
-        gs->player_fighter = &g_fighters[gs->player_side];
+        game->cpu_fighter = &g_fighters[game->cpu_side];
+        game->player_fighter = &g_fighters[game->player_side];
     }
 }
 
 void inferno_light_detect(void)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
 
-    gs->inferno_side = -1;
-    if (!(g_fighters[0].character.i_5C30 == 19 || g_fighters[1].character.i_5C30 == 19)) {
-        gs->inferno_side = -1;
+    game->inferno_side = -1;
+    if (!(g_fighters[0].character.i_5C30 == SC_CHAR_INFERNO ||
+          g_fighters[1].character.i_5C30 == SC_CHAR_INFERNO)) {
+        game->inferno_side = -1;
     } else {
-        if (g_fighters[0].character.i_5C30 == 19 && g_fighters[0].active)
-            gs->inferno_side = 0;
-        else if (g_fighters[1].character.i_5C30 == 19 && g_fighters[1].active)
-            gs->inferno_side = 1;
-        gs->inferno_fighter = &g_fighters[gs->inferno_side];
-        gs->inferno_level = 1.0f;
+        if (g_fighters[0].character.i_5C30 == SC_CHAR_INFERNO && g_fighters[0].active)
+            game->inferno_side = 0;
+        else if (g_fighters[1].character.i_5C30 == SC_CHAR_INFERNO && g_fighters[1].active)
+            game->inferno_side = 1;
+        game->inferno_fighter = &g_fighters[game->inferno_side];
+        game->inferno_level = 1.0f;
     }
 }
 
-void stage_place_fighters(int n)
+void stage_place_fighters(int stage_row)
 {
-    GameState *gs;
+    GameState *game;
     Fighter *f;
     CamRow *row;
-    float z;
+    float offset_z;
     float dist;
-    float x;
+    float offset_x;
     int angle;
-    float c;
-    float s;
+    float cosine;
+    float sine;
 
-    gs = &g_match;
-    gs->start_positions = row = &g_stage_start_position_table[g_stage_start_row_table[n]];
-    dist = row->dist / 2000.0f;
-    if (gs->rule == 5)
-        dist = 1.1f * dist;
+    game = &g_match;
+    game->start_positions = row = &g_stage_start_position_table[g_stage_start_row_table[stage_row]];
+    dist = row->dist / START_DISTANCE_SCALE;
+    if (game->rule == SC_RULE_EXTRA_SURVIVAL)
+        dist = EXTRA_SURVIVAL_DISTANCE * dist;
     angle = -(row->angle << 4);
-    fsca(angle, &s, &c);
-    x = c * dist;
-    z = s * dist;
-    angle -= 0x4000;
+    fsca(angle, &sine, &cosine);
+    offset_x = cosine * dist;
+    offset_z = sine * dist;
+    angle -= ANGLE_QUARTER_TURN;
     for (f = g_fighters; f <= &g_fighters[1]; f++) {
-        fighter_set_position(f, row->x / 1000.0f - x, 0.0f, row->z / 1000.0f - z, -angle / 65536.0f);
-        x = -x;
-        z = -z;
-        angle += 0x8000;
+        fighter_set_position(f, row->x / SC_MILLI - offset_x, 0.0f, row->z / SC_MILLI - offset_z,
+                             -angle / SC_ANGLE_UNITS);
+        offset_x = -offset_x;
+        offset_z = -offset_z;
+        angle += ANGLE_HALF_TURN;
     }
 }
 
 void match_update_clock(void)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
 
-    if (gs->paused == 0 && gs->scene == 1) {
-        if (gs->round_seconds != -1)
-            game_time_advance(&gs->clock, -1);
-        if (gs->is_versus == 0 && gs->total_time_overflow == 0) {
-            game_time_advance(&gs->total_time, 1);
-            game_time_advance(&gs->stage_time, 1);
+    if (game->paused == 0 && game->scene == SC_SCENE_FIGHT) {
+        if (game->round_seconds != -1)
+            game_time_advance(&game->clock, -1);
+        if (game->is_versus == 0 && game->total_time_overflow == 0) {
+            game_time_advance(&game->total_time, 1);
+            game_time_advance(&game->stage_time, 1);
         }
     }
 }
 
 void match_update_distance(void)
 {
-    float dx = g_fighters[0].root_matrix->x - g_fighters[1].root_matrix->x;
+    float delta_x = g_fighters[0].root_matrix->x - g_fighters[1].root_matrix->x;
     Fighter *f;
-    GameState *gs = &g_match;
-    float dz = g_fighters[0].root_matrix->z - g_fighters[1].root_matrix->z;
+    GameState *game = &g_match;
+    float delta_z = g_fighters[0].root_matrix->z - g_fighters[1].root_matrix->z;
 
-    gs->fighter_distance = sqrt(dx * dx + dz * dz);
-    gs->fighter_angle = math_atan2_turns(dz, dx);
-    gs->screen_side_swap_enabled = 1;
+    game->fighter_distance = sqrt(delta_x * delta_x + delta_z * delta_z);
+    game->fighter_angle = math_atan2_turns(delta_z, delta_x);
+    game->screen_side_swap_enabled = 1;
     for (f = &g_fighters[0]; f <= &g_fighters[1]; f++) {
         register float x;
         float z;
 
-        f->scaled_distance = gs->fighter_distance * f->distance_scale;
+        f->scaled_distance = game->fighter_distance * f->distance_scale;
         x = f->root_matrix->x;
         z = f->root_matrix->z;
         f->center_distance = sqrt(x * x + z * z);
@@ -465,9 +515,9 @@ void match_update_distance(void)
 
 void match_update_screen_sides(void)
 {
-    int n = camera_get_fighter_line_side();
+    int line_side = camera_get_fighter_line_side();
 
-    if (g_system_demo_kind || g_match_scene == 3) {
+    if (g_system_demo_kind || g_match_scene == SC_SCENE_GAME_OVER) {
         g_fighters[0].on_right_side = g_fighters[1].on_right_side = 0;
         return;
     } else {
@@ -478,8 +528,8 @@ void match_update_screen_sides(void)
             return;
         default:
             if (g_screen_side_swap_enabled) {
-                g_fighters[0].on_right_side = 1 - n;
-                g_fighters[1].on_right_side = n;
+                g_fighters[0].on_right_side = 1 - line_side;
+                g_fighters[1].on_right_side = line_side;
             }
             return;
         }
@@ -488,19 +538,19 @@ void match_update_screen_sides(void)
 
 void match_resolve_body_push(void)
 {
-    Fighter *f, *g;
-    Mtx *a, *b;
+    Fighter *f, *opp;
+    Mtx *root_1, *root_2;
 
     if (g_system_active_fighters >= 2) {
         f = &g_fighters[0];
-        g = &g_fighters[1];
+        opp = &g_fighters[1];
         if (g_match.body_push_on && g_system_paused == 0) {
             g_match.bodies_touch = fighter_resolve_push_out(1);
             fighter_apply_distance_hold(f);
-            fighter_apply_distance_hold(g);
+            fighter_apply_distance_hold(opp);
         } else {
             switch (g_match.scene) {
-            case 0:
+            case SC_SCENE_READY:
                 break;
             default:
                 fighter_resolve_push_out(0);
@@ -508,30 +558,28 @@ void match_resolve_body_push(void)
             }
         }
     } else {
-        f = g = &g_fighters[0];
+        f = opp = &g_fighters[0];
         switch (g_match.scene) {
-        case 16:
-            {
-            Fighter *t;
-            Mtx *m;
+        case SC_SCENE_NAME_ENTRY: {
+            Fighter *player;
+            Mtx *root;
 
-            t = g_match.player_fighter;
-            m = t->root_matrix;
-            t->pos.x -= m->x;
-            t->pos.z -= m->z;
-            }
-            break;
-        case 3:
+            player = g_match.player_fighter;
+            root = player->root_matrix;
+            player->pos.x -= root->x;
+            player->pos.z -= root->z;
+        } break;
+        case SC_SCENE_GAME_OVER:
             fighter_resolve_push_out(0);
             break;
         }
     }
-    a = f->root_matrix;
-    b = g->root_matrix;
-    g_match.middle_x = a->x + (b->x - a->x) / 2.0f;
-    g_match.middle_y = a->y + (b->y - a->y) / 2.0f;
-    g_match.middle_z = a->z + (b->z - a->z) / 2.0f;
-    g_match.heights_overlap = !(f->lowest_y > g->highest_y) && !(f->highest_y < g->lowest_y);
+    root_1 = f->root_matrix;
+    root_2 = opp->root_matrix;
+    g_match.middle_x = root_1->x + (root_2->x - root_1->x) / 2.0f;
+    g_match.middle_y = root_1->y + (root_2->y - root_1->y) / 2.0f;
+    g_match.middle_z = root_1->z + (root_2->z - root_1->z) / 2.0f;
+    g_match.heights_overlap = !(f->lowest_y > opp->highest_y) && !(f->highest_y < opp->lowest_y);
 }
 
 void fighter_apply_guard_impact(Fighter *f)
@@ -589,28 +637,51 @@ void match_apply_hit_reactions(void)
 
 void fighter_update_hip_motion(Fighter *f)
 {
-    float *b = &f->last_root_matrix->x;
-    float *a = &f->root_matrix->x;
-    float *d = &f->last_move_x;
-    float *e = &f->smooth_move_x;
+    float *last_pos = &f->last_root_matrix->x;
+    float *pos = &f->root_matrix->x;
+    float *move = &f->last_move_x;
+    float *smooth_move = &f->smooth_move_x;
     float old = f->last_move_y;
-    float s;
+    float swing;
     int i;
 
     for (i = 0; i < 3; i++) {
-        *d = *a++ - *b++;
-        *e += (*d++ - *e) * 0.25f;
-        e++;
+        *move = *pos++ - *last_pos++;
+        *smooth_move += (*move++ - *smooth_move) * HIP_SPEED_RATE;
+        smooth_move++;
     }
     if (((MoveInfo *)f->profile)->unk_0013 != 1)
         return;
     if (SIGN(old) == SIGN(f->last_move_y))
         return;
-    s = -SIGN(old) * MAX(0.03f, ABS_F(f->last_move_y) * 8.0f);
-    if (ABS_F(f->last_move_y) > 0.002f)
-        cloth_push_links_along_axis(f, s);
+    swing = -SIGN(old) * MAX(HIP_LEAST_SWING, ABS_F(f->last_move_y) * HIP_SWING_SCALE);
+    if (ABS_F(f->last_move_y) > HIP_STILL_SPEED)
+        cloth_push_links_along_axis(f, swing);
 }
 
+/* Bits of a stance rule: what the stick may do to a fighter that is hit or in the middle of a move. */
+#define STANCE_NOT_ON_COUNTER 0x800
+#define STANCE_RULE_MASK 0x600
+#define STANCE_GUARD_STANDING 0x200
+#define STANCE_GUARD_CROUCHING 0x400
+#define STANCE_GUARD_BOTH 0x600
+
+/* In an enemy wave the fight stays inside a square; whoever leaves it comes back on the other side. */
+#define WAVE_FIELD_HALF 12.5f
+#define BODY_BONES 34
+#define FIRST_EXTRA_BONE 48
+#define EXTRA_BONES 10
+
+/* The bones that say how high and low a fighter reaches. */
+#define FIRST_HEIGHT_BONE 4
+#define LAST_HEIGHT_BONE 19
+#define HEIGHT_MARGIN_LOW (-0.09999999404f)
+#define HEIGHT_MARGIN_HIGH 0.09999999404f
+
+/* Runs one fighter for one frame. Input comes first (computer player, practice recording, stick and history), then
+ * guard and stance, the move logic (falls, next moves, cancels, homing), the pose, and last what follows from the
+ * pose: script commands, movement, damage and the step to the next frame of the motion. During a replay the recorded
+ * frame replaces the first half. */
 void fighter_update(Fighter *f)
 {
     int i;
@@ -618,16 +689,16 @@ void fighter_update(Fighter *f)
     if (f->active == 0)
         return;
     if (!g_match.paused) {
-        int mode = g_match.scene;
+        int scene = g_match.scene;
 
-        if (mode != 23 && mode != 21) {
-            if (f->control_type == 1) {
+        if (scene != SC_SCENE_REPLAY && scene != SC_SCENE_CHALLENGER_IN_REPLAY) {
+            if (f->control_type == SC_CONTROL_CPU) {
                 switch (g_match.scene) {
-                case 9:
-                case 19:
-                case 14:
-                case 20:
-                case 0:
+                case SC_SCENE_INTRO_RIVAL:
+                case SC_SCENE_DEMO_KIND_2:
+                case SC_SCENE_ENBU:
+                case SC_SCENE_HELD_POSE:
+                case SC_SCENE_READY:
                     break;
                 default:
                     switch (g_match.rule) {
@@ -636,7 +707,7 @@ void fighter_update(Fighter *f)
                     }
                 }
             }
-            if (g_match.rule == 6 && f->control_type == 0)
+            if (g_match.rule == SC_RULE_PRACTICE && f->control_type == SC_CONTROL_HUMAN)
                 practice_record_update(f);
             if (f->input_enabled == 0)
                 input_clear_fighter(f);
@@ -645,47 +716,51 @@ void fighter_update(Fighter *f)
             f->frames_to_landing = fighter_get_frames_to_landing(f);
             charge_update(f);
             fighter_update_screen_dim(f);
+            /* Guard and stance: a guarding fighter follows the stick, a locked one only as far as its stance rule
+             * allows. */
             if (f->guard == -1 && f->hit_locks_guard_height == 0) {
-                if (f->buttons_held.i_7888 & 0x1000)
+                if (f->buttons_held.i_7888 & SC_PAD_DOWN)
                     f->crouching = 1;
                 else
                     f->crouching = 0;
             } else {
-                int want;
+                int stance_rule;
 
                 switch (f->reaction) {
-                case 1:
-                    want = f->hit_stance_rule;
+                case SC_REACTION_HIT:
+                    stance_rule = f->hit_stance_rule;
                     break;
                 default:
-                    want = f->move_stance_rule;
+                    stance_rule = f->move_stance_rule;
                     break;
                 }
 
-                if (want && f->back_turned == 0 && (!(want & 0x800) || f->counter_kind == -1)) {
-                    int bits = f->buttons_held.i_7888;
+                if (stance_rule && f->back_turned == 0 &&
+                    (!(stance_rule & STANCE_NOT_ON_COUNTER) ||
+                     f->counter_kind == SC_COUNTER_NONE)) {
+                    int buttons = f->buttons_held.i_7888;
 
-                    switch (want & 0x600) {
-                    case 0x200:
-                        if (!(bits & 0x1000) && (bits & 64)) {
+                    switch (stance_rule & STANCE_RULE_MASK) {
+                    case STANCE_GUARD_STANDING:
+                        if (!(buttons & SC_PAD_DOWN) && (buttons & SC_BTN_GUARD)) {
                             f->crouching = 0;
                             f->guard = -2;
                         } else
                             f->guard = 0;
                         break;
-                    case 0x400:
-                        if ((bits & 0x1000) && (bits & 64)) {
+                    case STANCE_GUARD_CROUCHING:
+                        if ((buttons & SC_PAD_DOWN) && (buttons & SC_BTN_GUARD)) {
                             f->crouching = 1;
                             f->guard = -2;
                         } else
                             f->guard = 0;
                         break;
-                    case 0x600:
-                        if (bits & 0x1000)
+                    case STANCE_GUARD_BOTH:
+                        if (buttons & SC_PAD_DOWN)
                             f->crouching = 1;
                         else
                             f->crouching = 0;
-                        if (bits & 64)
+                        if (buttons & SC_BTN_GUARD)
                             f->guard = -2;
                         else
                             f->guard = 0;
@@ -693,18 +768,21 @@ void fighter_update(Fighter *f)
                     }
                 }
             }
+            /* Move logic. */
             fighter_start_pending_move(f);
             fighter_ringout_update(f);
             fighter_finish_move(f);
             fighter_check_early_move_end(f);
             fighter_check_cancel_rules(f);
             f->homing_active = fighter_update_attack_homing(f);
-            if (g_match.scene == 1)
-                f->voice_tone = 1.0f > f->voice_tone_base + fighter_calc_voice_tone_tension(f) ? f->voice_tone_base + fighter_calc_voice_tone_tension(f) : 1.0f;
+            if (g_match.scene == SC_SCENE_FIGHT)
+                f->voice_tone = 1.0f > f->voice_tone_base + fighter_calc_voice_tone_tension(f)
+                                    ? f->voice_tone_base + fighter_calc_voice_tone_tension(f)
+                                    : 1.0f;
             else
                 f->voice_tone = 0.0f;
         } else {
-            if (mode == 23) {
+            if (scene == SC_SCENE_REPLAY) {
                 f->voice_tone = 0.0f;
                 replay_apply_fighter(f);
                 fighter_update_screen_dim(f);
@@ -717,58 +795,60 @@ void fighter_update(Fighter *f)
         fighter_update_tumble_rotation(f);
         fighter_update_pose(f);
         if (mission_is_enemy_wave_rule()) {
-            Mtx *m = &f->pose_matrices->cur;
-            Mtx *b = f->root_matrix;
-            float dz = b->z - f->depth_offset;
-            float dx = 0.0f;
-            float x = b->x;
-            float q = -12.5f;
-            float r = 12.5f;
+            Mtx *bone = &f->pose_matrices->cur;
+            Mtx *root = f->root_matrix;
+            float shift_z = root->z - f->depth_offset;
+            float shift_x = 0.0f;
+            float x = root->x;
+            float left_limit = -WAVE_FIELD_HALF;
+            float right_limit = WAVE_FIELD_HALF;
 
-            if (x < q)
-                dx = x + r;
-            else if (x > r)
-                dx = x + q;
-            for (i = 0; i < 34; i++, m++) {
-                m->z -= dz;
-                m->x -= dx;
+            if (x < left_limit)
+                shift_x = x + right_limit;
+            else if (x > right_limit)
+                shift_x = x + left_limit;
+            for (i = 0; i < BODY_BONES; i++, bone++) {
+                bone->z -= shift_z;
+                bone->x -= shift_x;
             }
-            m = &f->pose_matrices[48].cur;
-            for (i = 0; i < 10; i++, m++) {
-                m->z -= dz;
-                m->x -= dx;
+            bone = &f->pose_matrices[FIRST_EXTRA_BONE].cur;
+            for (i = 0; i < EXTRA_BONES; i++, bone++) {
+                bone->z -= shift_z;
+                bone->x -= shift_x;
             }
         }
         {
-            unsigned int hi_i, lo_i;
-            float lo, hi;
-            Mtx *m = &f->pose_matrices->cur + 4;
+            /* Find the highest and lowest joint, for ground contact and the camera. */
+            unsigned int highest_bone, lowest_bone;
+            float lowest, highest;
+            Mtx *bone = &f->pose_matrices->cur + FIRST_HEIGHT_BONE;
 
-            hi_i = lo_i = 4;
-            lo = m->y;
-            hi = m->y;
-            m++;
-            for (i = 5; i <= 19; i++) {
-                float y = m->y;
+            highest_bone = lowest_bone = FIRST_HEIGHT_BONE;
+            lowest = bone->y;
+            highest = bone->y;
+            bone++;
+            for (i = 5; i <= LAST_HEIGHT_BONE; i++) {
+                float y = bone->y;
 
-                if (hi < y) {
-                    hi = y;
-                    hi_i = (unsigned int)i;
-                } else if (y < lo) {
-                    lo = y;
-                    lo_i = (unsigned int)i;
+                if (highest < y) {
+                    highest = y;
+                    highest_bone = (unsigned int)i;
+                } else if (y < lowest) {
+                    lowest = y;
+                    lowest_bone = (unsigned int)i;
                 }
-                m++;
+                bone++;
             }
-            f->lowest_y = lo + -0.09999999404f;
-            f->highest_y = hi + 0.09999999404f;
-            *(unsigned int *)&f->lowest_node = lo_i;
-            f->highest_node = hi_i;
+            f->lowest_y = lowest + HEIGHT_MARGIN_LOW;
+            f->highest_y = highest + HEIGHT_MARGIN_HIGH;
+            *(unsigned int *)&f->lowest_node = lowest_bone;
+            f->highest_node = highest_bone;
         }
+        /* Movement, damage and the next frame of the motion. */
         fighter_update_hip_motion(f);
         mission_update_slide(f);
         motion_events_update(f);
-        if (g_match.scene != 23) {
+        if (g_match.scene != SC_SCENE_REPLAY) {
             fighter_ease_to_target_position(f);
             fighter_update_eight_way_run(f);
             fighter_integrate_position(f);
@@ -781,5 +861,5 @@ void fighter_update(Fighter *f)
         fighter_update_run_buildup(f);
         f->motion_status = motion_advance_frame(f);
     } else
-    g_system.hits[f->side] = g_system.fighter_draw_flags[f->side];
+        g_system.hits[f->side] = g_system.fighter_draw_flags[f->side];
 }

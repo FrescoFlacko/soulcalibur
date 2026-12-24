@@ -1,5 +1,21 @@
 /* @unit 8c035b20-8c036ac0 -round=zero -speed */
 /* The scene that reads and writes the save file: the fade in, the opening of the screen and its state machine. */
+#include "game/sc_ui_defs.h"
+
+#define FADE_FRAMES 30
+#define FIRST_LINE 140.0f /* places of the text lines on the screen */
+#define SECOND_LINE 175.0f
+#define THIRD_LINE 230.0f
+#define FOURTH_LINE 265.0f
+#define TITLE_LINE 50.0f
+#define BUTTON_LINE 300.0f
+#define CONFIRM_LINE 395.0f
+#define LINE_COUNT 24
+#define TEXT_SCALE 1.2f
+#define GAMEOVER_FADE_START 120
+#define GAMEOVER_FADE_RATE 0.982f
+#define GAMEOVER_FRAMES 300
+
 typedef struct {
     char pad_0000[0xB4];
     int time;
@@ -46,9 +62,9 @@ typedef struct {
 typedef struct Fight Fight;
 typedef struct {
     char pad_0000[0x5C30];
-    int kind;
+    int character; /* 0x5C30 */
     char pad_5C34[4];
-    int part;
+    int costume;
 } Player;
 struct Fight {
     int *slot[25];
@@ -88,7 +104,8 @@ extern int g_save_screen_shows_points, g_gallery_points, g_save_screen_fades;
 extern int g_vmu_lcd_blank_image[];
 extern char *g_save_messages[];
 extern char *g_vmu_slot_names[];
-extern char g_save_message_text[], k_fmt_save_press_start_button[], k_fmt_points_earned[], k_str_points_earned_blank[], k_fmt_save_screen_text_setup[];
+extern char g_save_message_text[], k_fmt_save_press_start_button[], k_fmt_points_earned[],
+    k_str_points_earned_blank[], k_fmt_save_screen_text_setup[];
 
 extern int strcat(char *a, char *b);
 extern char *strcpy(char *a, char *b);
@@ -126,7 +143,11 @@ extern void ranking_add_character(int n);
 extern void unlock_notice_init(int kind, int n, Work *work, int *slot);
 
 /* centres line n of the message table at height y */
-#define DRAW(n, y) { char *s = save_get_message(n); caption_show_at(text_get_centered_x(320.0f, s), y, n); }
+#define DRAW(n, y)                                             \
+    {                                                          \
+        char *s = save_get_message(n);                         \
+        caption_show_at(text_get_centered_x(320.0f, s), y, n); \
+    }
 
 int mode_gameover_run(void)
 {
@@ -136,12 +157,12 @@ int mode_gameover_run(void)
     stage_light_update(g_stage_light_sets);
     stage_update_wind(g_current_stage->wind_setup);
     sys = &g_system;
-    if (sys->time > 120)
-        sys->brightness *= 0.982f;
+    if (sys->time > GAMEOVER_FADE_START)
+        sys->brightness *= GAMEOVER_FADE_RATE;
     hud_draw_game_over();
     if (sys->time == 0)
-        sound_play_announcer(29);
-    if (sys->time >= 300)
+        sound_play_announcer(SC_ANNOUNCE_GAME_OVER);
+    if (sys->time >= GAMEOVER_FRAMES)
         return 1;
     return 0;
 }
@@ -149,8 +170,8 @@ int mode_gameover_run(void)
 int save_prompt_start_button(void)
 {
     if (g_system.blink)
-        text_printf_centered(320.0f, 360.0f, k_fmt_save_press_start_button);
-    if (g_system_pad_merged[0].b & 0x8000)
+        text_printf_centered(SC_SCREEN_CENTER_X, 360.0f, k_fmt_save_press_start_button);
+    if (g_system_pad_merged[0].b & SC_PAD_START)
         return 1;
     return 0;
 }
@@ -162,17 +183,18 @@ char **save_get_message_table(void)
 
 char *save_get_message(int line)
 {
-    char **a, **b;
+    char **table, **message_table;
 
-    b = a = save_get_message_table();
-    return a[line];
+    message_table = table = save_get_message_table();
+    return table[line];
 }
 
 void save_screen_open(int kind, int fade)
 {
     char **line = g_save_messages;
     int i;
-    if (0) g_save_screen_shows_points = 1; /* SHC regalloc barrier */
+    if (0)
+        g_save_screen_shows_points = 1; /* SHC regalloc barrier */
     if (g_system.play_points > 0) {
         g_save_screen_shows_points = 1;
         sprintf(g_save_message_text, k_fmt_points_earned, g_system.play_points);
@@ -182,78 +204,107 @@ void save_screen_open(int kind, int fade)
         g_save_screen_shows_points = 0;
         sprintf(g_save_message_text, k_str_points_earned_blank);
     }
-    if (0) g_system.play_points = kind; /* SHC regalloc barrier */
-    if (0) { line++; line++; line++; }
-    if (0) line++;
-    for (i = 0; i < 24; i++) caption_set(*line++, i, 0xffe8e8e8, 1.2f);
+    if (0)
+        g_system.play_points = kind; /* SHC regalloc barrier */
+    if (0) {
+        line++;
+        line++;
+        line++;
+    } /* SHC regalloc barrier */
+    if (0)
+        line++; /* SHC regalloc barrier */
+    for (i = 0; i < LINE_COUNT; i++)
+        caption_set(*line++, i, SC_COLOR_WHITE, TEXT_SCALE);
     g_save_screen_fades = fade;
     g_system.timer = 0;
-    if (kind == 2) g_system.net = 1;
-    else g_system.net = 0;
-    if (0) fade = g_gallery_points; /* SHC regalloc barrier */
-    if (kind != 12) g_system.state = 0;
-    else g_system.state = kind;
+    if (kind == SC_SAVE_LOADING)
+        g_system.net = 1;
+    else
+        g_system.net = 0;
+    if (0)
+        fade = g_gallery_points; /* SHC regalloc barrier */
+    if (kind != SC_SAVE_WAIT)
+        g_system.state = SC_SAVE_FIND_CARD;
+    else
+        g_system.state = kind;
     if (fade) {
         menu_init_checker_background(0, 0, 26, 0x80909090);
-        if (0) g_gallery_points = 0; /* SHC regalloc barrier */
-        fade_start(5, 30);
+        if (0)
+            g_gallery_points = 0; /* SHC regalloc barrier */
+        fade_start(SC_FADE_FROM_BLACK, FADE_FRAMES);
     }
     g_system.result = 1;
 }
 
+/* Runs one frame of the screen that loads or saves the game, and returns 1 when it is done.
+ *
+ * sys->net is set for loading. The steps are those of SC_SAVE_*: look for a memory card, then load or save, show
+ * the result, fade out. sys->timer counts the frames in a step and restarts when the step changes; sys->result is
+ * 2 while the card is busy and 3 when it has succeeded. DRAW(n, y) shows message n. */
 int save_screen_update(void)
 {
     System *sys = &g_system;
-    int old;
-    int n;
-    int net;
-    int file;
-    int first, shown, failed, loaded;
+    int old_state;
+    int unit;
+    int loading;
+    int card;
+    int find_frames, saved_frames, skipped_frames, loaded_frames;
 
-    old = sys->state;
-    n = save_find_target_unit(0);
-    net = sys->net;
+    old_state = sys->state;
+    unit = save_find_target_unit(0);
+    loading = sys->net;
     text_printf(k_fmt_save_screen_text_setup);
     switch (sys->state) {
-    case 6: case 2: case 9: case 4: case 12: case 7: case 3: case 8: case 10:
+    case SC_SAVE_SAVING:
+    case SC_SAVE_LOADING:
+    case SC_SAVE_SAVE_FAILED:
+    case SC_SAVE_LOAD_FAILED:
+    case SC_SAVE_WAIT:
+    case SC_SAVE_SAVED:
+    case SC_SAVE_LOADED:
+    case SC_SAVE_SKIPPED:
+    case SC_SAVE_CLOSING:
         break;
     default:
-        if (0) ; /* SHC regalloc barrier */
+        /* The memory card was changed: start again. */
+        if (0)
+            ; /* SHC regalloc barrier */
         if (sys->file != save_find_target_unit(0)) {
-            sys->file = n;
-            sys->state = 0;
+            sys->file = unit;
+            sys->state = SC_SAVE_FIND_CARD;
             sys->timer = 0;
             sys->retry = 0;
         }
         break;
     }
-    if (g_save_screen_shows_points && g_system_save_reason != 12) {
+    if (g_save_screen_shows_points && g_system_save_reason != SC_SAVE_WAIT) {
         int color;
 
         if (sys->tick & 2)
-            color = 0xFF00E8E8;
+            color = SC_COLOR_CYAN;
         else
-            color = 0xFFE8E800;
+            color = SC_COLOR_YELLOW;
         caption_set_color(23, color);
-        DRAW(23, 300.0f);
+        DRAW(23, BUTTON_LINE);
     }
-    first = 20;
-    shown = 30;
-    loaded = 60;
-    failed = 60;
-    switch (file = sys->file, sys->state) {
-    case 12:
+    find_frames = 20;
+    saved_frames = 30;
+    loaded_frames = 60;
+    skipped_frames = 60;
+    switch (card = sys->file, sys->state) {
+    case SC_SAVE_WAIT:
         if (--sys->wait < 0)
-            sys->state = 0;
+            sys->state = SC_SAVE_FIND_CARD;
         break;
-    case 0:
+    case SC_SAVE_FIND_CARD:
         if (sys->retry) {
-            n = 0;
+            unit = 0;
         } else {
-            DRAW(0, 140.0f);
-            n = first;
+            DRAW(0, FIRST_LINE);
+            unit = find_frames;
         }
-        if (sys->timer >= n) {
+        if (sys->timer >= unit) {
+            /* Found one: write its name into the message, then load, save, or ask for a new file. */
             sys->file = save_find_target_unit(0);
             if (sys->file >= 0) {
                 Text *text;
@@ -262,67 +313,68 @@ int save_screen_update(void)
                 text->end = 0;
                 strcat(text->name, g_vmu_slot_names[sys->file]);
                 strcat(text->name, save_get_message(25));
-                caption_set(text->name, 24, 0xFFE8E800, 1.2f);
-                if (net) {
+                caption_set(text->name, 24, SC_COLOR_YELLOW, TEXT_SCALE);
+                if (loading) {
                     if (vmu_check_file_exists(sys->file, 0) == 0) {
-                        sys->state = 2;
+                        sys->state = SC_SAVE_LOADING;
                         sys->found = 1;
                     } else {
-                        sys->state = 5;
+                        sys->state = SC_SAVE_NO_FILE;
                         sys->found = 0;
                     }
                 } else {
-                    sys->state = 6;
+                    sys->state = SC_SAVE_SAVING;
                 }
             } else {
                 sys->found = 0;
-                if (net)
-                    sys->state = 1;
+                if (loading)
+                    sys->state = SC_SAVE_NO_CARD;
                 else if (sys->retry == 0)
-                    sys->state = 1;
+                    sys->state = SC_SAVE_NO_CARD;
                 else
-                    sys->state = 8;
+                    sys->state = SC_SAVE_SKIPPED;
             }
         }
         break;
-    case 1:
-        switch (file) {
+    case SC_SAVE_NO_CARD:
+        switch (card) {
         case -1:
-            DRAW(1, 50.0f);
+            DRAW(1, TITLE_LINE);
             break;
         case -2:
-            DRAW(2, 50.0f);
+            DRAW(2, TITLE_LINE);
             break;
         }
-        DRAW(4, 140.0f);
-        DRAW(5, 175.0f);
-        DRAW(6, 230.0f);
-        DRAW(7, 265.0f);
+        DRAW(4, FIRST_LINE);
+        DRAW(5, SECOND_LINE);
+        DRAW(6, THIRD_LINE);
+        DRAW(7, FOURTH_LINE);
         if (save_prompt_start_button()) {
             sys->retry = 1;
-            sys->state = 10;
+            sys->state = SC_SAVE_CLOSING;
         }
         break;
-    case 5:
-        DRAW(4, 140.0f);
-        DRAW(5, 175.0f);
-        DRAW(12, 230.0f);
-        DRAW(13, 265.0f);
-        DRAW(24, 395.0f);
+    case SC_SAVE_NO_FILE:
+        DRAW(4, FIRST_LINE);
+        DRAW(5, SECOND_LINE);
+        DRAW(12, THIRD_LINE);
+        DRAW(13, FOURTH_LINE);
+        DRAW(24, CONFIRM_LINE);
         if (save_prompt_start_button())
-            sys->state = 6;
+            sys->state = SC_SAVE_SAVING;
         break;
-    case 6:
-        if (net) {
-            DRAW(21, 140.0f);
+    case SC_SAVE_SAVING:
+        if (loading) {
+            DRAW(21, FIRST_LINE);
         } else {
-            DRAW(14, 140.0f);
+            DRAW(14, FIRST_LINE);
         }
-        DRAW(24, 395.0f);
-        DRAW(20, 175.0f);
+        DRAW(24, CONFIRM_LINE);
+        DRAW(20, SECOND_LINE);
         switch (sys->timer) {
         case 0:
-            sys->result = 2;
+            /* Frame 0 starts the write; after that wait for the result and clear the VMU's screen. */
+            sys->result = SC_TRANSFER_BUSY;
             sys->settings_changed = 0;
             save_autosave_write(g_work_ram.work->file, &sys->result);
             break;
@@ -330,16 +382,16 @@ int save_screen_update(void)
             switch (sys->result) {
             case 0:
             case 1:
-            case 2:
+            case SC_TRANSFER_BUSY:
                 break;
-            case 3:
-                sys->state = 7;
+            case SC_TRANSFER_DONE:
+                sys->state = SC_SAVE_SAVED;
                 sys->result = 1;
                 if (!(sys->file & 1))
                     vmu_lcd_draw_frame(sys->file / 2, 0, g_vmu_lcd_blank_image, 0);
                 break;
             default:
-                sys->state = 9;
+                sys->state = SC_SAVE_SAVE_FAILED;
                 sys->result = 1;
                 if (!(sys->file & 1))
                     vmu_lcd_draw_frame(sys->file / 2, 0, g_vmu_lcd_blank_image, 0);
@@ -347,53 +399,54 @@ int save_screen_update(void)
             }
         }
         break;
-    case 7:
+    case SC_SAVE_SAVED:
         sys->retry = 1;
-        DRAW(15, 140.0f);
-        if (sys->timer > shown)
-            sys->state = 10;
+        DRAW(15, FIRST_LINE);
+        if (sys->timer > saved_frames)
+            sys->state = SC_SAVE_CLOSING;
         break;
-    case 8:
-        switch (file) {
+    case SC_SAVE_SKIPPED:
+        switch (card) {
         case -1:
-            DRAW(1, 50.0f);
+            DRAW(1, TITLE_LINE);
             break;
         case -2:
-            DRAW(2, 50.0f);
+            DRAW(2, TITLE_LINE);
             break;
         }
-        DRAW(16, 140.0f);
-        DRAW(17, 175.0f);
-        if (sys->timer > failed)
-            sys->state = 10;
+        DRAW(16, FIRST_LINE);
+        DRAW(17, SECOND_LINE);
+        if (sys->timer > skipped_frames)
+            sys->state = SC_SAVE_CLOSING;
         break;
-    case 2:
-        DRAW(8, 140.0f);
-        DRAW(20, 175.0f);
-        DRAW(24, 395.0f);
+    case SC_SAVE_LOADING:
+        DRAW(8, FIRST_LINE);
+        DRAW(20, SECOND_LINE);
+        DRAW(24, CONFIRM_LINE);
         switch (sys->timer) {
         case 0:
-            sys->result = 2;
+            /* The same for reading. */
+            sys->result = SC_TRANSFER_BUSY;
             sys->settings_changed = 0;
             save_autoload_begin(g_work_ram.work->file, &sys->result);
             break;
         default:
             switch (sys->result) {
-            case 2:
+            case SC_TRANSFER_BUSY:
                 break;
-            case 3:
+            case SC_TRANSFER_DONE:
                 if ((g_autoload_size.size = save_autoload_finish(g_work_ram.work->file)) < 0) {
                     g_autoload_size.size = 0;
-                    sys->state = 4;
+                    sys->state = SC_SAVE_LOAD_FAILED;
                 } else {
-                    sys->state = 3;
+                    sys->state = SC_SAVE_LOADED;
                 }
                 sys->result = 1;
                 if (!(sys->file & 1))
                     vmu_lcd_draw_frame(sys->file / 2, 0, g_vmu_lcd_blank_image, 0);
                 break;
             default:
-                sys->state = 4;
+                sys->state = SC_SAVE_LOAD_FAILED;
                 sys->result = 1;
                 if (!(sys->file & 1))
                     vmu_lcd_draw_frame(sys->file / 2, 0, g_vmu_lcd_blank_image, 0);
@@ -401,57 +454,59 @@ int save_screen_update(void)
             }
         }
         break;
-    case 3:
+    case SC_SAVE_LOADED:
         sys->retry = 1;
-        DRAW(9, 140.0f);
-        if (sys->timer > loaded) {
+        DRAW(9, FIRST_LINE);
+        if (sys->timer > loaded_frames) {
             display_adjust_install();
-            sys->state = 10;
+            sys->state = SC_SAVE_CLOSING;
         }
         break;
-    case 4:
-        DRAW(10, 140.0f);
-        DRAW(22, 175.0f);
-        DRAW(11, 230.0f);
+    case SC_SAVE_LOAD_FAILED:
+        DRAW(10, FIRST_LINE);
+        DRAW(22, SECOND_LINE);
+        DRAW(11, THIRD_LINE);
         if (save_prompt_start_button())
-            sys->state = 0;
+            sys->state = SC_SAVE_FIND_CARD;
         break;
-    case 9:
-        DRAW(18, 140.0f);
-        DRAW(22, 175.0f);
-        DRAW(19, 230.0f);
+    case SC_SAVE_SAVE_FAILED:
+        DRAW(18, FIRST_LINE);
+        DRAW(22, SECOND_LINE);
+        DRAW(19, THIRD_LINE);
         if (save_prompt_start_button())
-            sys->state = 0;
+            sys->state = SC_SAVE_FIND_CARD;
         break;
-    case 10:
+    case SC_SAVE_CLOSING:
         switch (sys->timer) {
         case 0:
+            /* Wait for the card, then for the fade. */
             if (sys->busy) {
                 sys->timer--;
                 break;
             }
             if (g_save_screen_fades) {
-                fade_start(6, 30);
+                fade_start(SC_FADE_TO_BLACK, FADE_FRAMES);
                 break;
             }
-            if (0) g_autoload_size.size = 0; /* SHC regalloc barrier */
-            sys->state = 11;
+            if (0)
+                g_autoload_size.size = 0; /* SHC regalloc barrier */
+            sys->state = SC_SAVE_DONE;
             sys->result = 0;
             return 1;
         default:
-            if (sys->fade_kind == 6 && sys->fade_level == 1.0f) {
-                sys->state = 11;
+            if (sys->fade_kind == SC_FADE_TO_BLACK && sys->fade_level == 1.0f) {
+                sys->state = SC_SAVE_DONE;
                 sys->result = 0;
                 display_adjust_install();
                 return 1;
             }
         }
         break;
-    case 11:
+    case SC_SAVE_DONE:
         return 1;
     }
     sys->timer++;
-    if (sys->state != old)
+    if (sys->state != old_state)
         sys->timer = 0;
     if (g_save_screen_fades) {
         scroll_draw();
@@ -462,7 +517,7 @@ int save_screen_update(void)
 
 void save_autoload_start(void)
 {
-    save_screen_open(2, 1);
+    save_screen_open(SC_SAVE_LOADING, 1);
 }
 
 int save_autoload_run(void)
@@ -472,7 +527,7 @@ int save_autoload_run(void)
 
 void save_autosave_start(void)
 {
-    save_screen_open(0, 1);
+    save_screen_open(SC_SAVE_FIND_CARD, 1);
 }
 
 int save_autosave_run(void)
@@ -489,27 +544,28 @@ void save_release_start(void)
         g_match.side = 2;
         if (request->flags & 1) {
             request->flags &= ~1;
-            g_mode_work.move = 19;
+            g_mode_work.move = SC_CHAR_INFERNO;
             goto done;
         }
         if (request->flags & 2) {
             request->flags &= ~2;
-            g_mode_work.move = 0x4005;
+            g_mode_work.move = SC_REWARD_FEATURE | SC_FEATURE_METAL_MODE;
             goto done;
         }
     }
-    if (g_match.rule == 1 && g_match.outcome == 4) {
+    if (g_match.rule == SC_RULE_ARCADE && g_match.outcome == SC_OUTCOME_MODE_CLEARED) {
         Player *player = g_match.player;
         int old, item;
 
         kind = -1;
-        save_add_arcade_clear(player->kind);
+        save_add_arcade_clear(player->character);
         old = unlock_get_reward(g_match.item);
         item = unlock_get_reward(save_count_cleared_characters());
         if (old != item) {
             kind = item;
-        } else if (old == 16 && player->kind == 13 && player->part == 2 && !save_is_inferno_unlocked()) {
-            kind = 19;
+        } else if (old == SC_CHAR_EDGE_MASTER && player->character == SC_CHAR_XIANGHUA &&
+                   player->costume == SC_COSTUME_EXTRA && !save_is_inferno_unlocked()) {
+            kind = SC_CHAR_INFERNO;
             save_unlock_inferno();
         }
         g_mode_work.move = kind;
@@ -518,20 +574,21 @@ void save_release_start(void)
     }
 done:
     input_set_soft_reset_enabled(0);
-    save_screen_open(12, 1);
+    save_screen_open(SC_SAVE_WAIT, 1);
     if (g_mode_work.move != -1) {
-        int n = g_mode_work.move;
+        int reward = g_mode_work.move;
 
-        if (n & 0x8000) {
-            kind = 1;
-            save_unlock_stage(n & 0xFFF);
-        } else if (n & 0x4000) {
-            kind = 5;
+        if (reward & SC_REWARD_STAGE) {
+            kind = SC_UNLOCK_STAGE;
+            save_unlock_stage(reward & SC_REWARD_ID);
+        } else if (reward & SC_REWARD_FEATURE) {
+            kind = SC_UNLOCK_FEATURE;
         } else {
-            kind = 0;
-            ranking_add_character(n);
+            kind = SC_UNLOCK_CHARACTER;
+            ranking_add_character(reward);
         }
-        unlock_notice_init(kind, g_mode_work.move & 0xFFF, g_work_ram.work, g_match.slot[g_match.side]);
+        unlock_notice_init(kind, g_mode_work.move & SC_REWARD_ID, g_work_ram.work,
+                           g_match.slot[g_match.side]);
         g_system.wait = 60;
     } else {
         g_system.wait = 0;

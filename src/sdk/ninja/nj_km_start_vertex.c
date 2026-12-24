@@ -39,21 +39,21 @@ extern Uint32 _nj_parameter2p_tex_;
 #define QACR0 (*(Uint32 *)0xff000038)
 #define QACR1 (*(Uint32 *)0xff00003c)
 
-#define SQ_BEGIN(p, n) \
-    p = (Uint32 *)_nj_parameterkm_.l##n; \
+#define SQ_BEGIN(p, n)                     \
+    p = (Uint32 *)_nj_parameterkm_.l##n;   \
     _nj_sq_base_ = (Uint32)p & 0xfc000000; \
-    q = ((Uint32)p >> 24) & 0x1c; \
-    QACR0 = q; \
-    QACR1 = q; \
+    q = ((Uint32)p >> 24) & 0x1c;          \
+    QACR0 = q;                             \
+    QACR1 = q;                             \
     p = (Uint32 *)(((Uint32)p & 0x3ffffff) | 0xe0000000);
 #define SQ_END(p, n) _nj_listtype_ = &_nj_parameterkm_.l##n;
 #define PUSH4(p, v) \
-    *--p = *v; \
-    v--; \
-    *--p = *v; \
-    v--; \
-    *--p = *v; \
-    v--; \
+    *--p = *v;      \
+    v--;            \
+    *--p = *v;      \
+    v--;            \
+    *--p = *v;      \
+    v--;            \
     *--p = *v;
 
 void njGetkmPointer(void)

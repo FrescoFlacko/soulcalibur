@@ -1,12 +1,23 @@
 /* @unit 8c029e40-8c02d1a0 -round=zero -speed */
+/* Mission Battle: teams, time and life rules, and the special conditions of each mission. */
 #include "game/battle.h"
+#include "game/sc_gameplay_defs.h"
 
 
-typedef struct { char *text; unsigned int color; } Label;
+typedef struct {
+    char *text;
+    unsigned int color;
+} Label;
 extern Label g_mission_condition_label_table[2][10];
 
-typedef struct { char unk_0[24]; unsigned short angle; } Spin;
-typedef struct Meter { float v; char pad[60]; } Meter;
+typedef struct {
+    char unk_0[24];
+    unsigned short angle;
+} Spin;
+typedef struct Meter {
+    float v;
+    char pad[60];
+} Meter;
 typedef struct {
     int val;
     char pad[60];
@@ -67,27 +78,29 @@ void mission_clear_effects(void)
         f->floor_slippery = 0;
         g_system.fighter_draw_flags[f->side] = 1;
     }
-    g_match.mission_condition = 0;
+    g_match.mission_condition = SC_MISSION_NONE;
     g_match.mission_target_kind = 0;
     g_match.unk_0398 = 0;
     g_match.unk_039C = 0;
 }
 
-void mission_start(RowTable *rt)
+void mission_start(RowTable *row_table)
 {
     Fighter *f = g_match.player_fighter;
     Fighter *opp = f->opponent;
 
     f->rounds_survived = opp->rounds_survived = 0;
-    g_battle_mode_work.head.rows = rt;
-    g_match.stage_id = rt->stage_id;
+    g_battle_mode_work.head.rows = row_table;
+    g_match.stage_id = row_table->stage_id;
     mission_clear_effects();
     mission_build_both_teams();
     mission_notice_init();
-    mission_set_ring_edge_rules(f, rt->ring_edge_rules);
-    mission_set_condition(f, rt->condition);
-    mission_set_time_rule(f, rt->seconds, rt->time_rule);
+    mission_set_ring_edge_rules(f, row_table->ring_edge_rules);
+    mission_set_condition(f, row_table->condition);
+    mission_set_time_rule(f, row_table->seconds, row_table->time_rule);
 }
+
+#define COSTUME_METAL 0x80000000
 
 void mission_set_player_member(Fighter *f)
 {
@@ -98,7 +111,7 @@ void mission_set_player_member(Fighter *f)
     f->costume = sel->player_team_costumes[i];
     f->locked_style = sel->player_team_styles[i];
     if (g_system_skin_override[f->side])
-        f->costume |= 0x80000000;
+        f->costume |= COSTUME_METAL;
 }
 
 void mission_set_enemy_member(Fighter *f)
@@ -110,7 +123,7 @@ void mission_set_enemy_member(Fighter *f)
     f->costume = g_battle_mode_work.enemy_team_costumes[last];
     f->locked_style = g_battle_mode_work.enemy_team_styles[last];
     if (g_battle_mode_work.enemy_team_metal[last]) {
-        f->costume |= 0x80000000;
+        f->costume |= COSTUME_METAL;
         g_system.skin_override[f->side] = 1;
     } else {
         g_system.skin_override[f->side] = 0;
@@ -124,66 +137,78 @@ void mission_check_member_change(void)
     int i;
 
     for (i = 0; i < 2; i++, f++) {
-        int a = f->character.i_5C30;
-        int b = f->costume;
-        int c = f->weapon_variant;
-        int d = f->locked_style;
+        int old_character = f->character.i_5C30;
+        int old_costume = f->costume;
+        int old_weapon = f->weapon_variant;
+        int old_style = f->locked_style;
 
-        if (f->control_type == 0)
+        if (f->control_type == SC_CONTROL_HUMAN)
             mission_set_player_member(f);
         else
             mission_set_enemy_member(f);
-        if (a == f->character.i_5C30 && b == f->costume && c == f->weapon_variant && d == f->locked_style)
+        if (old_character == f->character.i_5C30 && old_costume == f->costume &&
+            old_weapon == f->weapon_variant && old_style == f->locked_style)
             ;
-        if (a != f->character.i_5C30)
+        if (old_character != f->character.i_5C30)
             f->rounds_since_entry = 0;
-        f->character.i_5C30 = a;
-        f->costume = b;
-        f->weapon_variant = c;
-        f->locked_style = d;
+        f->character.i_5C30 = old_character;
+        f->costume = old_costume;
+        f->weapon_variant = old_weapon;
+        f->locked_style = old_style;
     }
 }
 
-void mission_set_time_rule(Fighter *f, int a, unsigned int b)
+/* The rule for the time of a round: what happens when it runs out in bits 4 to 7, how the next round starts below, and the seconds that it adds above. */
+#define RULE_NIBBLE 15
+#define RESULT_SHIFT 4
+#define SECONDS_SHIFT 8
+#define SECONDS_MASK 255
+#define MOST_SECONDS 99
+#define KEEP_CLOCK 3
+#define CONDITION_SLOTS 16
+#define LEVEL_BYTE 0xff
+#define STAGE_SHIFT 8
+
+void mission_set_time_rule(Fighter *f, int seconds, unsigned int rule)
 {
     Select *sel = &g_battle_mode_work;
 
-    sel->mission_seconds = a;
-    sel->time_up_result = b >> 4 & 15;
-    sel->round_time_rule = b & 15;
-    sel->added_seconds = b >> 8 & 255;
+    sel->mission_seconds = seconds;
+    sel->time_up_result = rule >> RESULT_SHIFT & RULE_NIBBLE;
+    sel->round_time_rule = rule & RULE_NIBBLE;
+    sel->added_seconds = rule >> SECONDS_SHIFT & SECONDS_MASK;
     sel->round_time_ready = 0;
 }
 
 void mission_init_round_time(void)
 {
     Select *sel = &g_battle_mode_work;
-    int n = sel->round_time_rule;
+    int rule = sel->round_time_rule;
 
     if (sel->round_time_ready == 0) {
-        GameState *gs = &g_match;
+        GameState *game = &g_match;
 
-        if (gs->round_number == 1)
-            n = 0;
-        switch (n) {
+        if (game->round_number == 1)
+            rule = 0;
+        switch (rule) {
         case 0:
-            game_time_set(&gs->clock, 0, sel->mission_seconds, 0);
-            gs->round_seconds = sel->mission_seconds;
+            game_time_set(&game->clock, 0, sel->mission_seconds, 0);
+            game->round_seconds = sel->mission_seconds;
             break;
         case 1:
-            game_time_set(&gs->clock, 0, sel->added_seconds, 0);
-            gs->round_seconds = sel->added_seconds;
+            game_time_set(&game->clock, 0, sel->added_seconds, 0);
+            game->round_seconds = sel->added_seconds;
             break;
         case 2: {
-            int max = 99;
-            int v = gs->clock_seconds + sel->added_seconds;
+            int max = MOST_SECONDS;
+            int seconds = game->clock_seconds + sel->added_seconds;
 
-            v = v > max ? max : v;
-            game_time_set(&gs->clock, 0, v, 0);
-            gs->round_seconds = v;
+            seconds = seconds > max ? max : seconds;
+            game_time_set(&game->clock, 0, seconds, 0);
+            game->round_seconds = seconds;
             break;
         }
-        case 3:
+        case KEEP_CLOCK:
             break;
         }
         sel->round_time_ready = 1;
@@ -200,7 +225,7 @@ void mission_init_round_state(void)
     unsigned int j;
 
     switch (g_mission_condition_id) {
-    case 10:
+    case SC_MISSION_HIT_LIMIT:
         g_battle_mode_work.condition_counts[0] = g_battle_mode_work.condition_counts[1] = 0;
         break;
     }
@@ -216,87 +241,105 @@ void mission_init_round_state(void)
         g_system.fighter_draw_flags[f->side] = 1;
     }
     for (i = 0; i < 2; i++) {
-        g_battle_mode_work.drift[i].x = g_battle_mode_work.drift[i].y = g_battle_mode_work.drift[i].z = 0.0f;
+        g_battle_mode_work.drift[i].x = g_battle_mode_work.drift[i].y =
+            g_battle_mode_work.drift[i].z = 0.0f;
         g_battle_mode_work.drift_decay[i] = 1.0f;
         g_battle_mode_work.max_attack_level[i] = 0;
-        for (j = 0; j < 16; j++) {
+        for (j = 0; j < CONDITION_SLOTS; j++) {
             g_battle_mode_work.condition_counters[i][j] = 0;
             g_battle_mode_work.condition_values[i][j] = 0.0f;
         }
     }
     g_battle_mode_work.condition_values[0][1] = g_battle_mode_work.condition_values[1][1] = 1.0f;
     g_ring_edge_margin = 0.0f;
-    g_forced_counter_type = -1;
+    g_forced_counter_type = SC_COUNTER_NONE;
 }
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-#define RAND(n) ((int)((float)(rand() & 0x7fff) * (n) * 0.000030517578125f))
+#define RAND(n) ((int)((float)(rand() & 0x7fff) * (n)*0.000030517578125f))
 
 void mission_set_enemy_ai_level(Fighter *f)
 {
     Row16 *row = g_battle_mode_work.head.rows->row16;
-    int v;
+    int code;
 
     row += f->opponent->round_wins;
-    v = row->codes[1];
-    f->ai_difficulty = v & 0xff;
-    f->ai_stage = MAX((v >> 8 & 0xff) - 1, 0);
+    code = row->codes[1];
+    f->ai_difficulty = code & LEVEL_BYTE;
+    f->ai_stage = MAX((code >> STAGE_SHIFT & LEVEL_BYTE) - 1, 0);
 }
 
-void mission_decode_character_code(Fighter *f, unsigned short code, unsigned short *a, unsigned short *b)
+/* The code of a team member: a character in five bits, or flags for a random one, the same one again or a borrowed style. */
+#define CODE_RANDOM_BITS 0xfe00
+#define CODE_RANDOM 0x8000
+#define CODE_REPEAT 0xc0
+#define CODE_KIND_BITS 0xe0
+#define CODE_CHARACTER_BITS 31
+#define CODE_SAME_AS_PLAYER 32
+#define CODE_EDGE_MASTER 0x80
+#define CODE_METAL 0x100
+#define MOST_MEMBERS 8
+#define RAND_BITS 0x7fff
+#define COSTUME_BIT 16
+#define COSTUME_BIT_SHIFT 4
+#define COSTUME_WITHOUT_METAL 0x7fffffff
+
+void mission_decode_character_code(Fighter *f, unsigned short code, unsigned short *character,
+                                   unsigned short *style)
 {
     int kind;
 
-    if (code & 0xfe00)
-        code = 0x8000;
+    if (code & CODE_RANDOM_BITS)
+        code = CODE_RANDOM;
     kind = code;
     switch (kind) {
-    case 0x8000:
-    case 0xc0:
+    case CODE_RANDOM:
+    case CODE_REPEAT:
         return;
     default:
         break;
     }
-    kind &= 0xe0;
-    code &= 31;
-    if (kind & 32)
+    kind &= CODE_KIND_BITS;
+    code &= CODE_CHARACTER_BITS;
+    if (kind & CODE_SAME_AS_PLAYER)
         code = g_main_player->character.i_5C30;
-    if (!(kind & 0xc0)) {
-        *a = code;
-        *b = 0;
+    if (!(kind & CODE_REPEAT)) {
+        *character = code;
+        *style = 0;
     } else {
         switch (code) {
-        case 16:
-            code = 12;
+        case SC_CHAR_EDGE_MASTER:
+            code = SC_CHAR_KILIK;
             break;
-        case 19:
-            code = 17;
+        case SC_CHAR_INFERNO:
+            code = SC_CHAR_NIGHTMARE;
             break;
         }
-        *b = code;
-        if (kind & 0x80)
-            *a = 16;
+        *style = code;
+        if (kind & CODE_EDGE_MASTER)
+            *character = SC_CHAR_EDGE_MASTER;
         else
-            *a = 19;
+            *character = SC_CHAR_INFERNO;
     }
-    fighter_push_character_history(f, *a);
+    fighter_push_character_history(f, *character);
 }
 
-unsigned short mission_pick_random_character(Fighter *f, unsigned short n, unsigned short *moves)
+unsigned short mission_pick_random_character(Fighter *f, unsigned short choices,
+                                             unsigned short *moves)
 {
-    unsigned short r = 16;
+    unsigned short pick = SC_CHAR_EDGE_MASTER;
 
-    while (r == 16 || r == 19)
-        r = character_pick_random(f, n);
-    return r;
+    while (pick == SC_CHAR_EDGE_MASTER || pick == SC_CHAR_INFERNO)
+        pick = character_pick_random(f, choices);
+    return pick;
 }
 
-int mission_find_opposing_costume(Fighter *f, int n)
+int mission_find_opposing_costume(Fighter *f, int character)
 {
     unsigned short *from, *to;
     int i;
 
-    if (f->control_type == 1) {
+    if (f->control_type == SC_CONTROL_CPU) {
         from = g_battle_mode_work.player_team_characters;
         to = g_battle_mode_work.player_team_costumes;
     } else {
@@ -304,23 +347,27 @@ int mission_find_opposing_costume(Fighter *f, int n)
         to = g_battle_mode_work.enemy_team_costumes;
     }
     for (i = 0; i < f->rounds_to_win; i++, from++, to++)
-        if (n == *from)
+        if (character == *from)
             return *to + 1;
     return 0;
 }
 
-void mission_build_team(Fighter *f, unsigned short *codes, unsigned short *moves, unsigned short *levels, unsigned short *kinds, unsigned short *flags)
+/* Reads the list of character codes of one team. Random entries are drawn here without repeats, and 0xC0 means the
+ * same as the one before. The player keeps the chosen costume where it exists; the computer takes a random one, but
+ * not the one that the same character wears on the other side. */
+void mission_build_team(Fighter *f, unsigned short *codes, unsigned short *moves,
+                        unsigned short *levels, unsigned short *kinds, unsigned short *flags)
 {
     Fighter *opp = f->opponent;
-    int free = f->control_type == 1;
-    int i;
+    int free = f->control_type == SC_CONTROL_CPU;
+    int member;
 
     fighter_clear_character_history(f);
-    for (i = 0; i < 8; i++) {
-        moves[i] = 1;
-        levels[i] = 0;
-        kinds[i] = 0;
-        flags[i] = 0;
+    for (member = 0; member < MOST_MEMBERS; member++) {
+        moves[member] = 1;
+        levels[member] = 0;
+        kinds[member] = 0;
+        flags[member] = 0;
     }
     opp->rounds_to_win = 0;
     {
@@ -328,8 +375,9 @@ void mission_build_team(Fighter *f, unsigned short *codes, unsigned short *moves
         unsigned short *move = moves;
         unsigned short *kind = kinds;
 
-        while (*from != 0 && opp->rounds_to_win < 8) {
-            int code = *from & ~0x100;
+        /* Decode the characters; the length of the team is the number of rounds to win. */
+        while (*from != 0 && opp->rounds_to_win < MOST_MEMBERS) {
+            int code = *from & ~CODE_METAL;
             from++;
 
             mission_decode_character_code(f, code, move, kind);
@@ -343,18 +391,19 @@ void mission_build_team(Fighter *f, unsigned short *codes, unsigned short *moves
         unsigned short *move = moves;
         unsigned short *kind = kinds;
 
-        for (i = 0; i < opp->rounds_to_win; i++, from++, move++, kind++) {
-            int code = *from & ~0x100;
+        /* Draw the random ones. */
+        for (member = 0; member < opp->rounds_to_win; member++, from++, move++, kind++) {
+            int code = *from & ~CODE_METAL;
 
             switch (code) {
             default:
-                if (*from & 0xfe00) {
+                if (*from & CODE_RANDOM_BITS) {
                     *move = mission_pick_random_character(f, code, moves);
                     *kind = 0;
                     fighter_push_character_history(f, *move);
                 }
                 break;
-            case 0xc0:
+            case CODE_REPEAT:
                 *move = move[-1];
                 *kind = kind[-1];
                 fighter_push_character_history(f, *move);
@@ -368,14 +417,16 @@ void mission_build_team(Fighter *f, unsigned short *codes, unsigned short *moves
         unsigned short *flag = flags;
         unsigned short *move = moves;
 
-        for (i = 0; i < opp->rounds_to_win; i++, move++, from++, level++, flag++) {
-            int n = costume_get_count(*move);
+        for (member = 0; member < opp->rounds_to_win; member++, move++, from++, level++, flag++) {
+            /* Choose the costumes. */
+            int costumes = costume_get_count(*move);
 
             if (!free) {
-                if (n > f->costume)
+                if (costumes > f->costume)
                     *level = f->costume;
                 else
-                    *level = ((int)((float)(rand() & 0x7fff) * 2.0f) & 16) >> 4;
+                    *level = ((int)((float)(rand() & RAND_BITS) * 2.0f) & COSTUME_BIT) >>
+                             COSTUME_BIT_SHIFT;
             } else {
                 int last;
 
@@ -383,11 +434,11 @@ void mission_build_team(Fighter *f, unsigned short *codes, unsigned short *moves
                     last--;
                     *level = last;
                     while (*level == last)
-                        *level = RAND((float)n);
+                        *level = RAND((float)costumes);
                 } else
-                    *level = RAND((float)n);
+                    *level = RAND((float)costumes);
             }
-            if (*from & 0x100)
+            if (*from & CODE_METAL)
                 *flag = 1;
             else
                 *flag = 0;
@@ -403,18 +454,22 @@ void mission_build_both_teams(void)
     register Row16 *row16;
     register int i;
 
-    g_fighters[0].costume &= 0x7fffffff;
-    g_fighters[1].costume &= 0x7fffffff;
+    g_fighters[0].costume &= COSTUME_WITHOUT_METAL;
+    g_fighters[1].costume &= COSTUME_WITHOUT_METAL;
     row8 = g_battle_mode_work.head.rows->row8;
     to = code;
-    for (i = 0; i < 8; i++, row8++)
+    for (i = 0; i < MOST_MEMBERS; i++, row8++)
         *to++ = row8->code;
-    mission_build_team(g_main_player, code, g_battle_mode_work.player_team_characters, g_battle_mode_work.player_team_costumes, g_battle_mode_work.player_team_styles, g_battle_mode_work.player_team_metal);
+    mission_build_team(g_main_player, code, g_battle_mode_work.player_team_characters,
+                       g_battle_mode_work.player_team_costumes,
+                       g_battle_mode_work.player_team_styles, g_battle_mode_work.player_team_metal);
     row16 = g_battle_mode_work.head.rows->row16;
     to = code;
-    for (i = 0; i < 8; i++, row16++)
+    for (i = 0; i < MOST_MEMBERS; i++, row16++)
         *to++ = row16->codes[0];
-    mission_build_team(g_rival_fighter, code, g_battle_mode_work.enemy_team_characters, g_battle_mode_work.enemy_team_costumes, g_battle_mode_work.enemy_team_styles, g_battle_mode_work.enemy_team_metal);
+    mission_build_team(g_rival_fighter, code, g_battle_mode_work.enemy_team_characters,
+                       g_battle_mode_work.enemy_team_costumes, g_battle_mode_work.enemy_team_styles,
+                       g_battle_mode_work.enemy_team_metal);
 }
 
 Row16 *mission_get_enemy_row(Fighter *f)
@@ -425,23 +480,23 @@ Row16 *mission_get_enemy_row(Fighter *f)
 short mission_get_start_life(Fighter *f)
 {
     int i = f->opponent->round_wins;
-    RowTable *t = g_battle_mode_work.head.rows;
+    RowTable *row_table = g_battle_mode_work.head.rows;
 
-    if (f->control_type == 0)
-        return t->row8[i].start_life;
+    if (f->control_type == SC_CONTROL_HUMAN)
+        return row_table->row8[i].start_life;
     else
-        return t->row16[i].start_life;
+        return row_table->row16[i].start_life;
 }
 
 short mission_get_next_round_life(Fighter *f)
 {
     int i = f->opponent->round_wins;
-    RowTable *t = g_battle_mode_work.head.rows;
+    RowTable *row_table = g_battle_mode_work.head.rows;
 
-    if (f->control_type == 0)
-        return t->row8[i].next_round_life;
+    if (f->control_type == SC_CONTROL_HUMAN)
+        return row_table->row8[i].next_round_life;
     else
-        return t->row16[i].next_round_life;
+        return row_table->row16[i].next_round_life;
 }
 
 #pragma inline(row16)
@@ -450,21 +505,25 @@ static Row16 *row16(Fighter *f)
     return &g_battle_mode_work.head.rows->row16[f->opponent->round_wins];
 }
 
+/* Life for the next round: a new value, or with bit 15 set an amount that is given back. */
+#define LIFE_IS_RECOVERY 0x8000
+#define LIFE_AMOUNT_BITS 0x7fff
+
 void mission_init_life_and_power(Fighter *f)
 {
-    unsigned short a = mission_get_start_life(f);
-    unsigned short b = mission_get_next_round_life(f);
-    float t;
+    unsigned short start_life = mission_get_start_life(f);
+    unsigned short next_life = mission_get_next_round_life(f);
+    float life;
 
     if (f->rounds_survived == 0)
-        t = a;
-    else if (!(b & 0x8000))
-        t = b;
+        life = start_life;
+    else if (!(next_life & LIFE_IS_RECOVERY))
+        life = next_life;
     else
-        t = 0.0f;
-    if (t > 0.0f)
-        fighter_set_life(f, t);
-    if (f->control_type == 0) {
+        life = 0.0f;
+    if (life > 0.0f)
+        fighter_set_life(f, life);
+    if (f->control_type == SC_CONTROL_HUMAN) {
         f->defense_scale = f->attack_scale = 1.0f;
     } else {
         Row16 *row = row16(f);
@@ -476,11 +535,15 @@ void mission_init_life_and_power(Fighter *f)
 
 void mission_grant_round_recovery(Fighter *f)
 {
-    unsigned short b = mission_get_next_round_life(f);
+    unsigned short next_life = mission_get_next_round_life(f);
 
-    if (b & 0x8000)
-        f->life_recovery = b & 0x7fff;
+    if (next_life & LIFE_IS_RECOVERY)
+        f->life_recovery = next_life & LIFE_AMOUNT_BITS;
 }
+
+/* Rules for the edge of the ring, two bits for each side. */
+#define EDGE_OWN_WALL 8
+#define EDGE_OPPONENT_WALL 4
 
 void mission_set_ring_edge_rules(register Fighter *f, register int bits)
 {
@@ -490,31 +553,40 @@ void mission_set_ring_edge_rules(register Fighter *f, register int bits)
     opp->ring_edge_rules = 1;
     if (bits & 2)
         f->ring_edge_rules &= ~1;
-    if (bits & 8)
+    if (bits & EDGE_OWN_WALL)
         f->ring_edge_rules |= 2;
     if (bits & 1)
         opp->ring_edge_rules &= ~1;
-    if (bits & 4)
+    if (bits & EDGE_OPPONENT_WALL)
         opp->ring_edge_rules |= 2;
 }
+
+/* Whom a condition is for: a number in the top three bits; from 4 up it is one side only. */
+#define TARGET_SHIFT 29
+#define TARGET_ONE_SIDE 4
+#define TARGET_RANDOM_SIDE 3
+#define RANDOM_SIDE_SCALE 0.0030517578125f /* 100/32768 */
+#define CONDITION_NUMBER_MASK 0xfff
+#define MOST_LIFE 240.0f
+#define LOW_LIFE_SPEED 1.5f
 
 void mission_decode_condition_target(Fighter *f, unsigned int bits, int *kind, int *side)
 {
     Fighter *opp = f->opponent;
 
-    bits >>= 29;
-    if (bits & 4) {
-        *kind = 4;
-        switch (bits & ~4) {
+    bits >>= TARGET_SHIFT;
+    if (bits & TARGET_ONE_SIDE) {
+        *kind = TARGET_ONE_SIDE;
+        switch (bits & ~TARGET_ONE_SIDE) {
         case 1:
             *side = f->side;
             break;
         case 2:
             *side = opp->side;
             break;
-        case 3:
+        case TARGET_RANDOM_SIDE:
         case 0:
-            *side = (int)((float)(rand() & 0x7fff) * 0.0030517578125f) & 1;
+            *side = (int)((float)(rand() & SC_RAND_MAX) * RANDOM_SIDE_SCALE) & 1;
             break;
         }
     } else {
@@ -531,7 +603,7 @@ int mission_condition_affects(Fighter *f, int mask, int side)
         else
             return 0;
     } else {
-        if (f->control_type == 0) {
+        if (f->control_type == SC_CONTROL_HUMAN) {
             if (mask & 1)
                 return 1;
             else
@@ -549,120 +621,150 @@ int mission_condition_affects(Fighter *f, int mask, int side)
 
 void mission_set_condition(Fighter *f, int code)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
 
-    mission_decode_condition_target(f, code, &gs->mission_target_kind, &gs->mission_target_side);
-    gs->mission_condition = code & 0xfff;
+    mission_decode_condition_target(f, code, &game->mission_target_kind,
+                                    &game->mission_target_side);
+    game->mission_condition = code & CONDITION_NUMBER_MASK;
     mission_init_round_state();
-    if (gs->mission_condition == 31)
+    if (game->mission_condition == SC_MISSION_SHIFTING_WIND)
         g_mission_wind_angle = 0.0f;
 }
 
+/* Labels of the conditions: bits of condition_labels. */
+#define LABEL_FAST 4
+#define LABEL_SLOW 8
+#define LABEL_CHARGE_HEAL 16
+#define LABEL_REVIVALS 32
+#define LABEL_HITS_LEFT 64
+#define LABEL_LIFE_STEAL 128
+
 void mission_apply_low_life_speed(Fighter *f, int on)
 {
-    float t;
+    float life_lost;
 
     if (on) {
-        if (g_match.scene != 1) {
+        if (g_match.scene != SC_SCENE_FIGHT) {
             f->motion_rate = 1.0f;
             return;
         }
-        t = (240.0f - f->life) / 240.0f;
+        life_lost = (MOST_LIFE - f->life) / MOST_LIFE;
         /* Prevent frontend folding of (1.5f - 1.0f); ROM evaluates 1.5f + (-1.0f) at runtime */
-        f->motion_rate = 1.0f + (MIN(1.5f, 2.0f) - 1.0f) * t;
+        f->motion_rate = 1.0f + (MIN(LOW_LIFE_SPEED, 2.0f) - 1.0f) * life_lost;
         f->mission_glow = 1;
         if (f->motion_rate > 1.0f)
-            g_mission_condition_flags[f->side] |= 4;
+            g_mission_condition_flags[f->side] |= LABEL_FAST;
     } else
         f->motion_rate = 1.0f;
 }
 
+/* Quicksand: a fighter sinks while standing in it and rises when it moves. */
+#define QUICKSAND_DEPTH 0.98f
+#define QUICKSAND_STAGE_KEY 3187
+#define SAND_RISE_AIRBORNE 0.03f
+#define SAND_RISE_RUNNING 0.01f
+#define SAND_SINK 0.001f
+#define SAND_DEEPEST (-0.3f)
+#define SAND_DEPTH 0.3f
+#define SAND_SLOWEST 0.7f
+#define POISON_SAND_RISE_AIRBORNE 0.1f
+#define POISON_SAND_RISE_RUNNING 0.03f
+#define POISON_SAND_SINK 0.005f
+#define POISON_SAND_DAMAGE 0.25f
+#define GLOW_POISON 4
+#define GLOW_REGEN 3
+#define REGEN_PER_FRAME 0.15f
+#define DOWN_DAMAGE 300.0f
+#define HIT_LIMIT_DAMAGE 15.0f
+#define LIFE_STEAL_LABEL_FRAMES 44
+
 void mission_apply_quicksand(Fighter *f, int on)
 {
-    GameState *gs = &g_match;
-    float t;
+    GameState *game = &g_match;
+    float depth;
 
-    g_stage_effect_depth = 0.98f;
-    g_match.set[1].key[4].unk_0000 = 3187;
+    g_stage_effect_depth = QUICKSAND_DEPTH;
+    g_match.set[1].key[4].unk_0000 = QUICKSAND_STAGE_KEY;
     switch (g_match.scene) {
-    case 4:
+    case SC_SCENE_INTRO_BOTH:
         return;
-    case 5:
+    case SC_SCENE_INTRO_NEW_FIGHTER:
         return;
-    case 0:
+    case SC_SCENE_READY:
         return;
     }
     if (f->airborne || !on)
-        f->height_offset += 0.03f;
+        f->height_offset += SAND_RISE_AIRBORNE;
     else if (f->is_running)
-        f->height_offset += 0.01f;
+        f->height_offset += SAND_RISE_RUNNING;
     else
-        f->height_offset -= 0.001f;
+        f->height_offset -= SAND_SINK;
     f->height_offset = MIN(f->height_offset, 0.0f);
-    f->height_offset = MAX(-0.3f, f->height_offset);
+    f->height_offset = MAX(SAND_DEEPEST, f->height_offset);
     if (f->airborne == 0 && f->air_flags == 0) {
-        t = -f->height_offset / 0.3f;
-        f->motion_rate = 1.0f - t * (1.0f - 0.7f);
-        g_mission_condition_flags[f->side] |= 8;
+        depth = -f->height_offset / SAND_DEPTH;
+        f->motion_rate = 1.0f - depth * (1.0f - SAND_SLOWEST);
+        g_mission_condition_flags[f->side] |= LABEL_SLOW;
     }
 }
 
 
 void mission_apply_poison_quicksand(Fighter *f, int on)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
     int mode;
-    float t;
+    float depth;
 
-    g_stage_effect_depth = 0.98f;
-    g_match.set[1].key[4].unk_0000 = 3187;
+    g_stage_effect_depth = QUICKSAND_DEPTH;
+    g_match.set[1].key[4].unk_0000 = QUICKSAND_STAGE_KEY;
     switch (g_match.scene) {
-    case 4:
+    case SC_SCENE_INTRO_BOTH:
         return;
-    case 5:
+    case SC_SCENE_INTRO_NEW_FIGHTER:
         return;
-    case 0:
+    case SC_SCENE_READY:
         return;
-    case 24:
+    case SC_SCENE_RESULT:
         if (f->defeat_kind)
             return;
         break;
     }
     if (f->airborne || !on)
-        f->height_offset += 0.1f;
+        f->height_offset += POISON_SAND_RISE_AIRBORNE;
     else if (f->is_running)
-        f->height_offset += 0.03f;
+        f->height_offset += POISON_SAND_RISE_RUNNING;
     else
-        f->height_offset -= 0.005f;
+        f->height_offset -= POISON_SAND_SINK;
     f->height_offset = MIN(f->height_offset, 0.0f);
     f->height_offset = MAX(-0.5f, f->height_offset);
-    if (f->airborne == 0 && f->air_flags == 0 && f->defeat_kind == 0) {
-        t = -f->height_offset / 0.5f;
-        f->pending_damage += t * 0.25f;
-        if (t > 0.0f) {
+    if (f->airborne == 0 && f->air_flags == 0 && f->defeat_kind == SC_DEFEAT_NONE) {
+        depth = -f->height_offset / 0.5f;
+        f->pending_damage += depth * POISON_SAND_DAMAGE;
+        if (depth > 0.0f) {
             g_mission_condition_flags[f->side] |= 1;
-            f->mission_glow = 4;
+            f->mission_glow = GLOW_POISON;
         } else {
             f->mission_glow = 0;
         }
     }
 }
 
-void mission_apply_wind_push(Fighter *f, int on, float r)
+void mission_apply_wind_push(Fighter *f, int on, float strength)
 {
-    float s, c;
-    int a;
+    float sine, cosine;
+    int angle;
 
     if (on) {
-        GameState *gs = &g_match;
+        GameState *game = &g_match;
 
-        if (gs->scene == 1 && f->throw_role == 0 && f->opponent->throw_role == 0) {
-            a = (int)(gs->fighter_angle * 65536.0f);
+        if (game->scene == SC_SCENE_FIGHT && f->throw_role == SC_THROW_NONE &&
+            f->opponent->throw_role == SC_THROW_NONE) {
+            angle = (int)(game->fighter_angle * SC_ANGLE_UNITS);
             if (f->side != 0)
-                a -= 0x8000;
-            fsca(a, &s, &c);
-            f->pos.x += r * c;
-            f->pos.z += r * s;
+                angle -= 0x8000;
+            fsca(angle, &sine, &cosine);
+            f->pos.x += strength * cosine;
+            f->pos.z += strength * sine;
         }
     }
 }
@@ -672,7 +774,7 @@ void mission_apply_poison(Fighter *f, int on, float x)
     if (on) {
         f->mission_glow = 2;
         g_mission_condition_flags[f->side] |= 1;
-        if (g_match.scene == 1 && f->defeat_kind == 0)
+        if (g_match.scene == SC_SCENE_FIGHT && f->defeat_kind == SC_DEFEAT_NONE)
             f->pending_damage += x;
     }
 }
@@ -680,10 +782,10 @@ void mission_apply_poison(Fighter *f, int on, float x)
 void mission_apply_life_regen(Fighter *f, int on)
 {
     if (on) {
-        f->mission_glow = 3;
+        f->mission_glow = GLOW_REGEN;
         g_mission_condition_flags[f->side] |= 2;
-        if (g_match.scene == 1 && f->defeat_kind == 0)
-            f->life_recovery += 0.15f;
+        if (g_match.scene == SC_SCENE_FIGHT && f->defeat_kind == SC_DEFEAT_NONE)
+            f->life_recovery += REGEN_PER_FRAME;
     }
 }
 
@@ -691,42 +793,55 @@ void mission_apply_down_is_death(Fighter *f, int on)
 {
     f->attack_scale = 0.0f;
     if (f->lying && f->life > 0.0f)
-        f->pending_damage = 300.0f;
+        f->pending_damage = DOWN_DAMAGE;
 }
 
 float mission_get_hit_limit_damage(void)
 {
-    return 15.0f;
+    return HIT_LIMIT_DAMAGE;
 }
 
-void mission_apply_life_steal(Fighter *f, int on, float x)
+void mission_apply_life_steal(Fighter *f, int on, float share)
 {
     f->life_steal_on = 0;
-    if (on && g_match.scene == 1) {
+    if (on && g_match.scene == SC_SCENE_FIGHT) {
         Select *sel = &g_battle_mode_work;
 
         f->life_steal_on = 1;
-        sel->life_steal_scale = x;
-        sel->condition_labels[f->side] |= 128;
+        sel->life_steal_scale = share;
+        sel->condition_labels[f->side] |= LABEL_LIFE_STEAL;
     }
 }
 
 void mission_steal_life(Fighter *f, float x)
 {
-    if (x > 1.0f && f->defeat_kind == 0) {
+    if (x > 1.0f && f->defeat_kind == SC_DEFEAT_NONE) {
         Select *sel = &g_battle_mode_work;
 
         f->life_recovery += x * sel->life_steal_scale;
-        sel->condition_counters[f->side][6] = 44;
+        sel->condition_counters[f->side][6] = LIFE_STEAL_LABEL_FRAMES;
     }
 }
+
+/* Draw flags that leave out the body or the weapon but keep its shadow. */
+#define DRAW_WITHOUT_BODY 76
+#define DRAW_WITHOUT_WEAPON 74
+#define HEAL_HOLD 0.32f
+#define HEAL_RISE 0.65f
+#define LABEL_BLINK_FRAMES 8
+#define CHARGE_SPEED_KEEP 0.999999f
+#define CHARGE_SPEED_SCALE 1.5f
+#define WAVER_STEP 0.001f
+#define WAVER_SIZE 0.30000002f
+#define WAVER_MIDDLE 1.1f
+#define MOST_ATTACK_LEVEL 15
 
 void mission_apply_invisible_body(Fighter *f, int on)
 {
     int side = f->side;
 
     if (on)
-        g_system.fighter_draw_flags[side] = 76;
+        g_system.fighter_draw_flags[side] = DRAW_WITHOUT_BODY;
     else
         g_system.fighter_draw_flags[side] = 1;
 }
@@ -736,7 +851,7 @@ void mission_apply_invisible_weapon(Fighter *f, int on)
     int side = f->side;
 
     if (on)
-        g_system.fighter_draw_flags[side] = 74;
+        g_system.fighter_draw_flags[side] = DRAW_WITHOUT_WEAPON;
     else
         g_system.fighter_draw_flags[side] = 1;
 }
@@ -746,19 +861,19 @@ void mission_apply_charge_heal(Fighter *f, int on)
     float x = 0.0f;
 
     if (on) {
-        float y = 0.32f;
+        float y = HEAL_HOLD;
         switch (f->charge_state) {
-        case 6:
-            x = 0.65f;
+        case SC_CHARGE_AURA_RISE:
+            x = HEAL_RISE;
             break;
-        case 7:
-        case 8:
+        case SC_CHARGE_AURA_FADE:
+        case SC_CHARGE_AURA_HOLD:
             x = y;
             break;
         }
-        if (x > 0.0f && g_system_game_frame & 8)
-            g_mission_condition_flags[f->side] |= 16;
-        if (g_match.scene == 1)
+        if (x > 0.0f && g_system_game_frame & LABEL_BLINK_FRAMES)
+            g_mission_condition_flags[f->side] |= LABEL_CHARGE_HEAL;
+        if (g_match.scene == SC_SCENE_FIGHT)
             f->life_recovery += x;
     }
 }
@@ -777,35 +892,35 @@ void mission_apply_charge_speed(Fighter *f, int on)
     }
     if (f->reaction || f->throw_role)
         f->motion_rate = one;
-    k = 0.999999f;
+    k = CHARGE_SPEED_KEEP;
     switch (f->charge_state) {
-    case 6:
-        f->motion_rate = f->charge_level * 1.5f;
+    case SC_CHARGE_AURA_RISE:
+        f->motion_rate = f->charge_level * CHARGE_SPEED_SCALE;
         *p = one;
         break;
-    case 7:
-    case 8:
+    case SC_CHARGE_AURA_FADE:
+    case SC_CHARGE_AURA_HOLD:
         *p = k;
         break;
     }
     f->motion_rate *= *p;
     f->motion_rate = f->motion_rate < one ? one : f->motion_rate;
     if (f->motion_rate > one)
-        sel->condition_labels[f->side] |= 4;
+        sel->condition_labels[f->side] |= LABEL_FAST;
 }
 
 void mission_apply_wavering_speed(Fighter *f, int on)
 {
     float *p = &g_battle_mode_work.condition_values[f->side][2];
-    float s, c;
+    float sine, cosine;
 
-    if (!on || f->throw_role || g_match.scene != 1) {
+    if (!on || f->throw_role || g_match.scene != SC_SCENE_FIGHT) {
         f->motion_rate = 1.0f;
         *p = 0.0f;
     }
-    *p += 0.001f;
-    fsca((int)(*p * 65536.0f), &s, &c);
-    f->motion_rate = s * 0.30000002f + 1.1f;
+    *p += WAVER_STEP;
+    fsca((int)(*p * SC_ANGLE_UNITS), &sine, &cosine);
+    f->motion_rate = sine * WAVER_SIZE + WAVER_MIDDLE;
 }
 
 #pragma inline(mission_apply_knockback_scale, mission_force_counter_type)
@@ -817,13 +932,13 @@ void mission_apply_knockback_scale(Fighter *f, int on, float x)
         f->knockback_scale = x;
 }
 
-void mission_force_counter_type(Fighter *f, int on, int n)
+void mission_force_counter_type(Fighter *f, int on, int kind)
 {
     if (!on) {
-        g_match.forced_counter_type = -1;
+        g_match.forced_counter_type = SC_COUNTER_NONE;
         return;
     }
-    g_match.forced_counter_type = n;
+    g_match.forced_counter_type = kind;
 }
 
 void mission_apply_max_attack_level(Fighter *f, int on)
@@ -834,7 +949,7 @@ void mission_apply_max_attack_level(Fighter *f, int on)
         sel->max_attack_level[f->side] = 0;
         return;
     }
-    f->attack_power = 15;
+    f->attack_power = MOST_ATTACK_LEVEL;
     sel->max_attack_level[f->side] = 1;
 }
 
@@ -842,114 +957,131 @@ void mission_apply_max_attack_level(Fighter *f, int on)
 
 void mission_update_wind_direction(void)
 {
-    wind_set_direction_angle(g_mission_wind_angle + 0.25f);
+    wind_set_direction_angle(g_mission_wind_angle + SC_QUARTER_TURN);
 }
+
+/* The wind that shifts: its pull on a fighter in the air and on the ground. */
+#define WIND_AIR_STEP 0.002f
+#define WIND_AIR_MOST 0.3f
+#define WIND_GROUND_STEP 0.001f
+#define WIND_GROUND_MOST 0.01f
+#define WIND_TURN_STEP 0.0000166666654f /* 1/60000 */
+#define WIND_SLOWING 0.2f
 
 void mission_apply_shifting_wind(register Fighter *f)
 {
-    Vec4 *v = &g_battle_mode_work.drift[f->side];
+    Vec4 *drift = &g_battle_mode_work.drift[f->side];
     int hit = f->airborne;
-    register GameState *gs = &g_match;
-    float acc, max, d;
-    float s, c;
+    register GameState *game = &g_match;
+    float acc, max, speed;
+    float sine, cosine;
 
-    gs->wind_update = mission_update_wind_direction;
-    switch (gs->scene) {
-    case 1:
-    case 22:
+    game->wind_update = mission_update_wind_direction;
+    switch (game->scene) {
+    case SC_SCENE_FIGHT:
+    case SC_SCENE_KO:
         break;
     default:
-        v->x = v->y = v->z = 0.0f;
+        drift->x = drift->y = drift->z = 0.0f;
         return;
     }
     if (f->ringout_state) {
-        v->x = v->y = v->z = 0.0f;
+        drift->x = drift->y = drift->z = 0.0f;
         return;
     }
     {
         if (f->throw_role || f->opponent->throw_role)
             hit = 0;
         if (hit) {
-            acc = 0.002f;
-            max = 0.3f;
+            acc = WIND_AIR_STEP;
+            max = WIND_AIR_MOST;
         } else {
-            acc = 0.001f;
-            max = 0.01f;
+            acc = WIND_GROUND_STEP;
+            max = WIND_GROUND_MOST;
         }
-        g_battle_mode_work.wind_phase += 0.0000166666654f;
+        g_battle_mode_work.wind_phase += WIND_TURN_STEP;
         if (RANDF() < 0.0f)
             g_battle_mode_work.wind_phase = math_wrap_half_turn(RANDF());
-        fsca((int)(g_battle_mode_work.wind_phase * 65536.0f), &s, &c);
-        v->x += acc * s;
-        v->z += acc * c;
-        d = sqrt(v->x * v->x + v->z * v->z);
-        if (d > max) {
+        fsca((int)(g_battle_mode_work.wind_phase * SC_ANGLE_UNITS), &sine, &cosine);
+        drift->x += acc * sine;
+        drift->z += acc * cosine;
+        speed = sqrt(drift->x * drift->x + drift->z * drift->z);
+        if (speed > max) {
             float x, z;
 
-            d = max / d;
-            x = v->x * d;
-            z = v->z * d;
+            speed = max / speed;
+            x = drift->x * speed;
+            z = drift->z * speed;
 
             if (hit) {
-                v->x = x;
-                v->z = z;
+                drift->x = x;
+                drift->z = z;
             } else {
-                v->x -= (v->x - x) * 0.2f;
-                v->z -= (v->z - z) * 0.2f;
+                drift->x -= (drift->x - x) * WIND_SLOWING;
+                drift->z -= (drift->z - z) * WIND_SLOWING;
             }
         }
-        v->w = 1.0f;
+        drift->w = 1.0f;
     }
 }
 
 void mission_apply_slippery_floor(Fighter *f, int on)
 {
-    if (0) f->floor_slippery = on; /* SHC regalloc barrier */
+    if (0)
+        f->floor_slippery = on; /* SHC regalloc barrier */
     f->floor_slippery = 0;
     if (on)
         f->floor_slippery = 1;
 }
 
+/* Sliding on a slippery floor. */
+#define SLIDE_EASE_SPEEDING_UP 0.025f
+#define SLIDE_EASE 0.01f
+#define SLIDE_KEEP 0.9999999f
+#define GROUND_FRICTION 0.921875f
+#define MOVE_TRIPPED 0x11C0
+#define TRIP_DAMAGE 5.0f
+
 void mission_update_slide(Fighter *f)
 {
     register Select *sel = &g_battle_mode_work;
-    register Vec4 *v = &sel->drift[f->side];
+    register Vec4 *drift = &sel->drift[f->side];
 
-    if (g_match.mission_condition == 27) {
+    if (g_match.mission_condition == SC_MISSION_SLIPPERY_FLOOR) {
         switch (g_match.scene) {
-        case 1:
-        case 22:
+        case SC_SCENE_FIGHT:
+        case SC_SCENE_KO:
             break;
         default:
-            v->x = v->z = 0.0f;
+            drift->x = drift->z = 0.0f;
             return;
         }
         if (f->ringout_state)
             f->floor_slippery = 0;
         if (f->floor_slippery) {
-            float dx = f->last_move_x - v->x;
-            register float dz = f->last_move_z - v->z;
-            float a = sqrt(dx * dx + dz * dz);
+            float delta_x = f->last_move_x - drift->x;
+            register float delta_z = f->last_move_z - drift->z;
+            float change = sqrt(delta_x * delta_x + delta_z * delta_z);
             float k;
-            float b = sqrt(v->x * v->x + v->z * v->z);
+            float speed = sqrt(drift->x * drift->x + drift->z * drift->z);
 
-            dx -= v->x;
-            dz -= v->z;
-            if (a > b)
-                k = 0.025f;
+            delta_x -= drift->x;
+            delta_z -= drift->z;
+            if (change > speed)
+                k = SLIDE_EASE_SPEEDING_UP;
             else
-                k = 0.01f;
-            v->x += k * dx;
-            v->z += k * dz;
-            sel->drift_decay[f->side] = 0.9999999f;
+                k = SLIDE_EASE;
+            drift->x += k * delta_x;
+            drift->z += k * delta_z;
+            sel->drift_decay[f->side] = SLIDE_KEEP;
             if (f->throw_role)
-                v->w = 0.0f;
+                drift->w = 0.0f;
             else if (f->airborne == 0)
-                v->w = 1.0f;
+                drift->w = 1.0f;
             else
-                v->w = 0.0f;
+                drift->w = 0.0f;
         } else {
-            v->x = v->z = 0.0f;
+            drift->x = drift->z = 0.0f;
         }
     }
 }
@@ -957,21 +1089,21 @@ void mission_update_slide(Fighter *f)
 float fighter_load_ground_friction(Fighter *f)
 {
     f->ground_friction = math_fixed12_to_float(((Spin *)f->profile)->angle);
-    return 0.921875f;
+    return GROUND_FRICTION;
 }
 
 int mission_has_deadly_rats(void)
 {
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
 
-    if (gs->rule == 8 && gs->mission_condition == 14)
+    if (game->rule == SC_RULE_MISSION && game->mission_condition == SC_MISSION_RATS)
         return 1;
     return 0;
 }
 
 int mission_can_be_tripped(Fighter *f)
 {
-    if (g_match.scene != 1)
+    if (g_match.scene != SC_SCENE_FIGHT)
         return 0;
     if (f->defeat_kind)
         return 0;
@@ -981,15 +1113,15 @@ int mission_can_be_tripped(Fighter *f)
         return 0;
     if (f->airborne)
         return 0;
-    if (f->move_number == 0x11C0)
+    if (f->move_number == MOVE_TRIPPED)
         return 0;
 }
 
 void mission_apply_rat_trip(Fighter *f, int on)
 {
     if (mission_can_be_tripped(f) && g_battle_mode_work.condition_counters[f->side][0]) {
-        f->damage = 5.0f;
-        fighter_start_move(f, 0x11C0);
+        f->damage = TRIP_DAMAGE;
+        fighter_start_move(f, MOVE_TRIPPED);
         g_battle_mode_work.condition_counters[f->side][0] = 0;
     }
 }
@@ -997,116 +1129,129 @@ void mission_apply_rat_trip(Fighter *f, int on)
 
 #define ratio(t, k) ((0.0f > (t) ? 0.0f : (t)) / (k))
 
+/* The edge that explodes: a fuse burns faster the nearer the fighter is. */
+#define EDGE_MARGIN 2.5f
+#define EDGE_FLASH_FRAMES 20
+#define MOVE_BLOWN_UP 0x11d4
+#define EDGE_DAMAGE 40.0f
+#define CENTER_SCALE 1000.0f
+#define EDGE_THROW_SPEED 0.1f
+#define UNBLOCKABLE_LEVEL 15
+
 void mission_apply_explosive_edge(Fighter *f, int on)
 {
-    Meter *m = &g_mission_edge_fuse[f->side];
-    float t;
-    float s, c;
+    Meter *meter = &g_mission_edge_fuse[f->side];
+    float nearness;
+    float sine, cosine;
 
-    g_ring_edge_margin = 2.5f;
+    g_ring_edge_margin = EDGE_MARGIN;
     if (on == 0)
         return;
-    if (g_match_scene == 1) {
-        t = ratio(-f->edge_distance + 2.5f, 2.5f);
-        t = t * t;
-        m->v += t;
-        if (t > 0.0f && m->v >= 0.5f && f->airborne == 0 && f->throw_role == 0) {
+    if (g_match_scene == SC_SCENE_FIGHT) {
+        nearness = ratio(-f->edge_distance + EDGE_MARGIN, EDGE_MARGIN);
+        nearness = nearness * nearness;
+        meter->v += nearness;
+        if (nearness > 0.0f && meter->v >= 0.5f && f->airborne == 0 &&
+            f->throw_role == SC_THROW_NONE) {
             short *pos;
             float scale;
-            float x, z, a;
+            float x, z, angle;
 
-            effect_spawn_contact_flash(f, 20);
-            fighter_start_move(f, 0x11d4);
+            effect_spawn_contact_flash(f, EDGE_FLASH_FRAMES);
+            fighter_start_move(f, MOVE_BLOWN_UP);
             charge_reset(f);
-            f->pending_damage = 40.0f;
-            scale = 1000.0f;
+            f->pending_damage = EDGE_DAMAGE;
+            scale = CENTER_SCALE;
             pos = g_stage_center_point;
             x = pos[0] / scale - f->root_matrix->x;
             z = pos[1] / scale - f->root_matrix->z;
-            a = math_atan2_turns(x, z);
-            fsca((int)(a * 65536.0f), &s, &c);
-            f->velocity_x = s * 0.1f;
-            f->velocity_z = c * 0.1f;
-            m->v = 0.0f;
+            angle = math_atan2_turns(x, z);
+            fsca((int)(angle * SC_ANGLE_UNITS), &sine, &cosine);
+            f->velocity_x = sine * EDGE_THROW_SPEED;
+            f->velocity_z = cosine * EDGE_THROW_SPEED;
+            meter->v = 0.0f;
         }
     }
 }
 
 int mission_check_parry_immunity(Fighter *f)
 {
-    if (g_match.mission_condition == 20) {
-        if (f->control_type == 1)
+    if (g_match.mission_condition == SC_MISSION_CIRCLE_ENEMY) {
+        if (f->control_type == SC_CONTROL_CPU)
             return 1;
         return -1;
     }
     return 0;
 }
 
+/* Asks the rule of the mission what to do with a hit on "f". 0 lets the hit work as usual. -1 turns it against the
+ * attacker, because the mission asks for another kind of attack; 1 takes away its damage, and 2 ignores it. */
 int mission_filter_hit(Fighter *f)
 {
     Fighter *opp = f->opponent;
-    int is_p2 = f->control_type == 1;
-    int side = mission_condition_affects(f, g_match.mission_target_kind, g_match.mission_target_side);
+    int is_p2 = f->control_type == SC_CONTROL_CPU;
+    int side =
+        mission_condition_affects(f, g_match.mission_target_kind, g_match.mission_target_side);
 
     switch (g_match.mission_condition) {
-    case 20:
+    case SC_MISSION_CIRCLE_ENEMY:
         if (is_p2)
             return -1;
         break;
-    case 21:
+    case SC_MISSION_RUN_ATTACK:
         if (is_p2) {
             if (opp->is_running == 0)
                 goto ret_m1;
         }
         break;
-    case 22:
+    case SC_MISSION_CHARGE_ATTACK:
         if (is_p2) {
             switch (opp->charge_state) {
-            case 7:
-            case 8:
+            case SC_CHARGE_AURA_FADE:
+            case SC_CHARGE_AURA_HOLD:
                 break;
             default:
                 return -1;
             }
         }
         break;
-    case 24:
+    case SC_MISSION_UNBLOCKABLE:
         if (!is_p2)
             return 0;
         if (f->incoming_damage == 0.0f)
             return -1;
-        if (opp->attack_power >= 15)
+        if (opp->attack_power >= UNBLOCKABLE_LEVEL)
             return 0;
-        if (f->incoming_attack_code & 24) {
+        if (f->incoming_attack_code & (SC_HITS_GUARD_STANDING | SC_HITS_GUARD_CROUCHING)) {
         ret_m1:
             return -1;
         }
         break;
-    case 12:
+    case SC_MISSION_AIR_HITS_ONLY:
         if (side) {
-            if (f->airborne == 0 || f->throw_role != 0)
+            if (f->airborne == 0 || f->throw_role != SC_THROW_NONE)
                 return 1;
         }
         break;
-    case 11:
+    case SC_MISSION_ATTACK_HEIGHT:
         if (!side)
             return 0;
-        if (f->throw_role != 0)
+        if (f->throw_role != SC_THROW_NONE)
             return 0;
-        if (opp->attack_power >= 15)
+        if (opp->attack_power >= UNBLOCKABLE_LEVEL)
             return 0;
-        if (f->incoming_attack_code & 24)
+        if (f->incoming_attack_code & (SC_HITS_GUARD_STANDING | SC_HITS_GUARD_CROUCHING))
             return 1;
-        if (f->incoming_attack_code == 36)
+        if (f->incoming_attack_code == SC_HEIGHT_GROUND_ONLY)
             return 1;
         return 0;
-    case 15:
-        if (f->control_type == 1) {
+    case SC_MISSION_ENEMY_WAVE:
+        if (f->control_type == SC_CONTROL_CPU) {
             if (g_mission_revival_timers[f->side].val > 0)
                 return 2;
         }
         return 0;
-    case 10:
+    case SC_MISSION_HIT_LIMIT:
         if (f->mission_hit_count > 0)
             return 2;
         break;
@@ -1116,13 +1261,13 @@ int mission_filter_hit(Fighter *f)
 
 int mission_can_control_fighter(Fighter *f)
 {
-    if (f->control_type == 0) {
+    if (f->control_type == SC_CONTROL_HUMAN) {
         if (f->defeat_kind)
             goto no;
         goto yes;
     }
     if (f->defeat_kind || g_battle_mode_work.condition_counters[f->side][4] > 0) {
-no:
+    no:
         return 0;
     }
 yes:
@@ -1131,17 +1276,30 @@ yes:
 
 extern void ai_init(Fighter *f);
 
+/* Sixteen directions round the opponent, or four throws from its sides. */
+#define DIRECTION_BITS 0xf000
+#define DIRECTION_16_SHIFT 12
+#define DIRECTION_4_SHIFT 14
+#define FOUR_THROW_DAMAGE 60.0f
+#define THROW_LABEL_LEFT 120.0f
+#define THROW_LABEL_RIGHT 520.0f
+#define THROW_LABEL_Y 108.0f
+#define THROW_LABEL_STEP 22.0f
+#define THROWS 4
+
 void mission_track_circled_directions(Fighter *f)
 {
     Fighter *opp = f->opponent;
 
-    if (f->control_type == 0) {
-        if (g_match.scene == 0) {
+    if (f->control_type == SC_CONTROL_HUMAN) {
+        if (g_match.scene == SC_SCENE_READY) {
             g_battle_mode_work.condition_counters[f->side][2] = 0;
-            opp->ai_behavior = 1;
+            opp->ai_behavior = SC_DUMMY_STAND;
             ai_init(opp);
         }
-        g_battle_mode_work.condition_counters[f->side][2] |= 1 << (((int)(g_match.fighter_angle * 65536.0f) & 0xf000) >> 12);
+        g_battle_mode_work.condition_counters[f->side][2] |=
+            1 << (((int)(g_match.fighter_angle * SC_ANGLE_UNITS) & DIRECTION_BITS) >>
+                  DIRECTION_16_SHIFT);
     }
 }
 
@@ -1149,8 +1307,8 @@ void mission_init_run_attack_rule(Fighter *f)
 {
     Fighter *opp = f->opponent;
 
-    if (f->control_type == 0 && g_match.scene == 0) {
-        opp->ai_behavior = 1;
+    if (f->control_type == SC_CONTROL_HUMAN && g_match.scene == SC_SCENE_READY) {
+        opp->ai_behavior = SC_DUMMY_STAND;
         ai_init(opp);
     }
 }
@@ -1159,8 +1317,8 @@ void mission_init_charge_attack_rule(Fighter *f)
 {
     Fighter *opp = f->opponent;
 
-    if (f->control_type == 0 && g_match.scene == 0) {
-        opp->ai_behavior = 0;
+    if (f->control_type == SC_CONTROL_HUMAN && g_match.scene == SC_SCENE_READY) {
+        opp->ai_behavior = SC_DUMMY_OFF;
         opp->ai_difficulty = 0;
         opp->ai_stage = 1;
         ai_init(opp);
@@ -1171,8 +1329,8 @@ void mission_init_unblockable_rule(Fighter *f)
 {
     Fighter *opp = f->opponent;
 
-    if (f->control_type == 0 && g_match.scene == 0) {
-        opp->ai_behavior = 3;
+    if (f->control_type == SC_CONTROL_HUMAN && g_match.scene == SC_SCENE_READY) {
+        opp->ai_behavior = SC_DUMMY_GUARD_ALL;
         ai_init(opp);
     }
 }
@@ -1193,31 +1351,31 @@ void mission_update_four_throws(Fighter *f)
 
     if (f->control_type)
         return;
-    if (g_match_scene == 0) {
-        opp->ai_behavior = 1;
+    if (g_match_scene == SC_SCENE_READY) {
+        opp->ai_behavior = SC_DUMMY_STAND;
         ai_init(opp);
     }
-    if (f->throw_role == 1) {
+    if (f->throw_role == SC_THROW_ATTACKER) {
         int bit;
 
-        hit = ((int)(f->motion_base_turn * 65536.0f) & 0xf000) >> 14;
+        hit = ((int)(f->motion_base_turn * SC_ANGLE_UNITS) & DIRECTION_BITS) >> DIRECTION_4_SHIFT;
         bit = 1 << hit;
         if (!(g_battle_mode_work.condition_counters[f->side][3] & bit)) {
-            opp->life -= 60.0f;
+            opp->life -= FOUR_THROW_DAMAGE;
             g_battle_mode_work.condition_counters[f->side][3] |= bit;
         }
     }
-    x = f->side == 0 ? 120.0f : 520.0f;
-    y = 108.0f;
-    text_printf(k_fmt_four_throws_text_setup, 1.0f, 0xffe8e8e8);
-    for (i = 0; i < 4; i++) {
+    x = f->side == 0 ? THROW_LABEL_LEFT : THROW_LABEL_RIGHT;
+    y = THROW_LABEL_Y;
+    text_printf(k_fmt_four_throws_text_setup, 1.0f, SC_COLOR_WHITE);
+    for (i = 0; i < THROWS; i++) {
         int dir = g_mission_throw_direction_order[i];
 
         if (g_battle_mode_work.condition_counters[f->side][3] & 1 << dir) {
             if (dir != hit || g_system_blink_8)
                 text_printf_centered(x, y, g_mission_throw_ok_labels[dir]);
         }
-        y += 22.0f;
+        y += THROW_LABEL_STEP;
     }
 }
 
@@ -1225,8 +1383,8 @@ void mission_init_guard_impact_rule(Fighter *f)
 {
     Fighter *opp = f->opponent;
 
-    if (f->control_type == 0 && g_match_scene == 0) {
-        opp->ai_behavior = 22;
+    if (f->control_type == SC_CONTROL_HUMAN && g_match_scene == SC_SCENE_READY) {
+        opp->ai_behavior = SC_DUMMY_SCRIPT_WB;
         ai_init(opp);
     }
 }
@@ -1239,6 +1397,30 @@ extern int sprintf(char *buf, char *fmt, ...);
 void mission_draw_condition_labels(Fighter *f);
 void mission_update_revival(Fighter *f);
 
+/* Strengths of the conditions, per frame. */
+#define WIND_PUSH 0.02f
+#define POISON_DAMAGE 0.07f
+#define POISON_GROUND_DAMAGE 0.13f
+#define POISON_SPEED 1.3f
+#define POISON_CHARGE_DAMAGE 0.08f
+#define HIT_LIMIT 16
+#define FEW_HITS_LEFT 5
+#define FEW_HITS_BLINK 4
+#define LABEL_BLINK_RED 0xffe80000
+#define LIFE_STEAL_SHARE 0.7f
+#define KNOCKBACK_SCALE 1.8f
+#define KNOCKBACK_SCALE_MIXED 1.5f
+#define WIND_PUSH_MIXED 0.018f
+#define LIFE_STEAL_SHARE_MIXED 0.55f
+#define REVIVALS_NEEDED 5
+#define END_TIME_UP 4
+#define END_GOAL_REACHED 5
+#define ALL_DIRECTIONS 0xffff
+#define ALL_THROWS 15
+
+/* Applies the special condition of the mission to one fighter, once per frame: poison, wind, quicksand, speed,
+ * invisible bodies and so on. "on" tells whether the condition is meant for this fighter. It also sets the labels
+ * under the life bars. */
 void mission_apply_condition(Fighter *f)
 {
 #define gs (&g_match)
@@ -1257,170 +1439,169 @@ void mission_apply_condition(Fighter *f)
     sel->condition_labels[side] = 0;
     f->mission_glow = 0;
     switch (gs->mission_condition) {
-    case 15:
+    case SC_MISSION_ENEMY_WAVE:
         mission_update_revival(f);
         break;
-    case 1:
+    case SC_MISSION_LOW_LIFE_SPEED:
         mission_apply_low_life_speed(f, on);
         break;
-    case 35:
+    case SC_MISSION_WAVERING_SPEED:
         mission_apply_wavering_speed(f, on);
         if (on) {
-            float v = f->motion_rate;
+            float rate = f->motion_rate;
 
-            if (v != 1.0f) {
-                if (v < 1.0f)
-                    sel->condition_labels[f->side] |= 8;
+            if (rate != 1.0f) {
+                if (rate < 1.0f)
+                    sel->condition_labels[f->side] |= LABEL_SLOW;
                 else
-                    sel->condition_labels[f->side] |= 4;
+                    sel->condition_labels[f->side] |= LABEL_FAST;
             }
         }
         break;
-    case 2:
+    case SC_MISSION_QUICKSAND:
         mission_apply_quicksand(f, on);
         break;
-    case 8:
+    case SC_MISSION_POISON_QUICKSAND:
         mission_apply_poison_quicksand(f, on);
         break;
-    case 3:
-        mission_apply_wind_push(f, on, 0.02f);
+    case SC_MISSION_WIND:
+        mission_apply_wind_push(f, on, WIND_PUSH);
         break;
-    case 4:
-        mission_apply_poison(f, on, 0.07f);
+    case SC_MISSION_POISON:
+        mission_apply_poison(f, on, POISON_DAMAGE);
         break;
-    case 7:
+    case SC_MISSION_POISON_GROUND:
         if (f->airborne == 0)
-            mission_apply_poison(f, on, 0.13f);
+            mission_apply_poison(f, on, POISON_GROUND_DAMAGE);
         break;
-    case 6:
-        mission_apply_poison(f, on, 0.07f);
+    case SC_MISSION_POISON_SPEED:
+        mission_apply_poison(f, on, POISON_DAMAGE);
         if (on) {
-            f->motion_rate = 1.3f;
-            sel->condition_labels[f->side] |= 4;
+            f->motion_rate = POISON_SPEED;
+            sel->condition_labels[f->side] |= LABEL_FAST;
         } else
             f->motion_rate = 1.0f;
         break;
-    case 33:
-        mission_apply_poison(f, on, 0.08f);
+    case SC_MISSION_POISON_CHARGE_HEAL:
+        mission_apply_poison(f, on, POISON_CHARGE_DAMAGE);
         mission_apply_charge_heal(f, on);
         break;
-    case 34:
+    case SC_MISSION_CHARGE_SPEED:
         mission_apply_charge_speed(f, on);
         break;
-    case 5:
+    case SC_MISSION_LIFE_REGEN:
         mission_apply_life_regen(f, on);
         break;
-    case 9:
+    case SC_MISSION_DOWN_IS_DEATH:
         mission_apply_down_is_death(f, on);
         break;
-    case 10:
-        {
-            unsigned int *color;
-            int n, rest;
-            char *buf;
+    case SC_MISSION_HIT_LIMIT: {
+        unsigned int *color;
+        int hits, rest;
+        char *buf;
 
-            n = sel->condition_counts[side];
-            rest = 16 - n;
-            color = &g_mission_condition_label_table[side][6].color;
-            sel->condition_labels[f->side] |= 64;
-            if ((buf = sel->condition_text[side], n < 16) && sel->condition_counts[1 - side] < 16) {
-                if (rest < 2)
-                    sprintf(buf, k_fmt_hit_left, rest);
-                else
-                    sprintf(buf, k_fmt_hits_left, rest);
-                if (0) /* SHC regalloc barrier */
-                    f->profile = buf;
-                {
-                    unsigned int c = 0xffe8e8e8;
+        hits = sel->condition_counts[side];
+        rest = HIT_LIMIT - hits;
+        color = &g_mission_condition_label_table[side][6].color;
+        sel->condition_labels[f->side] |= LABEL_HITS_LEFT;
+        if ((buf = sel->condition_text[side], hits < HIT_LIMIT) &&
+            sel->condition_counts[1 - side] < HIT_LIMIT) {
+            if (rest < 2)
+                sprintf(buf, k_fmt_hit_left, rest);
+            else
+                sprintf(buf, k_fmt_hits_left, rest);
+            if (0) /* SHC regalloc barrier */
+                f->profile = buf;
+            {
+                unsigned int normal = SC_COLOR_WHITE;
 
-                    if (0) /* SHC regalloc barrier */
-                        f->profile = (char *)color;
-                    if (rest < 5 && (g_system_game_frame & 4) == 0) {
-                        while (0) /* SHC regalloc barrier */
-                            ;
-                        *color = 0xffe80000;
-                    } else
-                        *color = c;
-                }
-            } else {
                 if (0) /* SHC regalloc barrier */
-                    f->unk_7CC0 = n;
-                sprintf(buf, k_str_mission_blank);
+                    f->profile = (char *)color;
+                if (rest < FEW_HITS_LEFT && (g_system_game_frame & FEW_HITS_BLINK) == 0) {
+                    while (0) /* SHC regalloc barrier */
+                        ;
+                    *color = LABEL_BLINK_RED;
+                } else
+                    *color = normal;
             }
+        } else {
+            if (0) /* SHC regalloc barrier */
+                f->unk_7CC0 = hits;
+            sprintf(buf, k_str_mission_blank);
         }
+    } break;
+    case SC_MISSION_LIFE_STEAL:
+        mission_apply_life_steal(f, on, LIFE_STEAL_SHARE);
         break;
-    case 26:
-        mission_apply_life_steal(f, on, 0.7f);
-        break;
-    case 31:
+    case SC_MISSION_SHIFTING_WIND:
         mission_apply_shifting_wind(f);
         break;
-    case 27:
+    case SC_MISSION_SLIPPERY_FLOOR:
         mission_apply_slippery_floor(f, on);
         break;
-    case 18:
-        mission_apply_knockback_scale(f, on, 1.8f);
+    case SC_MISSION_KNOCKBACK:
+        mission_apply_knockback_scale(f, on, KNOCKBACK_SCALE);
         break;
-    case 13:
+    case SC_MISSION_INVISIBLE_BODY:
         mission_apply_invisible_body(f, on);
         break;
-    case 32:
+    case SC_MISSION_INVISIBLE_WEAPON:
         mission_apply_invisible_weapon(f, on);
         break;
-    case 14:
+    case SC_MISSION_RATS:
         mission_apply_rat_trip(f, on);
         break;
-    case 16:
+    case SC_MISSION_EXPLOSIVE_EDGE:
         mission_apply_explosive_edge(f, on);
         break;
-    case 19:
+    case SC_MISSION_FORCED_COUNTER:
         mission_force_counter_type(f, on, 0);
         break;
-    case 36:
+    case SC_MISSION_COUNTER_ATTACK_LEVEL:
         mission_force_counter_type(f, on, 0);
         mission_apply_max_attack_level(f, on);
         break;
-    case 20:
+    case SC_MISSION_CIRCLE_ENEMY:
         mission_track_circled_directions(f);
         break;
-    case 21:
+    case SC_MISSION_RUN_ATTACK:
         mission_init_run_attack_rule(f);
         break;
-    case 22:
+    case SC_MISSION_CHARGE_ATTACK:
         mission_init_charge_attack_rule(f);
         break;
-    case 23:
+    case SC_MISSION_FOUR_THROWS:
         mission_update_four_throws(f);
         break;
-    case 24:
+    case SC_MISSION_UNBLOCKABLE:
         mission_init_unblockable_rule(f);
         break;
-    case 25:
+    case SC_MISSION_GUARD_IMPACT:
         mission_init_guard_impact_rule(f);
         break;
-    case 28:
+    case SC_MISSION_EDGE_WIND:
         mission_apply_explosive_edge(f, on);
-        mission_apply_wind_push(f, on, 0.02f);
+        mission_apply_wind_push(f, on, WIND_PUSH);
         break;
-    case 37:
+    case SC_MISSION_EDGE_KNOCKBACK:
         mission_apply_explosive_edge(f, on);
-        mission_apply_knockback_scale(f, on, 1.5f);
+        mission_apply_knockback_scale(f, on, KNOCKBACK_SCALE_MIXED);
         break;
-    case 29:
-        mission_apply_knockback_scale(f, on, 1.5f);
-        mission_apply_wind_push(f, on, 0.018f);
+    case SC_MISSION_KNOCKBACK_WIND:
+        mission_apply_knockback_scale(f, on, KNOCKBACK_SCALE_MIXED);
+        mission_apply_wind_push(f, on, WIND_PUSH_MIXED);
         break;
-    case 30:
-        mission_apply_life_steal(f, on, 0.55f);
-        mission_apply_poison(f, on, 0.07f);
+    case SC_MISSION_LIFE_STEAL_POISON:
+        mission_apply_life_steal(f, on, LIFE_STEAL_SHARE_MIXED);
+        mission_apply_poison(f, on, POISON_DAMAGE);
         break;
     }
-    if (gs->mission_condition != 34 && f->throw_role)
+    if (gs->mission_condition != SC_MISSION_CHARGE_SPEED && f->throw_role)
         f->motion_rate = 1.0f;
     switch (gs->scene) {
-    case 4:
-    case 5:
-    case 0:
+    case SC_SCENE_INTRO_BOTH:
+    case SC_SCENE_INTRO_NEW_FIGHTER:
+    case SC_SCENE_READY:
         f->motion_rate = 1.0f;
         break;
     }
@@ -1431,7 +1612,7 @@ void mission_apply_condition(Fighter *f)
 void mission_update_conditions(void)
 {
     Fighter *f = g_fighters;
-    Fighter *g, *end;
+    Fighter *fighter, *end;
 
     if (g_system_paused) {
         mission_draw_condition_labels(f);
@@ -1439,94 +1620,96 @@ void mission_update_conditions(void)
         return;
     }
     mission_set_ring_edge_rules(g_main_player, g_battle_mode_work.head.rows->ring_edge_rules);
-    g = f;
-    end = g + 1;
+    fighter = f;
+    end = fighter + 1;
     for (; f <= end; f++)
         mission_apply_condition(f);
-    if (g_match_scene == 1)
+    if (g_match_scene == SC_SCENE_FIGHT)
         g_mission_time_rule = 0;
 }
 
 void mission_end_round(Fighter *f, int code, int undo)
 {
     g_match_result_kind = f->opponent->defeat_kind = code;
-    f->defeat_kind = 0;
+    f->defeat_kind = SC_DEFEAT_NONE;
     if (undo)
         f->round_wins = f->unk_7CC0 = f->rounds_to_win - 1;
 }
 
+/* Ends a round by the rule of the mission. With "mode" set it only confirms the win for missions that ask for a
+ * certain kind of attack. Otherwise it judges a round whose time has run out, and the missions that are won by
+ * reaching a goal. Returns 1 when time decided the round. */
 int mission_judge(int mode)
 {
-    register GameState *gs = &g_match;
-    Fighter *f = gs->player_fighter;
+    register GameState *game = &g_match;
+    Fighter *f = game->player_fighter;
     Fighter *opp = f->opponent;
     int side = f->side;
-    int rule = gs->mission_condition;
+    int rule = game->mission_condition;
     register Select *sel;
 
     if (mode) {
         switch (rule) {
-        case 21:
-        case 22:
-        case 24:
+        case SC_MISSION_RUN_ATTACK:
+        case SC_MISSION_CHARGE_ATTACK:
+        case SC_MISSION_UNBLOCKABLE:
             if (opp->defeat_kind)
-                gs->round_result = 5;
+                game->round_result = SC_RESULT_MISSION_CLEAR;
             return;
         }
     }
     sel = &g_battle_mode_work;
-    if (gs->time_up) {
+    if (game->time_up) {
         int last;
 
-        if (gs->rule != 8)
+        if (game->rule != SC_RULE_MISSION)
             last = 0;
         else
-            last = rule == 15;
+            last = rule == SC_MISSION_ENEMY_WAVE;
         if (last) {
             if (0) /* SHC regalloc barrier */
                 side = 0;
-            if (sel->enemy_defeats >= 5)
-                mission_end_round(f, 4, 1);
+            if (sel->enemy_defeats >= REVIVALS_NEEDED)
+                mission_end_round(f, END_TIME_UP, 1);
             else
-                mission_end_round(opp, 4, 1);
+                mission_end_round(opp, END_TIME_UP, 1);
         } else {
             switch (sel->time_up_result) {
             case 0:
                 goto next;
             case 1:
-                mission_end_round(f, 4, 1);
+                mission_end_round(f, END_TIME_UP, 1);
                 break;
             case 2:
-                mission_end_round(opp, 4, 1);
+                mission_end_round(opp, END_TIME_UP, 1);
                 break;
             }
         }
         return 1;
     }
-next:
-    {
-        int *row = sel->condition_counters[side];
+next : {
+    int *row = sel->condition_counters[side];
 
-        switch (rule) {
-        case 20:
-            if (row[2] == 0xffff)
-                mission_end_round(f, 5, 1);
-            break;
-        case 23:
-            if (row[3] == 15)
-                mission_end_round(f, 5, 1);
-            break;
-        case 25:
-            if (0) /* SHC regalloc barrier */
-                sel->time_up_result = 0;
-            switch (opp->reaction) {
-            case 3:
-            case 4:
-                mission_end_round(f, 5, 1);
-            }
-            break;
+    switch (rule) {
+    case SC_MISSION_CIRCLE_ENEMY:
+        if (row[2] == ALL_DIRECTIONS)
+            mission_end_round(f, END_GOAL_REACHED, 1);
+        break;
+    case SC_MISSION_FOUR_THROWS:
+        if (row[3] == ALL_THROWS)
+            mission_end_round(f, END_GOAL_REACHED, 1);
+        break;
+    case SC_MISSION_GUARD_IMPACT:
+        if (0) /* SHC regalloc barrier */
+            sel->time_up_result = 0;
+        switch (opp->reaction) {
+        case SC_REACTION_IMPACT_3:
+        case SC_REACTION_IMPACT_4:
+            mission_end_round(f, END_GOAL_REACHED, 1);
         }
+        break;
     }
+}
     return 0;
 }
 
@@ -1535,7 +1718,7 @@ int mission_can_offer_continue_bet(void)
     Fighter *f = g_match.player_fighter;
 
     switch (g_match.mission_condition) {
-    case 17:
+    case SC_MISSION_CONTINUE_BET:
         if (f->round_wins < f->rounds_to_win)
             return 1;
     }
@@ -1547,76 +1730,97 @@ extern char k_fmt_mission_condition_label[];
 int mission_is_quicksand_rule(void)
 {
     switch (g_mission_condition_id) {
-    case 2:
-    case 8:
+    case SC_MISSION_QUICKSAND:
+    case SC_MISSION_POISON_QUICKSAND:
         return 1;
     }
     return 0;
 }
 
+/* The labels below the life bars. */
+#define LABELS_Y 108
+#define LABEL_KINDS 32
+#define LABEL_INSET 120
+#define LABEL_INSET_WIDE 148
+#define KIND_SLOW 3
+#define KIND_HITS_LEFT 6
+#define KIND_LIFE_STEAL 7
+#define LABEL_GREEN 228
+#define LABEL_BLUE_F 228.0f
+#define PULSE_RATE 8.0f
+#define SLOW_COLOR_AT 1.4f
+#define LABEL_RED 0xffe40000
+#define STEAL_BLINK_BIT 8
+#define SCREEN_WIDTH 640
+#define LABEL_DEPTH 2000.0002f
+#define LABEL_STEP 24
+
+/* Draws the labels of the mission's condition below a fighter's life bar. The speed labels pulse with the current
+ * speed; label 7 is only shown for a short time and blinks. */
 void mission_draw_condition_labels(Fighter *f)
 {
-    int n = f->side;
-    unsigned int mask = g_battle_mode_work.condition_labels[n];
-    Label *p = g_mission_condition_label_table[n];
-    int y = 108;
-    int i;
+    int side = f->side;
+    unsigned int mask = g_battle_mode_work.condition_labels[side];
+    Label *label = g_mission_condition_label_table[side];
+    int y = LABELS_Y;
+    int kind;
 
-    for (i = 0; i < 32; i++, mask >>= 1, p++) {
+    for (kind = 0; kind < LABEL_KINDS; kind++, mask >>= 1, label++) {
         int color;
-        int w;
+        int offset;
 
         if ((mask & 1) == 0)
             continue;
-        color = p->color;
-        w = 120;
-        switch (i) {
+        color = label->color;
+        offset = LABEL_INSET;
+        switch (kind) {
         default:
             break;
-        case 6:
-            w = 148;
+        case KIND_HITS_LEFT:
+            offset = LABEL_INSET_WIDE;
             break;
         case 2:
-        case 3:
-            {
-                float v = f->motion_rate;
-                float s, c;
-                int hi = 228;
-                int lo = 0;
+        case KIND_SLOW: {
+            float rate = f->motion_rate;
+            float pulse, unused_c;
+            int green = LABEL_GREEN;
+            int blue = 0;
 
-                if (v != 1.0f) {
-                    g_battle_mode_work.condition_values[n][3] += (v - 1.0f) / 8.0f;
-                    fsca((int)(g_battle_mode_work.condition_values[n][3] * 65536.0f), &s, &c);
-                    s = (s + 1.0f) / 2.0f;
-                    s = 0.0f > s ? 0.0f : s;
-                    s = s > 1.0f ? 1.0f : s;
-                    if (v >= 1.0f)
-                        lo += s * 228.0f;
-                    else {
-                        hi -= (1.4f - v) * 128.0f;
-                        g_battle_mode_work.condition_values[n][3] = 0.0f;
-                    }
+            if (rate != 1.0f) {
+                g_battle_mode_work.condition_values[side][3] += (rate - 1.0f) / PULSE_RATE;
+                fsca((int)(g_battle_mode_work.condition_values[side][3] * SC_ANGLE_UNITS), &pulse,
+                     &unused_c);
+                pulse = (pulse + 1.0f) / 2.0f;
+                pulse = 0.0f > pulse ? 0.0f : pulse;
+                pulse = pulse > 1.0f ? 1.0f : pulse;
+                if (rate >= 1.0f)
+                    blue += pulse * LABEL_BLUE_F;
+                else {
+                    green -= (SLOW_COLOR_AT - rate) * 128.0f;
+                    g_battle_mode_work.condition_values[side][3] = 0.0f;
                 }
-                color = 0xffe40000 | (hi << 8 | lo);
             }
-            break;
-        case 7:
-            if (g_battle_mode_work.condition_counters[n][6] > 0) {
-                g_battle_mode_work.condition_counters[n][6]--;
-                if ((g_battle_mode_work.condition_counters[n][6] & 8) == 0)
+            color = LABEL_RED | (green << 8 | blue);
+        } break;
+        case KIND_LIFE_STEAL:
+            if (g_battle_mode_work.condition_counters[side][6] > 0) {
+                g_battle_mode_work.condition_counters[side][6]--;
+                if ((g_battle_mode_work.condition_counters[side][6] & STEAL_BLINK_BIT) == 0)
                     break;
             }
             goto next;
         }
         {
-        int x;
-        if (n == 0)
-            x = w;
-        else
-            x = 640 - w;
-        text_printf_centered(x, y, k_fmt_mission_condition_label, color, 2000.0002f, 0, p->text);}
+            int x;
+            if (side == 0)
+                x = offset;
+            else
+                x = SCREEN_WIDTH - offset;
+            text_printf_centered(x, y, k_fmt_mission_condition_label, color, LABEL_DEPTH, 0,
+                                 label->text);
+        }
     next:
-        y += 24;
+        y += LABEL_STEP;
     }
 }
 
@@ -1626,9 +1830,13 @@ extern void fighter_set_position(Fighter *f, float x, float y, float z, float a)
 extern void pose_overlay_clear(Fighter *f);
 extern void fighter_force_move(Fighter *f, int n);
 extern Camera g_camera_state;
-typedef struct { int color; char pad_04[76]; } LabelColor;
+typedef struct {
+    int color;
+    char pad_04[76];
+} LabelColor;
 extern LabelColor g_mission_revival_label_colors[];
-extern char k_str_mission_blank[], k_str_mission_ok[], k_fmt_mission_bonus[], k_fmt_mission_revivals_left[];
+extern char k_str_mission_blank[], k_str_mission_ok[], k_fmt_mission_bonus[],
+    k_fmt_mission_revivals_left[];
 extern char *strcpy(char *dst, char *src);
 void mission_revive_enemy(Fighter *f);
 #define ABS(x) ((x) < 0.0f ? -(x) : (x))
@@ -1637,63 +1845,75 @@ void mission_apply_drift(Fighter *f)
 {
     int side = f->side;
     Select *sel = &g_battle_mode_work;
-    Vec4 *v = &sel->drift[side];
+    Vec4 *drift = &sel->drift[side];
 
-    if (v->w == 0.0f)
+    if (drift->w == 0.0f)
         return;
     {
-        f->pos.x += v->x;
-        f->pos.z += v->z;
-        f->last_pos.x += v->x;
-        f->last_pos.z += v->z;
+        f->pos.x += drift->x;
+        f->pos.z += drift->z;
+        f->last_pos.x += drift->x;
+        f->last_pos.z += drift->z;
         if (f->airborne == 0) {
             float k = sel->drift_decay[side];
 
-            v->x *= k;
-            v->z *= k;
+            drift->x *= k;
+            drift->z *= k;
         }
     }
 }
+
+/* An enemy that comes back. */
+#define FADE_OUT_FRAMES 120
+#define FADE_OUT_FRAMES_F 120.0f
+#define FULL_ALPHA_F 255.0f
+#define FULL_ALPHA 255
+#define SHOW_AGAIN_FRAME 3
+#define REVIVE_BLINK_BIT 8
+#define RING_SIDE_X 5.0f
+#define REVIVE_DISTANCE 7.0f
 
 void mission_update_revival(Fighter *f)
 {
     int side = f->side;
 
-    if (f->control_type == 1) {
+    if (f->control_type == SC_CONTROL_CPU) {
         int *color;
 
         color = &g_mission_revival_label_colors[side].color;
-        g_battle_mode_work.condition_labels[f->side] |= 32;
-        if (g_battle_mode_work.enemy_defeats == 5) {
+        g_battle_mode_work.condition_labels[f->side] |= LABEL_REVIVALS;
+        if (g_battle_mode_work.enemy_defeats == REVIVALS_NEEDED) {
             sprintf(g_battle_mode_work.condition_text[side], k_str_mission_ok);
-            *color = 0xffe8e8e8;
+            *color = SC_COLOR_WHITE;
         } else {
-            if (g_battle_mode_work.enemy_defeats > 5) {
-                sprintf(g_battle_mode_work.condition_text[side], k_fmt_mission_bonus, g_battle_mode_work.enemy_defeats - 5);
-                *color = 0xffe8e800;
+            if (g_battle_mode_work.enemy_defeats > REVIVALS_NEEDED) {
+                sprintf(g_battle_mode_work.condition_text[side], k_fmt_mission_bonus,
+                        g_battle_mode_work.enemy_defeats - REVIVALS_NEEDED);
+                *color = SC_COLOR_YELLOW;
             } else {
-                sprintf(g_battle_mode_work.condition_text[side], k_fmt_mission_revivals_left, 5 - g_battle_mode_work.enemy_defeats);
-                *color = 0xff00e8e8;
+                sprintf(g_battle_mode_work.condition_text[side], k_fmt_mission_revivals_left,
+                        REVIVALS_NEEDED - g_battle_mode_work.enemy_defeats);
+                *color = SC_COLOR_CYAN;
             }
         }
         if (g_battle_mode_work.condition_counters[side][4] > 0) {
-            float t, k;
+            float frames_left, k;
 
             g_battle_mode_work.condition_counters[side][4]--;
             g_battle_mode_work.condition_counters[side][5] = 0;
-            t = g_battle_mode_work.condition_counters[side][4];
-            k = 120.0f;
-            g_system.fighter_alpha[side] = t * 255.0f / k;
+            frames_left = g_battle_mode_work.condition_counters[side][4];
+            k = FADE_OUT_FRAMES_F;
+            g_system.fighter_alpha[side] = frames_left * FULL_ALPHA_F / k;
             if (g_battle_mode_work.condition_counters[side][4] == 0)
                 mission_revive_enemy(f);
-            f->opponent->attack_phase = f->incoming_attack_phase = 0;
-            if (g_system.game_frame & 8)
+            f->opponent->attack_phase = f->incoming_attack_phase = SC_ATTACK_IDLE;
+            if (g_system.game_frame & REVIVE_BLINK_BIT)
                 strcpy(g_battle_mode_work.condition_text[side], k_str_mission_blank);
         } else {
             g_battle_mode_work.condition_counters[side][5]++;
-            if (g_match.scene == 1) {
-                if (g_battle_mode_work.condition_counters[side][5] == 3)
-                    g_system.fighter_alpha[side] = 255;
+            if (g_match.scene == SC_SCENE_FIGHT) {
+                if (g_battle_mode_work.condition_counters[side][5] == SHOW_AGAIN_FRAME)
+                    g_system.fighter_alpha[side] = FULL_ALPHA;
             }
         }
     }
@@ -1703,13 +1923,13 @@ void mission_count_enemy_defeat(Fighter *f)
 {
     int side;
 
-    if (g_match.scene == 1 && f->control_type == 1) {
+    if (g_match.scene == SC_SCENE_FIGHT && f->control_type == SC_CONTROL_CPU) {
         side = f->side;
-        f->defeat_kind = 0;
+        f->defeat_kind = SC_DEFEAT_NONE;
         f->input_enabled = 0;
         if (g_battle_mode_work.condition_counters[side][5] > 0) {
-            sound_play_announcer(23);
-            g_battle_mode_work.condition_counters[side][4] = 120;
+            sound_play_announcer(SC_ANNOUNCE_YOU_WIN);
+            g_battle_mode_work.condition_counters[side][4] = FADE_OUT_FRAMES;
             g_battle_mode_work.enemy_defeats++;
             g_battle_mode_work.condition_counters[side][5] = 0;
         }
@@ -1719,29 +1939,29 @@ void mission_count_enemy_defeat(Fighter *f)
 void mission_revive_enemy(Fighter *f)
 {
     Fighter *opp = f->opponent;
-    float x, a;
+    float x, angle;
     int dir;
 
-    if (g_match.scene != 1)
+    if (g_match.scene != SC_SCENE_FIGHT)
         return;
     {
         f->life_recovery = 240.0f;
         hud_life_chips_reset(f);
-        sound_play_announcer(15);
+        sound_play_announcer(SC_ANNOUNCE_FIGHT);
         x = opp->pos.x;
         dir = g_system.frame & 1;
-        if (x < -5.0f)
+        if (x < -RING_SIDE_X)
             dir = 1;
-        else if (x > 5.0f)
+        else if (x > RING_SIDE_X)
             dir = 0;
         if (dir) {
-            x += 7.0f;
-            a = -0.25f;
+            x += REVIVE_DISTANCE;
+            angle = -0.25f;
         } else {
-            x += -7.0f;
-            a = 0.25f;
+            x += -REVIVE_DISTANCE;
+            angle = 0.25f;
         }
-        fighter_set_position(f, x, 0.0f, 0.0f, a);
+        fighter_set_position(f, x, 0.0f, 0.0f, angle);
         pose_overlay_clear(f);
         fighter_force_move(f, 0);
         f->input_enabled = 1;
@@ -1749,42 +1969,48 @@ void mission_revive_enemy(Fighter *f)
     }
 }
 
+/* A camera from the side that follows the player. */
+#define SIDE_CAMERA_PITCH (-0.0138888881f) /* 5 degrees */
+#define SIDE_CAMERA_DISTANCE 4.0f
+#define SIDE_CAMERA_EASE 0.2f
+#define SIDE_CAMERA_STEP 0.05f
+#define SIDE_CAMERA_HEIGHT 1.2f
+
 void mission_update_side_camera(void)
 {
-    float v0;
-    GameState *gs = &g_match;
+    float least_distance;
+    GameState *game = &g_match;
     Fighter *f;
-    Mtx *m;
+    Mtx *root;
     Camera *cam;
-    float d;
+    float step;
     float k;
-    switch (gs->scene) {
-        case 4:
-            return;
-        case 24:
-            return;
+    switch (game->scene) {
+    case SC_SCENE_INTRO_BOTH:
+        return;
+    case SC_SCENE_RESULT:
+        return;
     }
-    f = gs->player_fighter;
-    m = f->last_root_matrix;
+    f = game->player_fighter;
+    root = f->last_root_matrix;
     if (f->on_right_side)
         k = -1.0f;
     else
         k = 1.0f;
     cam = &g_camera_state;
-    cam->mode = 16;
+    cam->mode = SC_CAM_FREE_LOOK;
     cam->yaw = 0.0f;
-    cam->pitch = -0.0138888881f;
-    v0 = 4.0f;
-    cam->distance = (v0 > m->y) ? (v0) : (m->y);
-    d = ((m->x + k) - cam->target_x) * 0.2f;
-    if (!(((d < 0.0f) ? (-d) : (d)) < 0.0f))
-        d = (d > 0.05f) ? (0.05f) : (d);
+    cam->pitch = SIDE_CAMERA_PITCH;
+    least_distance = SIDE_CAMERA_DISTANCE;
+    cam->distance = (least_distance > root->y) ? (least_distance) : (root->y);
+    step = ((root->x + k) - cam->target_x) * SIDE_CAMERA_EASE;
+    if (!(((step < 0.0f) ? (-step) : (step)) < 0.0f))
+        step = (step > SIDE_CAMERA_STEP) ? (SIDE_CAMERA_STEP) : (step);
+    else if ((-SIDE_CAMERA_STEP) > step)
+        step = -SIDE_CAMERA_STEP;
     else
-        if ((-0.05f) > d)
-        d = -0.05f;
-    else
-        d = d;
-    cam->target_x += d;
-    cam->target_y += 0.2f * ((-cam->target_y) + 1.2f);
-    cam->target_z += 0.2f * (m->z - cam->target_z);
+        step = step;
+    cam->target_x += step;
+    cam->target_y += SIDE_CAMERA_EASE * ((-cam->target_y) + SIDE_CAMERA_HEIGHT);
+    cam->target_z += SIDE_CAMERA_EASE * (root->z - cam->target_z);
 }

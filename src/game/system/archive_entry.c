@@ -1,39 +1,42 @@
 /* @unit 8c01bde0-8c01bea0 -round=zero -speed */
+/* Entries of an offset table in memory, rounding up to 4 or 32, and two number helpers. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
 
 extern float njFraction(float x);
 
-int archive_get_entry(int *table, int n) {
+int archive_get_entry(int *table, int index)
+{
     int *base = table;
-    int *v0;
+    int *entry;
     int count = *(table++);
-    if (n >= count)
-        n = count - 1;
-    v0 = table + n;
-    return ((int) base) + (*v0);
+    if (index >= count)
+        index = count - 1;
+    entry = table + index;
+    return ((int)base) + (*entry);
 }
 
-int archive_get_entry_size(int *table, int n)
+int archive_get_entry_size(int *table, int index)
 {
-    int a = archive_get_entry(table, n);
-    int b = archive_get_entry(table, n + 1);
+    int start = archive_get_entry(table, index);
+    int end = archive_get_entry(table, index + 1);
 
-    return b - a;
+    return end - start;
 }
 
-int align_up_4(int n)
+int align_up_4(int size)
 {
-    return (n + 3) & ~3;
+    return (size + 3) & ~3;
 }
 
-int align_up_32(int n)
+int align_up_32(int size)
 {
-    return (n + 31) & ~31;
+    return (size + SC_ALIGN_32) & ~SC_ALIGN_32;
 }
 
 float math_fixed12_to_float(int v)
 {
-    return (float)v / 4096.0f;
+    return (float)v / SC_FIXED_ONE;
 }
 
 float math_wrap_half_turn(float x)

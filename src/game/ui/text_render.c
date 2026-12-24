@@ -1,6 +1,7 @@
 /* @unit 8c067a80-8c0681a0 -round=zero -speed */
 
 /* The text printer's state. */
+#include "game/sc_ui_defs.h"
 typedef struct {
     unsigned char font, space, mode, flags, proportional, alpha, last_mode, unk_07;
     union { unsigned int color; unsigned char shadow_alpha[4]; } u;
@@ -39,145 +40,146 @@ static void copy32(const void *from, void *to)
 /* Puts the printer back to its first settings. */
 void text_reset(void)
 {
-    Print *p = &g_text_state;
-    copy32(&g_text_default_state, p);
-    p->scale_x = p->scale_y = 1.0f;
+    Print *text = &g_text_state;
+    copy32(&g_text_default_state, text);
+    text->scale_x = text->scale_y = 1.0f;
 }
 
 /* Chooses a font and puts the scale back to 1. */
 void text_set_font(int font)
 {
-    Print *p = &g_text_state;
-    p->mode = p->last_mode = font == 5 ? 0 : 4;
-    p->font = font;
-    p->width = g_font_cell_sizes[font].width;
-    p->height = g_font_cell_sizes[font].height;
-    p->scale_x = p->scale_y = 1.0f;
+    Print *text = &g_text_state;
+    text->mode = text->last_mode = font == 5 ? 0 : 4;
+    text->font = font;
+    text->width = g_font_cell_sizes[font].width;
+    text->height = g_font_cell_sizes[font].height;
+    text->scale_x = text->scale_y = 1.0f;
 }
 
 /* Scales the font by the same amount both ways. */
 void text_set_scale(float scale)
 {
-    Print *p = &g_text_state;
-    int font = p->font;
-    p->scale_x = p->scale_y = scale;
-    p->font = font;
+    Print *text = &g_text_state;
+    int font = text->font;
+    text->scale_x = text->scale_y = scale;
+    text->font = font;
     if (scale == 1.0f) {
-        p->width = g_font_cell_sizes[font].width;
-        p->height = g_font_cell_sizes[font].height;
+        text->width = g_font_cell_sizes[font].width;
+        text->height = g_font_cell_sizes[font].height;
     } else {
-        p->width = g_font_cell_sizes[font].width * scale;
-        p->height = g_font_cell_sizes[font].height * scale;
+        text->width = g_font_cell_sizes[font].width * scale;
+        text->height = g_font_cell_sizes[font].height * scale;
     }
 }
 
 void text_set_scale_xy(float x, float y)
 {
-    Print *p = &g_text_state;
-    register int font = p->font;
-    float w, h;
-    p->font = font;
+    Print *text = &g_text_state;
+    register int font = text->font;
+    float w, height;
+    text->font = font;
     w = g_font_cell_sizes[font].width;
     if (x != 1.0f) w *= x;
-    p->width = w;
-    h = g_font_cell_sizes[font].height;
-    if (y != 1.0f) h *= y;
-    p->height = h;
-    p->scale_x = x;
-    p->scale_y = y;
+    text->width = w;
+    height = g_font_cell_sizes[font].height;
+    if (y != 1.0f) height *= y;
+    text->height = height;
+    text->scale_x = x;
+    text->scale_y = y;
 }
 
 void text_set_spacing(int space)
 {
-    Print *p = &g_text_state;
-    if (space >= 0) p->space = space; else p->space = 7;
+    Print *text = &g_text_state;
+    if (space >= 0) text->space = space;
+    else text->space = 7;
 }
 
 void text_set_color(int color)
 {
-    Print *p = &g_text_state;
-    p->u.color = color;
+    Print *text = &g_text_state;
+    text->u.color = color;
 }
 
-void text_set_proportional(int a)
+void text_set_proportional(int enabled)
 {
-    Print *p = &g_text_state;
-    p->proportional = a;
+    Print *text = &g_text_state;
+    text->proportional = enabled;
 }
 
 void text_set_position(float x, float y)
 {
-    Print *p = &g_text_state;
-    p->x = x;
-    p->y = y;
+    Print *text = &g_text_state;
+    text->x = x;
+    text->y = y;
 }
 
 void text_set_depth(float z)
 {
-    Print *p = &g_text_state;
-    if (z < 0.0f) p->z = 2000.0f;
-    else p->z = z;
+    Print *text = &g_text_state;
+    if (z < 0.0f) text->z = 2000.0f;
+    else text->z = z;
 }
 
 /* Prints the text over a black copy of itself: one drawn down and right as a shadow, or, with
    `outline`, three larger and smaller ones around it. */
 void text_printf_shadow(int outline, const char *format, ...)
 {
-    Print *p;
-    char *ap;
+    Print *text;
+    char *args;
     float w, k, scale_x, scale_y, dx, dy, z;
     char space[63];
     char *saved = (char *)((int)&space[31] & ~31);
     copy32(&g_text_state, saved);
-    p = &g_text_state;
-    scale_x = p->scale_x;
-    scale_y = p->scale_y;
-    p->z *= 0.98f;
-    p->u.color = 0xff000000;
-    p->mode = 4;
-    VA_START(ap, format);
+    text = &g_text_state;
+    scale_x = text->scale_x;
+    scale_y = text->scale_y;
+    text->z *= 0.98f;
+    text->u.color = SC_COLOR_BLACK;
+    text->mode = 4;
+    VA_START(args, format);
     k = 0.085714286f;
-    if (w = p->width, !outline) {
+    if (w = text->width, !outline) {
         if (0) w += w; /* SHC regalloc barrier */
-        p->x += w * k;
-        p->y += p->height * k;
+        text->x += w * k;
+        text->y += text->height * k;
     } else {
         dx = w * k;
-        z = p->z;
-        dy = p->height * k;
-        p->x -= dx;
-        p->y -= dy;
-        p->width *= 1.1714285f;
-        p->height *= 1.1714285f;
-        p->flags |= 1;
-        text_vprint(format, ap);
+        z = text->z;
+        dy = text->height * k;
+        text->x -= dx;
+        text->y -= dy;
+        text->width *= 1.1714285f;
+        text->height *= 1.1714285f;
+        text->flags |= 1;
+        text_vprint(format, args);
         copy32(saved, &g_text_state);
-        p->z = z;
-        p->u.color = 0xff000000;
-        p->mode = 4;
-        p->y += dy;
-        p->width *= 0.8285714f;
-        p->height *= 0.8285714f;
-        if (0) p->x = 0.8285714f; /* SHC regalloc barrier */
-        p->flags |= 1;
-        text_vprint(format, ap);
-        if (0) p->x = 0.8285714f; /* SHC regalloc barrier */
+        text->z = z;
+        text->u.color = SC_COLOR_BLACK;
+        text->mode = 4;
+        text->y += dy;
+        text->width *= 0.8285714f;
+        text->height *= 0.8285714f;
+        if (0) text->x = 0.8285714f; /* SHC regalloc barrier */
+        text->flags |= 1;
+        text_vprint(format, args);
+        if (0) text->x = 0.8285714f; /* SHC regalloc barrier */
         copy32(saved, &g_text_state);
-        p->z = z;
-        p->u.color = 0xff000000;
-        p->mode = 4;
-        p->x += dx + dx;
-        p->y += dy;
-        p->width *= 0.8285714f;
-        p->height *= 0.8285714f;
+        text->z = z;
+        text->u.color = SC_COLOR_BLACK;
+        text->mode = 4;
+        text->x += dx + dx;
+        text->y += dy;
+        text->width *= 0.8285714f;
+        text->height *= 0.8285714f;
     }
-    p->flags |= 1;
-    text_vprint(format, ap);
+    text->flags |= 1;
+    text_vprint(format, args);
     copy32(saved, &g_text_state);
-    p->scale_x = scale_x;
-    p->scale_y = scale_y;
-    p->flags |= 1;
-    text_vprint(format, ap);
+    text->scale_x = scale_x;
+    text->scale_y = scale_y;
+    text->flags |= 1;
+    text_vprint(format, args);
 }
 
 void debug_text_print_stub(void)
@@ -186,33 +188,33 @@ void debug_text_print_stub(void)
 
 void text_printf_alpha(unsigned color, unsigned shadow, const char *format, ...)
 {
-    char *ap;
+    char *args;
     int mode = g_text_state.mode;
     if (mode != 2) g_text_state.last_mode = mode;
     g_text_state.mode = 2;
     color >>= 24;
     g_text_state.alpha = color;
-    if (shadow > 255) shadow = 255;
+    if (shadow > SC_COLOR_MAX) shadow = SC_COLOR_MAX;
     g_text_state.u.shadow_alpha[3] = shadow;
-    VA_START(ap, format);
-    text_vprint(format, ap);
+    VA_START(args, format);
+    text_vprint(format, args);
     g_text_state.mode = mode;
 }
 
 /* Sets the alpha the text and its shadow are drawn with; 0 goes back to the mode before. */
 void text_set_alpha(unsigned color, unsigned shadow)
 {
-    Print *p = &g_text_state;
+    Print *text = &g_text_state;
     if (!color) {
-        p->mode = p->last_mode;
+        text->mode = text->last_mode;
     } else {
-        int mode = p->mode;
-        if (mode != 2) p->last_mode = mode;
-        p->mode = 2;
+        int mode = text->mode;
+        if (mode != 2) text->last_mode = mode;
+        text->mode = 2;
         color >>= 24;
-        p->alpha = color;
-        if (shadow > 255) shadow = 255;
-        p->u.shadow_alpha[3] = shadow;
+        text->alpha = color;
+        if (shadow > SC_COLOR_MAX) shadow = SC_COLOR_MAX;
+        text->u.shadow_alpha[3] = shadow;
     }
 }
 
@@ -223,24 +225,24 @@ void text_printf_cell(int cell, const char *format, ...)
     char text[2048];
     int odd;
     int *saved;
-    char *ap;
+    char *args;
     float x = (cell >> 16) * 12.0f;
     float y = (cell << 16 >> 16) * 12.0f;
-    Print *p;
+    Print *state;
     odd = ((int)space & 7) != 0;
     if (0) saved = &odd; /* SHC regalloc barrier */
     copy32(&g_text_state, saved = space + odd);
-    VA_START(ap, format);
-    vsprintf(text, format, ap);
-    p = &g_text_state;
-    p->x = x;
-    p->y = y;
-    p->font = 0;
-    p->width = g_font_cell_sizes[0].width * 0.857142857f;
-    p->height = g_font_cell_sizes[0].height * 0.75f;
-    p->mode = 2;
-    p->scale_x = 0.857142857f;
-    p->scale_y = 0.75f;
+    VA_START(args, format);
+    vsprintf(text, format, args);
+    state = &g_text_state;
+    state->x = x;
+    state->y = y;
+    state->font = 0;
+    state->width = g_font_cell_sizes[0].width * 0.857142857f;
+    state->height = g_font_cell_sizes[0].height * 0.75f;
+    state->mode = 2;
+    state->scale_x = 0.857142857f;
+    state->scale_y = 0.75f;
     g_text_state.flags |= 1;
     text_printf(text);
     copy32(saved, &g_text_state);
@@ -249,10 +251,10 @@ void text_printf_cell(int cell, const char *format, ...)
 /* Where text ending at x has to start. */
 float text_get_centered_x(float x, const char *format, ...)
 {
-    char *ap;
+    char *args;
     float width;
-    VA_START(ap, format);
-    width = text_vmeasure(format, ap);
+    VA_START(args, format);
+    width = text_vmeasure(format, args);
     width *= 0.5f;
     return x - width;
 }
@@ -260,7 +262,7 @@ float text_get_centered_x(float x, const char *format, ...)
 /* How wide text is. */
 float text_measure(const char *format, ...)
 {
-    char *ap;
-    VA_START(ap, format);
-    return text_vmeasure(format, ap);
+    char *args;
+    VA_START(args, format);
+    return text_vmeasure(format, args);
 }

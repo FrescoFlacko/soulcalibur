@@ -51,7 +51,9 @@ void kmSetBackGroundPlane(void *vertex, U32 type, int size)
 int kmSetAutoSortMode(int bEnable)
 {
     int ret;
-    if (0U) { return 0; } /* SHC regalloc barrier */
+    if (0U) {
+        return 0;
+    } /* SHC regalloc barrier */
     if (DEVICE.auto_sort == bEnable) {
         DEVICE.changed = 3;
         if (bEnable == 1) {

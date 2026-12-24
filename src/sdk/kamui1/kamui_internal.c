@@ -246,7 +246,8 @@ void kmiInitializeDriver(void)
     kmiInitCallback();
     kmiDeviceExtension.render_busy = 0;
     kmiDeviceExtension.ta_busy = 0;
-    kmiDeviceExtension.vsync_wait = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_vsync_count, 1) - 1;
+    kmiDeviceExtension.vsync_wait =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_vsync_count, 1) - 1;
     kmiDeviceExtension.vsync_remaining = kmiDeviceExtension.vsync_wait;
     kmiDeviceExtension.memory_alignment = 0x10000;
     kmiDeviceExtension.texture_memory_size = 0x800000;
@@ -257,10 +258,14 @@ void kmiInitializeDriver(void)
     kmiDeviceExtension.strip_length = 3;
     kmiDeviceExtension.display_changed = 1;
     kmiInitializeBackGroundPlane();
-    region_size = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_region_size, 0x6000);
-    object_size = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_obj_list_size, 0x7a000);
-    isp_size = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_isp_param_size, 0x180000);
-    tsp_size = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_tsp_param_size, 0x180000);
+    region_size =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_region_size, 0x6000);
+    object_size =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_obj_list_size, 0x7a000);
+    isp_size =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_isp_param_size, 0x180000);
+    tsp_size =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_tsp_param_size, 0x180000);
     region_size = (region_size >> 11) << 11;
     object_size = (object_size >> 11) << 11;
     isp_size = (isp_size >> 11) << 11;
@@ -290,12 +295,18 @@ void kmiInitializeDriver(void)
     kmiDeviceExtension.frame_dma = 0;
     kmiDeviceExtension.common_modifier = 0;
     kmiDeviceExtension.frame_dma_wait = 1;
-    kmiDeviceExtension.vertex_base = kmiGetProfileInt(k_kmi_profile_section_vertex_buffer, k_kmi_profile_key_buffer_base, 0xacc00000);
-    kmiDeviceExtension.vertex_size = kmiGetProfileInt(k_kmi_profile_section_vertex_buffer, k_kmi_profile_key_buffer_size, 0x400000);
-    kmiDeviceExtension.polling_ta = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_pooling_ta_status, 0);
-    kmiDeviceExtension.render_timeout = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_render_timeout, 10);
-    kmiDeviceExtension.vertex_timeout = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_vertex_timeout, 10);
-    kmiDeviceExtension.vsync_timeout = kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_vsync_timeout, 10);
+    kmiDeviceExtension.vertex_base = kmiGetProfileInt(k_kmi_profile_section_vertex_buffer,
+                                                      k_kmi_profile_key_buffer_base, 0xacc00000);
+    kmiDeviceExtension.vertex_size = kmiGetProfileInt(k_kmi_profile_section_vertex_buffer,
+                                                      k_kmi_profile_key_buffer_size, 0x400000);
+    kmiDeviceExtension.polling_ta =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_pooling_ta_status, 0);
+    kmiDeviceExtension.render_timeout =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_render_timeout, 10);
+    kmiDeviceExtension.vertex_timeout =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_vertex_timeout, 10);
+    kmiDeviceExtension.vsync_timeout =
+        kmiGetProfileInt(k_kmi_profile_section_render, k_kmi_profile_key_vsync_timeout, 10);
     kmiDeviceExtension.another_modifier = 0;
     kmiDeviceExtension.another_modifier_list = 1;
     kmiDeviceExtension.ta_options = 15;
@@ -331,7 +342,8 @@ void kmiInitializeHardware(void)
     kmiSetTAEnvironment(kmiDeviceExtension.ta_layout[0].region_array >> 7,
                         kmiDeviceExtension.ta_layout[0].object_list >> 7,
                         kmiDeviceExtension.ta_layout[0].isp_params >> 7,
-                        kmiDeviceExtension.ta_layout[0].tsp_params >> 7, kmiDeviceExtension.ta_options, 0);
+                        kmiDeviceExtension.ta_layout[0].tsp_params >> 7,
+                        kmiDeviceExtension.ta_options, 0);
 }
 
 KMINT32 kmiVerifyWriteRegister(KMDWORD reg, KMDWORD data)

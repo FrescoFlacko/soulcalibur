@@ -1,7 +1,11 @@
 /* @unit 8c078580-8c079100 -round=zero -speed */
+/* A koi's swimming, leaping and splashing. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 
-typedef struct { unsigned char b, g, r, a; } Color;
+typedef struct {
+    unsigned char b, g, r, a;
+} Color;
 
 typedef struct Task {
     struct Task *next, *prev, *parent;
@@ -85,255 +89,336 @@ extern void math_mtx_mul(Matrix *, Matrix *, Matrix *);
 extern void render_project_points(Vec4 *, Vec4 *, int, float);
 extern Task *task_create(int, int, void (*)(void), char *);
 
+#define FRAME_END 32
+
 void koi_splash_update(void)
 {
-    Task *t = g_task_current;
-    Splash *s = (Splash *)g_task_current_work;
+    Task *task = g_task_current;
+    Splash *splash = (Splash *)g_task_current_work;
     float time;
     int frame;
 
-    time = s->time;
-    time += s->rate;
-    s->time = time;
+    time = splash->time;
+    time += splash->rate;
+    splash->time = time;
     frame = (int)time;
-    if (frame >= 32) {
-        task_destroy(t, 0);
+    if (frame >= FRAME_END) {
+        task_destroy(task, 0);
         return;
     }
-    s->frame = frame;
+    splash->frame = frame;
 }
 
+#define KOI_DEPTH_START (-3.0f)
+#define LOOK_AHEAD 15.0f
+#define OLD_DIRECTION_SHARE 0.55f
+#define NEW_DIRECTION_SHARE 0.45f
+#define JUMP_ROLL 99
+#define KOI_LIGHT 0.6f
+#define TMP_PHASE_STEP_RANGE (0.005f / 32767.0f)
+#define DIR_Z_STEP_RANGE (2.0f / 32767.0f)
+#define TURN_LOCK_STEP_RANGE (0.2f / 32767.0f)
+#define STEP_RANGE (13.0f / 4096.0f)
+#define TIMER_RANGE (5.0f / 32767.0f)
+#define POS_Y_STEP_RANGE (0.01f / 32767.0f)
+#define KOI_FISH_STATE_STEP_RANGE (0.05f / 32767.0f)
+#define KOI_FISH_PITCH_STEP_RANGE (0.01f / 32767.0f)
+#define POS_Y_STEP_SWAY 0.001f
+#define WAIT 10
+#define TIMER_LIMIT 30.0f
+#define TIMER_STEP 5.0f
+#define TURN_LOCK_RANGE 3.0f
+#define TURN_LOCK_LEAST 3.0f
+#define TURN_LOCK_STEP_LEAST 0.9f
+#define TIMER_STEP_RANGE 0.4f
+#define TIMER_STEP_LEAST 0.7f
+#define TIMER_LEAST 12
+#define TARGET_RY_OFFSET 0.25f
+#define SPEED_RANGE 0.2f
+#define SPEED_LEAST 0.85f
+#define POS_Y_LEAST (-1.3f)
+#define STATE_STEP_OFFSET 0.0253f
+#define STATE_KEEP 0.8f
+#define VEL_Y_STEP_RANGE 0.005f
+#define VEL_Y_STEP_LEAST 0.003f
+#define FISH_PITCH_STEP_RANGE 0.025f
+#define FISH_PITCH_STEP_OFFSET 0.005f
+#define PITCH_LEAST (-0.24f)
+#define POS_Y_MOST (-0.78f)
+#define WIDTH 461.24994f
+#define HEIGHT 0.74999997f
+#define DEPTH_FACTOR 1.03f
+#define FISH_PITCH 0.24f
+#define VEL_Y (-0.031f)
+#define TIME_LIMIT 24.0f
+#define VEL_Y_KEEP_MOST 0.993f
+#define VEL_Y_KEEP_RANGE 0.005f
+#define VEL_Y_MOST (-0.004f)
+#define KOI_FISH_PITCH_STEP_OFFSET 0.0023f
+#define KOI_FISH_PITCH (-0.000001f)
+#define WAG_SWAY 0.15f
+#define DIST_SCALE 0.35f
+#define AWAY_OFFSET 300.0f
+#define AWAY_MOST 300.0f
+
+/* Moves one koi. State 0: swim around a home spot, turning back at its edge or at the ring; 1: rise to the surface;
+ * 2: leap, with a splash that shows the fish in the picture; 3: sink back. The fractions added to the state decide by
+ * chance when the next one starts. At the end the tail wags, and the colour fades with depth. */
 void koi_update(void)
 {
-    Matrix m;
+    Matrix mat;
     Vec4 pts[3];
     float wag_step;
     int outside;
     float target;
     float tmp_phase;
-    float dx;
-    float dz;
-    Task *t = g_task_current;
-    Fish *f = g_task_current_work;
+    float dir_x;
+    float dir_z;
+    Task *task = g_task_current;
+    Fish *fish = g_task_current_work;
 
     wag_step = 1.0f / 111.0f;
 
-    switch ((int)f->state) {
+    switch ((int)fish->state) {
+    /* Swimming about. */
     case 0:
-        f->state += (float)(rand() & 0x7fff) * (0.02f / 32767.0f);
-        tmp_phase = f->bob_phase;
-        tmp_phase += (float)(rand() & 0x7fff) * (0.005f / 32767.0f);
-        f->bob_phase = tmp_phase - math_floor(tmp_phase);
-        t->pos.y += math_sin_turns(tmp_phase) * 0.001f;
+        fish->state += (float)(rand() & SC_RAND_MAX) * (0.02f / SC_RAND_MAX_F);
+        tmp_phase = fish->bob_phase;
+        tmp_phase += (float)(rand() & SC_RAND_MAX) * (TMP_PHASE_STEP_RANGE);
+        fish->bob_phase = tmp_phase - math_floor(tmp_phase);
+        task->pos.y += math_sin_turns(tmp_phase) * POS_Y_STEP_SWAY;
     move:
-        if (!ring_is_outside(t->pos.x, t->pos.z)) {
-            t->pos.x = f->home.x + rand_lfsr_unit() * 2.0f - 1.0f;
-            t->pos.z = f->home.z + (float)(rand() & 0x7fff) * (2.0f / 32767.0f) - 1.0f;
-            t->pos.y = -3.0f;
-            f->state = 1.5f;
+        if (!ring_is_outside(task->pos.x, task->pos.z)) {
+            task->pos.x = fish->home.x + rand_lfsr_unit() * 2.0f - 1.0f;
+            task->pos.z =
+                fish->home.z + (float)(rand() & SC_RAND_MAX) * (2.0f / SC_RAND_MAX_F) - 1.0f;
+            task->pos.y = KOI_DEPTH_START;
+            fish->state = 1.5f;
         }
-        dx = t->pos.x + f->vel.x * 15.0f;
-        dz = t->pos.z + f->vel.z * 15.0f;
-        outside = !ring_is_outside(dx, dz);
-        dx = t->pos.x - f->home.x;
-        dz = t->pos.z - f->home.z;
+        dir_x = task->pos.x + fish->vel.x * LOOK_AHEAD;
+        dir_z = task->pos.z + fish->vel.z * LOOK_AHEAD;
+        outside = !ring_is_outside(dir_x, dir_z);
+        dir_x = task->pos.x - fish->home.x;
+        dir_z = task->pos.z - fish->home.z;
         {
-            float d = math_hypot_2d(dx, dz);
-            f->dist = d;
-            if ((outside || d > f->radius) && f->turn_lock == 0.0f) {
-                float a;
-                t->wait = 10;
-                f->turn_mode = 1;
-                if (f->timer < 30.0f)
-                    f->timer += 5.0f;
-                dx += rand_lfsr_unit() * 2.0f - 1.0f;
-                dz += (float)(rand() & 0x7fff) * (2.0f / 32767.0f) - 1.0f;
-                if (dz == 0.0f) dz = 0.001f;
-                if (dx == 0.0f) dx = 0.001f;
-                a = math_atan2_turns(dx, dz);
-                a -= math_floor(a);
-                a -= 0.5f;
-                f->target_ry = a;
-                f->turn_lock = rand_lfsr_unit() * 3.0f + 3.0f;
+            /* Turn back near the ring or far from home. */
+            float dist = math_hypot_2d(dir_x, dir_z);
+            fish->dist = dist;
+            if ((outside || dist > fish->radius) && fish->turn_lock == 0.0f) {
+                float away;
+                task->wait = WAIT;
+                fish->turn_mode = 1;
+                if (fish->timer < TIMER_LIMIT)
+                    fish->timer += TIMER_STEP;
+                dir_x += rand_lfsr_unit() * 2.0f - 1.0f;
+                dir_z += (float)(rand() & SC_RAND_MAX) * (DIR_Z_STEP_RANGE)-1.0f;
+                if (dir_z == 0.0f)
+                    dir_z = 0.001f;
+                if (dir_x == 0.0f)
+                    dir_x = 0.001f;
+                away = math_atan2_turns(dir_x, dir_z);
+                away -= math_floor(away);
+                away -= 0.5f;
+                fish->target_ry = away;
+                fish->turn_lock = rand_lfsr_unit() * TURN_LOCK_RANGE + TURN_LOCK_LEAST;
             } else {
-                if (f->turn_lock > 0.0f)
-                    f->turn_lock -= (float)(rand() & 0x7fff) * (0.2f / 32767.0f) + 0.9f;
+                if (fish->turn_lock > 0.0f)
+                    fish->turn_lock -= (float)(rand() & SC_RAND_MAX) * (TURN_LOCK_STEP_RANGE) +
+                                       TURN_LOCK_STEP_LEAST;
                 else
-                    f->turn_lock = 0.0f;
+                    fish->turn_lock = 0.0f;
             }
         }
-        if (f->timer > 0.0f) {
-            float ry;
+        if (fish->timer > 0.0f) {
+            float heading;
             float step;
-            target = f->target_ry;
-            ry = f->ry;
-            if (f->turn_mode) {
-                step = rand_lfsr_unit() * (13.0f / 4096.0f) + (15.0f / 4096.0f);
+            target = fish->target_ry;
+            heading = fish->ry;
+            if (fish->turn_mode) {
+                step = rand_lfsr_unit() * (STEP_RANGE) + (15.0f / SC_FIXED_ONE);
                 wag_step = 1.2f / (111.0f - (step + -15.0f) * 5.0f);
             } else {
-                step = (float)(rand() & 0x7fff) * (13.0f / 4096.0f / 32767.0f) + (10.0f / 4096.0f);
+                step = (float)(rand() & SC_RAND_MAX) * (13.0f / SC_FIXED_ONE / SC_RAND_MAX_F) +
+                       (10.0f / SC_FIXED_ONE);
             }
-            if (ry > target) ry -= step;
-            else ry += step;
-            if (fabsf(ry) >= 1.0f)
-                ry = (ry - math_floor(ry)) - 0.5f;
-            f->ry = ry;
-            f->timer -= rand_lfsr_unit() * 0.4f + 0.7f;
-            if (f->timer <= 0.0f) {
-                int r;
-                for (;;) { break; }
-                r = rand_lfsr() ^ (syTmrGenGetCount() & 0x7fff);
-                if (f->turn_lock == 0.0f) {
-                    f->turn_mode = ((r & 15) < 2);
-                    f->timer = (float)(((rand_lfsr() & 63) + 12) >> f->turn_mode);
-                    f->target_ry = ry + rand_lfsr_unit() * 0.5f - 0.25f;
+            if (heading > target)
+                heading -= step;
+            else
+                heading += step;
+            if (fabsf(heading) >= 1.0f)
+                heading = (heading - math_floor(heading)) - 0.5f;
+            fish->ry = heading;
+            fish->timer -= rand_lfsr_unit() * TIMER_STEP_RANGE + TIMER_STEP_LEAST;
+            if (fish->timer <= 0.0f) {
+                int random;
+                for (;;) {
+                    break;
+                } /* SHC regalloc barrier */
+                random = rand_lfsr() ^ (syTmrGenGetCount() & 0x7fff);
+                if (fish->turn_lock == 0.0f) {
+                    fish->turn_mode = ((random & 15) < 2);
+                    fish->timer =
+                        (float)(((rand_lfsr() & SC_ROLL_64) + TIMER_LEAST) >> fish->turn_mode);
+                    fish->target_ry = heading + rand_lfsr_unit() * 0.5f - TARGET_RY_OFFSET;
                 } else {
-                    f->timer = (float)(rand() & 0x7fff) * (5.0f / 32767.0f) + 2.0f;
+                    fish->timer = (float)(rand() & SC_RAND_MAX) * (TIMER_RANGE) + 2.0f;
                 }
             }
         }
         {
-            float c, spd;
-            fsca((int)(f->ry * 65535.0f), &dx, &dz);
-            dx = 0.45f * dx + f->vel.x * 0.55f;
-            dz = 0.45f * dz + f->vel.z * 0.55f;
-            c = math_cos_turns(f->rx);
-            dx *= c;
-            dz *= c;
-            if ((int)f->state != 3) {
-                spd = (f->turn_mode ? (f->timer * 0.025f + 0.89f) : (rand_lfsr_unit() * 0.2f + 0.85f)) * (1.0f / 23.0f);
+            float flat, speed;
+            fsca((int)(fish->ry * SC_ANGLE_UNITS_MAX), &dir_x, &dir_z);
+            dir_x = NEW_DIRECTION_SHARE * dir_x + fish->vel.x * OLD_DIRECTION_SHARE;
+            dir_z = NEW_DIRECTION_SHARE * dir_z + fish->vel.z * OLD_DIRECTION_SHARE;
+            flat = math_cos_turns(fish->rx);
+            dir_x *= flat;
+            dir_z *= flat;
+            if ((int)fish->state != 3) {
+                speed = (fish->turn_mode ? (fish->timer * 0.025f + 0.89f)
+                                         : (rand_lfsr_unit() * SPEED_RANGE + SPEED_LEAST)) *
+                        (1.0f / 23.0f);
             } else {
-                spd = (f->turn_mode ? (f->timer * 0.025f + 0.89f) : (rand_lfsr_unit() * 0.2f + 0.85f)) * (1.0f / 13.0f);
+                speed = (fish->turn_mode ? (fish->timer * 0.025f + 0.89f)
+                                         : (rand_lfsr_unit() * SPEED_RANGE + SPEED_LEAST)) *
+                        (1.0f / 13.0f);
             }
-            t->pos.x += dx * spd;
-            t->pos.z += dz * spd;
+            task->pos.x += dir_x * speed;
+            task->pos.z += dir_z * speed;
         }
         break;
 
+    /* Rising to the surface. */
     case 1:
-        if (t->pos.y < -1.3f) {
-            t->pos.y += (float)(rand() & 0x7fff) * (0.01f / 32767.0f);
-            f->state += (float)(rand() & 0x7fff) * (0.05f / 32767.0f) - 0.0253f;
-            if (f->state > 2.0f)
-                f->state = 1.99f;
-            if ((rand_lfsr() & 0xff) == 99)
-                f->state *= 0.8f;
-            f->vel.y = 0.0f;
+        if (task->pos.y < POS_Y_LEAST) {
+            task->pos.y += (float)(rand() & SC_RAND_MAX) * (POS_Y_STEP_RANGE);
+            fish->state +=
+                (float)(rand() & SC_RAND_MAX) * (KOI_FISH_STATE_STEP_RANGE)-STATE_STEP_OFFSET;
+            if (fish->state > 2.0f)
+                fish->state = 1.99f;
+            if ((rand_lfsr() & 0xff) == JUMP_ROLL)
+                fish->state *= STATE_KEEP;
+            fish->vel.y = 0.0f;
             goto move;
         } else {
-            f->vel.y += rand_lfsr_unit() * 0.005f + 0.003f;
-            t->pos.y += f->vel.y;
-            f->rx -= rand_lfsr_unit() * 0.025f - 0.005f;
-            if (f->rx < -0.24f)
-                f->rx = -0.24f;
-            if (t->pos.y > -0.78f)
-                f->state = 2.0f;
+            fish->vel.y += rand_lfsr_unit() * VEL_Y_STEP_RANGE + VEL_Y_STEP_LEAST;
+            task->pos.y += fish->vel.y;
+            fish->rx -= rand_lfsr_unit() * FISH_PITCH_STEP_RANGE - FISH_PITCH_STEP_OFFSET;
+            if (fish->rx < PITCH_LEAST)
+                fish->rx = PITCH_LEAST;
+            if (task->pos.y > POS_Y_MOST)
+                fish->state = 2.0f;
             wag_step = 1.0f / 24.0f;
             goto move;
         }
 
-    case 2:
-        {
-            Task *nt;
-            Splash *sp;
-            if (f->state == 2.0f) {
-                math_mtx_rot_zyx(&m, f->rx, f->ry, f->rz);
-                m.m[3][0] = t->pos.x;
-                m.m[3][1] = t->pos.y;
-                m.m[3][2] = t->pos.z;
-                math_mtx_mul(&m, &g_view_matrix, &m);
-                ld_ext(m.m);
-                render_project_points(&f->verts[1], pts, 3, 1.0f);
-                nt = task_create(1, 1, koi_splash_update, k_task_name_koi_splash);
-                if (nt) {
-                    sp = (Splash *)(nt + 1);
-                    t->id = 0;
-                    nt->pos.x = t->pos.x;
-                    nt->pos.y = t->pos.y;
-                    nt->pos.z = t->pos.z;
-                    nt->pos.w = t->pos.w;
-                    sp->mirror = (pts[0].x < pts[2].x);
-                    sp->ta_list = 2;
-                    sp->time = 0.0f;
-                    sp->rate = 0.6f;
-                    sp->sx = 461.24994f;
-                    sp->sy = 0.74999997f;
-                    sp->stretch_x = 1.0f;
-                    sp->stretch_y = 1.0f;
-                    sp->depth_scale = f->depth_scale * 1.03f;
-                    sp->on_ground = 1;
-                    sp->reload_view = 1;
-                    sp->frame = 0;
-                    sp->ta = g_koi_splash_ta_params;
-                    sp->points = f->shared;
-                }
-                f->state += 0.5f;
-                f->rx = 0.24f;
-                t->pos.y = -1.0f;
-                f->vel.y = -0.031f;
+    /* Jumping out of the water. */
+    case 2: {
+        Task *splash_task;
+        Splash *splash;
+        if (fish->state == 2.0f) {
+            math_mtx_rot_zyx(&mat, fish->rx, fish->ry, fish->rz);
+            mat.m[3][0] = task->pos.x;
+            mat.m[3][1] = task->pos.y;
+            mat.m[3][2] = task->pos.z;
+            math_mtx_mul(&mat, &g_view_matrix, &mat);
+            ld_ext(mat.m);
+            render_project_points(&fish->verts[1], pts, 3, 1.0f);
+            splash_task =
+                task_create(SC_TASK_KIND_SPRITE, 1, koi_splash_update, k_task_name_koi_splash);
+            if (splash_task) {
+                splash = (Splash *)(splash_task + 1);
+                task->id = 0;
+                splash_task->pos.x = task->pos.x;
+                splash_task->pos.y = task->pos.y;
+                splash_task->pos.z = task->pos.z;
+                splash_task->pos.w = task->pos.w;
+                splash->mirror = (pts[0].x < pts[2].x);
+                splash->ta_list = 2;
+                splash->time = 0.0f;
+                splash->rate = 0.6f;
+                splash->sx = WIDTH;
+                splash->sy = HEIGHT;
+                splash->stretch_x = 1.0f;
+                splash->stretch_y = 1.0f;
+                splash->depth_scale = fish->depth_scale * DEPTH_FACTOR;
+                splash->on_ground = 1;
+                splash->reload_view = 1;
+                splash->frame = 0;
+                splash->ta = g_koi_splash_ta_params;
+                splash->points = fish->shared;
             }
-            nt = t->next;
-            sp = (Splash *)(nt + 1);
-            if (sp->time > 24.0f) {
-                Cam *cam = &g_camera_state;
-                float k = 0.22f;
-                float vx = cam->x * k;
-                if (!sp->mirror) {
-                    t->pos.x -= vx;
-                    t->pos.z -= cam->z * k;
-                } else {
-                    t->pos.x += vx;
-                    t->pos.z += cam->z * k;
-                }
-                f->state = 3.0f;
-                t->id = 5;
-            }
+            fish->state += 0.5f;
+            fish->rx = FISH_PITCH;
+            task->pos.y = -1.0f;
+            fish->vel.y = VEL_Y;
         }
-        break;
+        splash_task = task->next;
+        splash = (Splash *)(splash_task + 1);
+        if (splash->time > TIME_LIMIT) {
+            Cam *cam = &g_camera_state;
+            float rate = 0.22f;
+            float shift_x = cam->x * rate;
+            if (!splash->mirror) {
+                task->pos.x -= shift_x;
+                task->pos.z -= cam->z * rate;
+            } else {
+                task->pos.x += shift_x;
+                task->pos.z += cam->z * rate;
+            }
+            fish->state = 3.0f;
+            task->id = 5;
+        }
+    } break;
 
+    /* Diving again. */
     case 3:
-        t->pos.y += f->vel.y;
-        f->vel.y *= 0.993f - rand_lfsr_unit() * 0.005f;
-        if (f->vel.y >= -0.004f)
-            f->vel.y = -0.004f;
+        task->pos.y += fish->vel.y;
+        fish->vel.y *= VEL_Y_KEEP_MOST - rand_lfsr_unit() * VEL_Y_KEEP_RANGE;
+        if (fish->vel.y >= VEL_Y_MOST)
+            fish->vel.y = VEL_Y_MOST;
         wag_step = 1.0f / 24.0f;
-        f->rx -= (float)(rand() & 0x7fff) * (0.01f / 32767.0f) - 0.0023f;
-        if (f->rx < 0.0f) {
-            f->rx = -0.000001f;
-            if (t->pos.y < -2.0f && (rand() & 127))
-                f->state = 0.0f;
+        fish->rx -=
+            (float)(rand() & SC_RAND_MAX) * (KOI_FISH_PITCH_STEP_RANGE)-KOI_FISH_PITCH_STEP_OFFSET;
+        if (fish->rx < 0.0f) {
+            fish->rx = KOI_FISH_PITCH;
+            if (task->pos.y < -2.0f && (rand() & SC_ROLL_128))
+                fish->state = 0.0f;
         }
         goto move;
 
     default:
-        f->state = 0.0f;
+        fish->state = 0.0f;
         break;
     }
 
     {
         float wag;
-        float s, d, a, dim;
-        Vec4 *v;
-        wag = f->wag_phase;
+        float s, dist, away, dim;
+        Vec4 *verts;
+        /* Wag the tail, then colour by depth: deeper is darker and more transparent. */
+        wag = fish->wag_phase;
         wag += wag_step;
         wag -= math_floor(wag);
-        f->wag_phase = wag;
-        s = math_sin_turns(wag) * 0.15f;
-        v = f->verts;
-        v[1].x = s;
-        v[3].x = -(s * 0.25f);
-        d = s * 0.35f;
-        v[6].x = s + d;
-        v[7].x = s - d;
-        a = t->pos.y * (300.0f / 3.5f) + 300.0f;
-        if (a < 0.0f) a = 0.0f;
-        if (a > 300.0f) a = 300.0f;
-        f->color.a = (int)a;
-        dim = (-t->pos.y + 0.6f) * 0.25f;
-        if (dim > 1.0f) dim = 1.0f;
+        fish->wag_phase = wag;
+        s = math_sin_turns(wag) * WAG_SWAY;
+        verts = fish->verts;
+        verts[1].x = s;
+        verts[3].x = -(s * 0.25f);
+        dist = s * DIST_SCALE;
+        verts[6].x = s + dist;
+        verts[7].x = s - dist;
+        away = task->pos.y * (300.0f / 3.5f) + AWAY_OFFSET;
+        if (away < 0.0f)
+            away = 0.0f;
+        if (away > AWAY_MOST)
+            away = AWAY_MOST;
+        fish->color.a = (int)away;
+        dim = (-task->pos.y + KOI_LIGHT) * 0.25f;
+        if (dim > 1.0f)
+            dim = 1.0f;
         dim = 1.0f - dim;
-        f->color.r = (int)((float)f->color0.r * dim);
-        f->color.g = (int)((float)f->color0.g * dim);
-        f->color.b = (int)((float)f->color0.b * dim);
+        fish->color.r = (int)((float)fish->color0.r * dim);
+        fish->color.g = (int)((float)fish->color0.g * dim);
+        fish->color.b = (int)((float)fish->color0.b * dim);
     }
 }

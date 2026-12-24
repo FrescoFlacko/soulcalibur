@@ -1,5 +1,7 @@
 /* @unit 8c0da720-8c0da9c0 -round=zero -speed */
+/* Opening: lets puffs of smoke out at one side of the screen. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 #define RANDF ((rand() & 0x7FFF) * (1.0f / 32767.0f))
 
@@ -50,25 +52,34 @@ extern void opening_animate_smoke_task(void);
 
 void opening_emit_smoke_task(void)
 {
-    SmokeTask *t = (SmokeTask *)g_task_current;
-    unsigned char *ids; TexInfo *tex; int side; unsigned int tsp; unsigned int tcw; int i;
-    side = t->side; ids = g_dust_images;
-    tex = &g_effect_textures[*ids];
-    tsp = texture_get_size_code(tex->w) << 3 | texture_get_size_code(tex->h) | 0x0C91A0C0;
-    tcw = (tex->addr >> 3 & 0x1FFFFF) | 0x28000000;
-    if (0) debug_print_stub(0, tcw); /* SHC regalloc barrier */
+    SmokeTask *emitter = (SmokeTask *)g_task_current;
+    unsigned char *ids;
+    TexInfo *texture_info;
+    int side;
+    unsigned int tsp;
+    unsigned int tcw;
+    int i;
+    side = emitter->side;
+    ids = g_dust_images;
+    texture_info = &g_effect_textures[*ids];
+    tsp = texture_get_size_code(texture_info->w) << 3 | texture_get_size_code(texture_info->h) |
+          0x0C91A0C0;
+    tcw = (texture_info->addr >> 3 & SC_TCW_ADDRESS) | SC_TCW_PALETTE_4BIT;
+    if (0)
+        debug_print_stub(0, tcw); /* SHC regalloc barrier */
     for (i = 0; i < 3; i++) {
-        SmokeTask *q = (SmokeTask *)task_create(3, 1, opening_animate_smoke_task, g_opening_smoke_puff_task_name);
+        SmokeTask *puff = (SmokeTask *)task_create(
+            SC_TASK_KIND_SPRITE_3, 1, opening_animate_smoke_task, g_opening_smoke_puff_task_name);
 
-        if (q) {
-            SmokeWork *w = &q->w;
-            float f;
+        if (puff) {
+            SmokeWork *w = &puff->w;
+            float unused_frame;
 
-            q->x = t->x + (rand_lfsr_unit() - 0.5f) * 60.0f;
-            
-            q->y = t->y + (rand_lfsr_unit() - 0.5f) * 20.0f;
-            q->z = t->z + (RANDF - 0.5f) * 1.0f;
-            q->pos_w = 1.0f;
+            puff->x = emitter->x + (rand_lfsr_unit() - 0.5f) * 60.0f;
+
+            puff->y = emitter->y + (rand_lfsr_unit() - 0.5f) * 20.0f;
+            puff->z = emitter->z + (RANDF - 0.5f) * 1.0f;
+            puff->pos_w = 1.0f;
             w->x = w->y = 245.99997f;
             w->w = 0.1f;
             w->h = 0.1f;
@@ -84,7 +95,7 @@ void opening_emit_smoke_task(void)
             w->unk_64 = (rand_lcg_unit() - 0.5f) * 0.7f;
             w->unk_68 = (RANDF - 0.7f) * 0.3f;
             w->unk_6C = (rand_lfsr_unit() - 0.5f) * 0.7f;
-            w->parameter = 0xA0800009;
+            w->parameter = SC_PCW_SPRITE;
             w->isp = 0x8A400000;
             w->tsp = tsp;
             w->texture = tcw;

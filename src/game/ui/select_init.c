@@ -1,4 +1,29 @@
 /* @unit 8c0ec900-8c0ee260 @data 8c136848-8c136850 -round=zero -speed */
+/* Character select: builds the lists of characters and stages and loads the pictures. */
+#include "game/sc_ui_defs.h"
+
+#define FIGHTER_COUNT 22
+#define STAGE_COUNT 23
+#define COSTUME_COUNT 3
+#define NO_COSTUME 255
+#define PREVIEW_MACROBLOCKS 96 /* in one stage preview picture */
+#define MACROBLOCK_SIZE 16 /* pixels */
+#define PICK_TIME 2401 /* frames to choose: 40 seconds */
+#define SELECT_VOICE 55
+#define FADE_FRAMES 20
+#define BACKGROUND_DARK 0xFF606060
+#define PORTRAIT_FILES 42
+#define ARGB1555_RED 0x7C00
+#define ARGB1555_GREEN 0x03E0
+#define ARGB1555_BLUE 0x001F
+#define ARGB1555_OPAQUE 0x8000
+#define FULL_HANDICAP 100.0f
+
+#define PREVIEW_OPEN 0 /* preview_state: the stage pictures are unpacked over many frames */
+#define PREVIEW_DECODE 1
+#define PREVIEW_UPLOAD 2
+#define PREVIEW_NONE 4 /* finished, or not needed */
+
 typedef struct {
     char unk_0000[0x5CCC];
     int selected_character;
@@ -120,7 +145,9 @@ typedef struct {
     int frame_texture;
     int marker_texture_1p;
     int marker_texture_2p;
-    struct { unsigned short pal[2][5][16]; } psub;
+    struct {
+        unsigned short pal[2][5][16];
+    } psub;
     int background_texture;
     int icon_textures[44];
     unsigned short background_palette[16];
@@ -149,7 +176,7 @@ typedef struct {
 
 typedef struct {
     char unk_000[0x64];
-    int mode;
+    int rule;
     char unk_068[0x154 - 0x68];
     int unk_154;
     char unk_158[0x33C - 0x158];
@@ -169,14 +196,14 @@ void select_build_stage_list(void)
     int i;
 
     for (i = 0; i < 18; i++) {
-        int a = stage_get_variant_id(i, 0);
-        int b = stage_get_variant_id(i, 1);
+        int variant0 = stage_get_variant_id(i, 0);
+        int variant1 = stage_get_variant_id(i, 1);
 
-        table[a] = i;
-        table[b] = i;
+        table[variant0] = i;
+        table[variant1] = i;
     }
     g_mode_work.nstage = 0;
-    for (i = 0; i < 23; i++) {
+    for (i = 0; i < STAGE_COUNT; i++) {
         if (stage_is_unlocked(i) || i == 0) {
             int id = table[i];
             int found = 0;
@@ -199,122 +226,132 @@ extern int character_is_unlocked(int n);
 extern int theater_is_demo_unlocked(int n);
 extern int save_get_arcade_clear_count(int n);
 extern int save_has_extra_costume(int n);
+
+/* Fills g_mode_work.open: which costumes of which characters can be chosen in this mode. Counts the characters in
+ * nfighter. The random entry, character 0, is there from eleven characters up, and always in the exhibition and in
+ * the team battle. */
 void select_build_character_list(void)
 {
-    int i, j, k, n;
-    Open *p;
+    int i, j, k, slot;
+    Open *entry;
 
-    for (i = 0; i < 22; i++) {
-        Open *p;
+    for (i = 0; i < FIGHTER_COUNT; i++) {
+        Open *entry;
 
-        n = g_mode_work.nfighter;
+        slot = g_mode_work.nfighter;
         k = g_mode_work.nfighter;
-        p = (Open *)g_mode_work.open;
-        p += i;
-        for (j = 0; j < 3; j++)
-            p->c[j] = 0;
+        entry = (Open *)g_mode_work.open;
+        entry += i;
+        for (j = 0; j < COSTUME_COUNT; j++)
+            entry->c[j] = 0;
     }
-    switch (g_match.mode) {
-    case 0:
-    case 9:
-        for (i = 0; i < 22; i++) {
-            p = (Open *)g_mode_work.open;
-            p += i;
-            for (j = 0; j < 3; j++)
-                *(p->c + j) = 255;
+    switch (g_match.rule) {
+    case SC_RULE_NONE:
+    case SC_RULE_MOTION_MONITOR:
+        /* No rule and the motion monitor: everybody. */
+        for (i = 0; i < FIGHTER_COUNT; i++) {
+            entry = (Open *)g_mode_work.open;
+            entry += i;
+            for (j = 0; j < COSTUME_COUNT; j++)
+                *(entry->c + j) = NO_COSTUME;
             g_mode_work.nfighter++;
         }
-        p = &((Open *)g_mode_work.open)[0];
-        p->c[1] = 0;
-        p->c[2] = 0;
-        p = &((Open *)g_mode_work.open)[10];
-        p->c[0] = 0;
-        p->c[1] = 0;
-        p->c[2] = 0;
+        entry = &((Open *)g_mode_work.open)[0];
+        entry->c[1] = 0;
+        entry->c[2] = 0;
+        entry = &((Open *)g_mode_work.open)[SC_CHAR_ARTHUR];
+        entry->c[0] = 0;
+        entry->c[1] = 0;
+        entry->c[2] = 0;
         g_mode_work.nfighter--;
-        p = &((Open *)g_mode_work.open)[21];
-        p->c[0] = 0;
-        p->c[1] = 0;
-        p->c[2] = 0;
+        entry = &((Open *)g_mode_work.open)[SC_CHAR_MAXI_TWO_NUNCHAKU];
+        entry->c[0] = 0;
+        entry->c[1] = 0;
+        entry->c[2] = 0;
         g_mode_work.nfighter--;
         break;
-    case 1:
-    case 2:
-    case 3:
-    case 4:
-    case 5:
-    case 6:
-    case 7:
-    case 8:
-    case 12:
-    case 15:
-        for (i = 1; i < 21; i++) {
-            int n;
+    case SC_RULE_ARCADE:
+    case SC_RULE_TIME_ATTACK:
+    case SC_RULE_VERSUS:
+    case SC_RULE_SURVIVAL:
+    case SC_RULE_EXTRA_SURVIVAL:
+    case SC_RULE_PRACTICE:
+    case SC_RULE_TEAM_BATTLE:
+    case SC_RULE_MISSION:
+    case SC_RULE_BATTLE_THEATER:
+    case SC_RULE_OPENING_DIRECTION:
+        /* Fights: the unlocked characters, but no Inferno in the opening movie. */
+        for (i = 1; i < FIGHTER_COUNT - 1; i++) {
+            int unlocked;
 
-            if (i == 10)
+            if (i == SC_CHAR_ARTHUR)
                 continue;
-            p = &((Open *)g_mode_work.open)[i];
-            n = character_is_unlocked(i);
-            if (n) {
-                p->c[0] = 255;
-                p->c[1] = 255;
+            entry = &((Open *)g_mode_work.open)[i];
+            unlocked = character_is_unlocked(i);
+            if (unlocked) {
+                entry->c[0] = NO_COSTUME;
+                entry->c[1] = NO_COSTUME;
                 g_mode_work.nfighter++;
             }
         }
-        if (g_match.mode == 15) {
-            Open *p = &((Open *)g_mode_work.open)[19];
+        if (g_match.rule == SC_RULE_OPENING_DIRECTION) {
+            Open *entry = &((Open *)g_mode_work.open)[SC_CHAR_INFERNO];
 
-            if (p->c[0]) {
-                p->c[0] = 0;
-                p->c[1] = 0;
-                p->c[2] = 0;
+            if (entry->c[0]) {
+                entry->c[0] = 0;
+                entry->c[1] = 0;
+                entry->c[2] = 0;
                 g_mode_work.nfighter--;
             }
         }
         break;
-    case 11:
-        for (i = 1; i < 22; i++) {
-            int n;
+    case SC_RULE_EXHIBITION_THEATER:
+        for (i = 1; i < FIGHTER_COUNT; i++) {
+            int slot;
 
-            if (i == 10)
+            if (i == SC_CHAR_ARTHUR)
                 continue;
-            p = &((Open *)g_mode_work.open)[i];
-            n = theater_is_demo_unlocked(i);
-            if (n) {
-                p->c[0] = 255;
-                p->c[1] = 255;
+            entry = &((Open *)g_mode_work.open)[i];
+            /* The exhibition: whoever has a weapon demonstration. */
+            slot = theater_is_demo_unlocked(i);
+            if (slot) {
+                entry->c[0] = NO_COSTUME;
+                entry->c[1] = NO_COSTUME;
                 g_mode_work.nfighter++;
             }
         }
         break;
-    case 13:
-    case 14:
-        for (i = 1; i < 22; i++) {
-            int n;
+    case SC_RULE_CHARACTER_PROFILES:
+    case SC_RULE_ENDING_THEATER:
+        for (i = 1; i < FIGHTER_COUNT; i++) {
+            int demo_unlocked;
 
-            p = &((Open *)g_mode_work.open)[i];
-            n = save_get_arcade_clear_count(i);
+            entry = &((Open *)g_mode_work.open)[i];
+            /* Profiles and endings: whoever has cleared the arcade mode. */
+            demo_unlocked = save_get_arcade_clear_count(i);
 
-            if (n > 0) {
-                p->c[0] = 255;
-                p->c[1] = 255;
+            if (demo_unlocked > 0) {
+                entry->c[0] = NO_COSTUME;
+                entry->c[1] = NO_COSTUME;
                 g_mode_work.nfighter++;
             }
         }
         break;
     }
-    for (i = 1; i < 22; i++) {
-        Open *p = (Open *)g_mode_work.open + i;
+    for (i = 1; i < FIGHTER_COUNT; i++) {
+        Open *entry = (Open *)g_mode_work.open + i;
 
-        if (p->c[0]) {
+        if (entry->c[0]) {
+            /* The third costume. */
             if (save_has_extra_costume(i))
-                p->c[2] = 255;
+                entry->c[2] = NO_COSTUME;
         }
     }
-    if (g_mode_work.nfighter >= 11 || g_match.mode == 11 || g_match.mode == 7) {
-        p = &((Open *)g_mode_work.open)[0];
-        p->c[0] = 255;
-        p->c[1] = 255;
+    if (g_mode_work.nfighter >= 11 || g_match.rule == SC_RULE_EXHIBITION_THEATER ||
+        g_match.rule == SC_RULE_TEAM_BATTLE) {
+        entry = &((Open *)g_mode_work.open)[0];
+        entry->c[0] = NO_COSTUME;
+        entry->c[1] = NO_COSTUME;
         g_mode_work.nfighter++;
     }
 }
@@ -361,58 +398,65 @@ extern void kmLoadTexture(Texture *t, int *p, int a, int b);
 
 void select_load_stage_previews_step(void)
 {
-    StageLoad *s = (StageLoad *)&g_mode_work;
-    int *buf = s->heap;
-    int n = s->preview_stage;
+    StageLoad *loader = (StageLoad *)&g_mode_work;
+    int *buffer = loader->heap;
+    int stage = loader->preview_stage;
     int i;
-    int d;
-    Image im;
+    int unused_step;
+    Image image;
 
-    switch (s->preview_state) {
-    case 0:
-        jpeg_open(g_stage_preview_data[n], g_stage_preview_size[n], &im);
-        if (im.error != 0) {
-            s->preview_state = 4;
+    switch (loader->preview_state) {
+    case PREVIEW_OPEN:
+        jpeg_open(g_stage_preview_data[stage], g_stage_preview_size[stage], &image);
+        if (image.error != 0) {
+            loader->preview_state = PREVIEW_NONE;
             return;
         }
-        g_stage_preview_stride = im.width / 2;
-        s->preview_macroblock = 0;
-        s->preview_state = 1;
+        g_stage_preview_stride = image.width / 2;
+        loader->preview_macroblock = 0;
+        loader->preview_state = PREVIEW_DECODE;
         break;
-    case 1:
-        for (i = 0; i < s->preview_step; i++) {
-            int k = s->preview_macroblock;
+    case PREVIEW_DECODE:
+        for (i = 0; i < loader->preview_step; i++) {
+            int k = loader->preview_macroblock;
             int x, y;
 
-            x = k % 16;
-            if (0)                      /* dead reference: settles register order */
+            x = k % MACROBLOCK_SIZE;
+            if (0) /* SHC regalloc barrier */
                 i++;
             y = k;
-            y /= 16;
+            y /= MACROBLOCK_SIZE;
             x *= 8;
-            jpeg_decode_next_macroblock(buf + (unsigned int)y * g_stage_preview_stride * 16 + x);
-            s->preview_macroblock++;
-            if (s->preview_macroblock >= 96) {
-                s->preview_state = 2;
+            jpeg_decode_next_macroblock(
+                buffer + (unsigned int)y * g_stage_preview_stride * MACROBLOCK_SIZE + x);
+            loader->preview_macroblock++;
+            if (loader->preview_macroblock >= PREVIEW_MACROBLOCKS) {
+                loader->preview_state = PREVIEW_UPLOAD;
                 return;
             }
         }
         break;
-    case 2:
-        d = s->preview_step;            /* never read; settles register order */
-        kmLoadTexture(&g_scroll_plane.textures[((int (*)[3])s->preview_textures)[n][0]], buf, 0, 0);
-        kmLoadTexture(g_scroll_plane.textures + ((int *)s->preview_textures)[s->preview_stage * 3 + 1], buf + g_stage_preview_stride * 4 * (32 / 4), 0, 0);
-        kmLoadTexture(g_scroll_plane.textures + ((int *)s->preview_textures)[s->preview_stage * 3 + 2], buf + g_stage_preview_stride * 4 * (64 / 4), 0, 0);
-        s->preview_stage++;
-        while (!stage_is_unlocked(s->preview_stage) && g_select_preview_stage <= 22)
-            s->preview_stage++;
-        if (s->preview_stage > 22) {
-            s->preview_state = 4;
+    case PREVIEW_UPLOAD:
+        unused_step = loader->preview_step; /* never read; settles register order */
+        kmLoadTexture(&g_scroll_plane.textures[((int(*)[3])loader->preview_textures)[stage][0]],
+                      buffer, 0, 0);
+        kmLoadTexture(g_scroll_plane.textures +
+                          ((int *)loader->preview_textures)[loader->preview_stage * 3 + 1],
+                      buffer + g_stage_preview_stride * 4 * (32 / 4), 0, 0);
+        kmLoadTexture(g_scroll_plane.textures +
+                          ((int *)loader->preview_textures)[loader->preview_stage * 3 + 2],
+                      buffer + g_stage_preview_stride * 4 * (64 / 4), 0, 0);
+        loader->preview_stage++;
+        while (!stage_is_unlocked(loader->preview_stage) &&
+               g_select_preview_stage <= STAGE_COUNT - 1)
+            loader->preview_stage++;
+        if (loader->preview_stage > 22) {
+            loader->preview_state = PREVIEW_NONE;
             return;
         }
-        s->preview_state = 0;
+        loader->preview_state = PREVIEW_OPEN;
         break;
-    case 4:
+    case PREVIEW_NONE:
         break;
     }
 }
@@ -446,8 +490,8 @@ extern unsigned int g_scroll_plane_color;
    of plain data is treated the same way, which an external function's is not. */
 extern const char select_is_pick_usable;
 extern const char select_apply_costume;
-#define MOVED ((void (*)(void))&select_apply_costume)
-#define USABLE ((int (*)(void))&select_is_pick_usable)
+#define MOVED ((void (*)(void)) & select_apply_costume)
+#define USABLE ((int (*)(void)) & select_is_pick_usable)
 
 extern void opening_cast_apply_type(void);
 extern int save_is_exhibition_seen(int n);
@@ -462,179 +506,185 @@ extern void select_opening_wait_join(void);
 extern void scroll_load_numbered_picture(char *p, int n);
 extern void opponent_select_next(Fighter *p, int n);
 
-void select_init_pick(int side, Pick *p, void (*func)(void))
+void select_init_pick(int side, Pick *pick, void (*func)(void))
 {
     int i;
 
-    p->flags = 0;
-    p->fighter = g_fighters[side].selected_character;
-    p->costume = side;
-    p->last_fighter = -1;
-    p->last_costume = side;
-    p->weapon = -1;
-    p->metal = 0;
-    p->base_costume = side;
-    p->col = 0;
-    p->row = 0;
-    p->group = 0;
-    p->unk_30 = 0;
-    p->pulse_frame = 0;
-    p->handicap = 100.0f;
-    p->func = 0;
-    p->side = side;
-    p->func = func;
-    p->state = -1;
+    pick->flags = 0;
+    pick->fighter = g_fighters[side].selected_character;
+    pick->costume = side;
+    pick->last_fighter = -1;
+    pick->last_costume = side;
+    pick->weapon = -1;
+    pick->metal = 0;
+    pick->base_costume = side;
+    pick->col = 0;
+    pick->row = 0;
+    pick->group = 0;
+    pick->unk_30 = 0;
+    pick->pulse_frame = 0;
+    pick->handicap = FULL_HANDICAP;
+    pick->func = 0;
+    pick->side = side;
+    pick->func = func;
+    pick->state = -1;
     for (i = 0; i < 8; i++) {
-        p->fighters[i] = -1;
-        p->weapons[i] = -1;
-        p->costumes[i] = side;
-        p->metals[i] = 0;
+        pick->fighters[i] = -1;
+        pick->weapons[i] = -1;
+        pick->costumes[i] = side;
+        pick->metals[i] = 0;
     }
-    p->count = -1;
-    p->size = 3;
-    p->dimmed = 0;
-    p->random_from = -1;
-    p->panel_state = 0;
-    p->cursor_state = 0;
-    p->stage_state = 0;
-    p->option_state = 0;
+    pick->count = -1;
+    pick->size = 3;
+    pick->dimmed = 0;
+    pick->random_from = -1;
+    pick->panel_state = 0;
+    pick->cursor_state = 0;
+    pick->stage_state = 0;
+    pick->option_state = 0;
 }
 
+/* Sets the character select up for the game mode: which screen it has, whether the time is limited, which step the
+ * players start with and which rules a pick has to follow.
+ *
+ * screen_kind: 0 single, 1 versus, 2 team, 3 opening movie. full_panels: large portraits. preview_state 4: no
+ * stage previews. preview_step: JPEG macroblocks to decode per frame. */
 void select_setup_mode(void)
 {
-    void (*func)(void) = 0;
-    Select *s = &g_mode_work;
+    void (*first_step)(void) = 0;
+    Select *work = &g_mode_work;
     int i;
-    BattleWork *v;
+    BattleWork *battle;
 
-    s->draw_background = 1;
-    s->random_allowed = 1;
-    switch (g_match.mode) {
-    case 0:
-        s->preview_state = 4;
+    work->draw_background = 1;
+    work->random_allowed = 1;
+    switch (g_match.rule) {
+    case SC_RULE_NONE:
+        work->preview_state = PREVIEW_NONE;
         break;
-    case 1:
-    case 9:
-        s->timer_on = 1;
-        s->panel_mode = 1;
-        s->screen_kind = 0;
-        s->full_panels = 1;
-        func = select_single_wait_join;
-        s->moved = MOVED;
-        s->usable = USABLE;
-        s->preview_step = 8;
+    case SC_RULE_ARCADE:
+    case SC_RULE_MOTION_MONITOR:
+        work->timer_on = 1;
+        work->panel_mode = 1;
+        work->screen_kind = SC_SELECT_SINGLE;
+        work->full_panels = 1;
+        first_step = select_single_wait_join;
+        work->moved = MOVED;
+        work->usable = USABLE;
+        work->preview_step = 8;
         break;
-    case 3:
-        s->timer_on = 0;
-        s->panel_mode = 1;
-        s->screen_kind = 1;
-        s->full_panels = 0;
-        s->preview_step = 10;
-        func = select_versus_begin;
-        s->moved = MOVED;
-        s->usable = USABLE;
+    case SC_RULE_VERSUS:
+        work->timer_on = 0;
+        work->panel_mode = 1;
+        work->screen_kind = SC_SELECT_VERSUS;
+        work->full_panels = 0;
+        work->preview_step = 10;
+        first_step = select_versus_begin;
+        work->moved = MOVED;
+        work->usable = USABLE;
         break;
-    case 7:
-        s->timer_on = 0;
-        s->panel_mode = 0;
-        s->screen_kind = 2;
-        s->full_panels = 0;
-        s->preview_step = 10;
+    case SC_RULE_TEAM_BATTLE:
+        work->timer_on = 0;
+        work->panel_mode = 0;
+        work->screen_kind = SC_SELECT_TEAM;
+        work->full_panels = 0;
+        work->preview_step = 10;
         opponent_select_next(g_fighters, -99);
-        func = select_team_wait_join;
-        s->moved = select_apply_team_costume;
-        s->usable = select_is_team_pick_usable;
+        first_step = select_team_wait_join;
+        work->moved = select_apply_team_costume;
+        work->usable = select_is_team_pick_usable;
         break;
-    case 2:
-    case 4:
-    case 5:
-    case 8:
-    case 11:
-    case 13:
-    case 14:
-        s->timer_on = 0;
-        s->panel_mode = 1;
-        s->screen_kind = 0;
-        s->full_panels = 1;
-        func = select_solo_wait_join;
-        s->moved = MOVED;
-        s->usable = USABLE;
-        s->preview_state = 4;
-        s->preview_step = 10;
-        switch (g_match.mode) {
-        case 11:
-            s->get_use_count = (void (*)(void))save_is_exhibition_seen;
+    case SC_RULE_TIME_ATTACK:
+    case SC_RULE_SURVIVAL:
+    case SC_RULE_EXTRA_SURVIVAL:
+    case SC_RULE_MISSION:
+    case SC_RULE_EXHIBITION_THEATER:
+    case SC_RULE_CHARACTER_PROFILES:
+    case SC_RULE_ENDING_THEATER:
+        work->timer_on = 0;
+        work->panel_mode = 1;
+        work->screen_kind = SC_SELECT_SINGLE;
+        work->full_panels = 1;
+        first_step = select_solo_wait_join;
+        work->moved = MOVED;
+        work->usable = USABLE;
+        work->preview_state = PREVIEW_NONE;
+        work->preview_step = 10;
+        /* Clear the records of the mode. */
+        switch (g_match.rule) {
+        case SC_RULE_EXHIBITION_THEATER:
+            work->get_use_count = (void (*)(void))save_is_exhibition_seen;
             break;
-        case 4:
-        case 5:
-            for (i = 0; i < 22; i++)
+        case SC_RULE_SURVIVAL:
+        case SC_RULE_EXTRA_SURVIVAL:
+            for (i = 0; i < FIGHTER_COUNT; i++)
                 g_battle_mode_work.survival[i].wins = 0;
             break;
-        case 2:
-            v = &g_battle_mode_work;
-            v->total_clock.time = 0;
-            v->total_clock.min = 0;
-            v->total_clock.sec = 0;
-            v->total_clock.centis = 0;
-            v->total_clock.unk_A = 0;
+        case SC_RULE_TIME_ATTACK:
+            battle = &g_battle_mode_work;
+            battle->total_clock.time = 0;
+            battle->total_clock.min = 0;
+            battle->total_clock.sec = 0;
+            battle->total_clock.centis = 0;
+            battle->total_clock.unk_A = 0;
             for (i = 0; i < 8; i++) {
-                v->clocks[i].time = 0;
-                v->clocks[i].min = 0;
-                v->clocks[i].sec = 0;
-                v->clocks[i].centis = 0;
-                v->clocks[i].unk_A = 0;
+                battle->clocks[i].time = 0;
+                battle->clocks[i].min = 0;
+                battle->clocks[i].sec = 0;
+                battle->clocks[i].centis = 0;
+                battle->clocks[i].unk_A = 0;
             }
             break;
-        case 8:
+        case SC_RULE_MISSION:
             if (g_system_select_data_ready)
-                s->heap += 0x180000;
+                work->heap += 0x180000;
             break;
         }
         break;
-    case 6:
-    case 12:
-        s->timer_on = 0;
-        s->panel_mode = 1;
-        s->screen_kind = 0;
-        s->full_panels = 1;
-        func = select_practice_wait_join;
-        s->moved = MOVED;
-        s->usable = USABLE;
+    case SC_RULE_PRACTICE:
+    case SC_RULE_BATTLE_THEATER:
+        work->timer_on = 0;
+        work->panel_mode = 1;
+        work->screen_kind = SC_SELECT_SINGLE;
+        work->full_panels = 1;
+        first_step = select_practice_wait_join;
+        work->moved = MOVED;
+        work->usable = USABLE;
         break;
-    case 15:
-        s->timer_on = 0;
-        s->panel_mode = 0;
-        s->screen_kind = 3;
-        s->full_panels = 0;
-        func = select_opening_wait_join;
-        s->moved = MOVED;
-        s->usable = USABLE;
-        s->draw_background = 0;
-        s->random_allowed = 0;
-        s->preview_state = 4;
-        s->preview_step = 10;
-        s->new_marks_on = 0;
+    case SC_RULE_OPENING_DIRECTION:
+        work->timer_on = 0;
+        work->panel_mode = 0;
+        work->screen_kind = SC_SELECT_OPENING;
+        work->full_panels = 0;
+        first_step = select_opening_wait_join;
+        work->moved = MOVED;
+        work->usable = USABLE;
+        work->draw_background = 0;
+        work->random_allowed = 0;
+        work->preview_state = PREVIEW_NONE;
+        work->preview_step = 10;
+        work->new_marks_on = 0;
         opening_cast_apply_type();
-        scroll_load_numbered_picture(s->heap, 14);
-        g_scroll_plane_color = 0xFF606060;
+        scroll_load_numbered_picture(work->heap, 14);
+        g_scroll_plane_color = BACKGROUND_DARK;
         break;
     }
-    select_init_pick(0, &s->pick[0], func);
-    select_init_pick(1, &s->pick[1], func);
-    if (s->full_panels && g_system_select_data_ready)
-        s->full_panels = 0;
+    select_init_pick(0, &work->pick[0], first_step);
+    select_init_pick(1, &work->pick[1], first_step);
+    if (work->full_panels && g_system_select_data_ready)
+        work->full_panels = 0;
 }
 
 
-void select_find_cursor_cell(Pick *p)
+void select_find_cursor_cell(Pick *pick)
 {
     int i, j;
 
     for (i = 0; i < g_mode_work.nrow; i++) {
         for (j = 0; j < g_mode_work.ncol[i]; j++) {
-            if (p->fighter == g_mode_work.grid[i][j]) {
-                p->col = j;
-                p->row = i;
+            if (pick->fighter == g_mode_work.grid[i][j]) {
+                pick->col = j;
+                pick->row = i;
             }
         }
     }
@@ -676,147 +726,212 @@ extern int archive_add_from_memory(int id, int index, ArchiveFile *files, char *
 extern PackEntry *archive_get_header(int id);
 extern void *mem_copy_aligned(void *, const void *, unsigned int); /* memcpy */
 
-void select_shift_palette_hue(int dh, int ds, unsigned short *src, int n, unsigned short *dst)
+void select_shift_palette_hue(int hue_shift, int sat_shift, unsigned short *source, int count,
+                              unsigned short *dest)
 {
-    int c;
-    unsigned short c2;
-    unsigned short c3;
+    int color;
+    unsigned short shifted;
+    unsigned short opaque;
     int i;
 
-    for (i = 0; i < n; i++) {
-        unsigned char r, g, b;
+    for (i = 0; i < count; i++) {
+        unsigned char red, green, blue;
 
-        c = *src;
-        if (0) /* SHC regalloc barrier */ src++;
-        if (0) src++;
-        src++;
-        r = (c & 0x7C00) >> 7;
-        g = (c & 0x03E0) >> 2;
-        b = (c & 0x001F) << 3;
+        color = *source;
+        if (0) /* SHC regalloc barrier */
+            source++;
+        if (0)
+            source++; /* SHC regalloc barrier */
+        source++;
+        red = (color & ARGB1555_RED) >> 7;
+        green = (color & ARGB1555_GREEN) >> 2;
+        blue = (color & ARGB1555_BLUE) << 3;
 
-        color_rgb_to_hsv(b, g, r);
-        color_hsv_to_rgb(g_scratch_work.h + dh, g_scratch_work.s + ds, g_scratch_work.v);
-        if (0) /* SHC regalloc barrier */ n++;
-        b = g_scratch_work.r;
-        if (0) /* SHC regalloc barrier */ i++;
-        if (0) i++;
-        g = g_scratch_work.g;
-        r = g_scratch_work.b;
-        if (0) /* SHC regalloc barrier */ g = g + 1;
-        if (0) g = g + 1;
-        if (0) b = b + 1;
-        if (0) b = b + 1;
-        c2 = (r << 7) & 0x7C00;
-        c2 |= (g << 2) & 0x03E0;
-        c2 |= (b >> 3) & 31;
-        c3 = c2 | 0x8000;
-        dst[i] = c3;
+        color_rgb_to_hsv(blue, green, red);
+        color_hsv_to_rgb(g_scratch_work.h + hue_shift, g_scratch_work.s + sat_shift,
+                         g_scratch_work.v);
+        if (0) /* SHC regalloc barrier */
+            count++;
+        blue = g_scratch_work.r;
+        if (0) /* SHC regalloc barrier */
+            i++;
+        if (0)
+            i++; /* SHC regalloc barrier */
+        green = g_scratch_work.g;
+        red = g_scratch_work.b;
+        if (0) /* SHC regalloc barrier */
+            green = green + 1;
+        if (0)
+            green = green + 1; /* SHC regalloc barrier */
+        if (0)
+            blue = blue + 1; /* SHC regalloc barrier */
+        if (0)
+            blue = blue + 1; /* SHC regalloc barrier */
+        shifted = (red << 7) & ARGB1555_RED;
+        shifted |= (green << 2) & ARGB1555_GREEN;
+        shifted |= (blue >> 3) & ARGB1555_BLUE;
+        opaque = shifted | ARGB1555_OPAQUE;
+        dest[i] = opaque;
     }
-    if (0) /* SHC regalloc barrier */ g_scratch_work.unk_00 = 0x03E0;
-    if (0) g_scratch_work.unk_00 = 0x03E0;
-    if (0) g_scratch_work.unk_00 = 0x03E0;
-    if (0) g_scratch_work.unk_00 = 0x03E0;
-    if (0) g_scratch_work.unk_00 = 0x7C00;
-    if (0) g_scratch_work.unk_00 = 0x7C00;
-    if (0) g_scratch_work.unk_00 = 0x7C00;
-    if (0) g_scratch_work.unk_00 = 31;
-    if (0) g_scratch_work.unk_00 = 31;
-    if (0) g_scratch_work.unk_00 = 31;
-    if (0) g_scratch_work.unk_00 = 31;
-    if (0) g_scratch_work.unk_00 = 31;
-    if (0) g_scratch_work.unk_00 = 0x8000;
-    if (0) g_scratch_work.unk_00 = 0x8000;
+    if (0) /* SHC regalloc barrier */
+        g_scratch_work.unk_00 = 0x03E0;
+    if (0)
+        g_scratch_work.unk_00 = 0x03E0; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 0x03E0; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 0x03E0; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 0x7C00; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 0x7C00; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 0x7C00; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 31; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 31; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 31; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 31; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 31; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 0x8000; /* SHC regalloc barrier */
+    if (0)
+        g_scratch_work.unk_00 = 0x8000; /* SHC regalloc barrier */
 }
 
-void select_unpack_portraits(char *src)
+/* Unpacks the archive with the character icons and the stage previews, and lists where each one is. Some
+ * characters and stages have no picture of their own and use that of another one: Maxi with two nunchaku is Maxi,
+ * and the later stage rows repeat stages 10 and 18. */
+void select_unpack_portraits(char *source)
 {
-    int q;
-    PackEntry *e;
-    char *p;
-    int m;
+    int header_size;
+    PackEntry *entry;
+    char *file;
+    int packed_size;
     char *base;
-    PackEntry *h;
+    PackEntry *first;
     int i;
     int size;
-    int t;
+    int packed;
 
-    e = archive_get_header(archive_add_from_memory(0, 3, g_portrait_archive_files, src));
-    q = (e->offset + 2) * 8 + 31 & ~31;
-    src += q;
-    m = (h = e + 1)->size;
-    size = m < 0 ? -m : m;
-    mem_copy_aligned(((BigBuf *)g_work_ram)->buf, src, size);
-    if (0) /* SHC regalloc barrier */ size = 1;
-    e = e + 2;
+    entry = archive_get_header(archive_add_from_memory(0, 3, g_portrait_archive_files, source));
+    header_size = (entry->offset + 2) * 8 + SC_ALIGN_32 & ~SC_ALIGN_32;
+    source += header_size;
+    packed_size = (first = entry + 1)->size;
+    size = packed_size < 0 ? -packed_size : packed_size;
+    mem_copy_aligned(((BigBuf *)g_work_ram)->buf, source, size);
+    if (0) /* SHC regalloc barrier */
+        size = 1;
+    entry = entry + 2;
     base = g_work_ram;
     base += 0x87F800;
     i = 0;
-    while (42 > i) {
-        p = base + e->offset;
-        e++;
-        g_portrait_data[i] = &p[32];
+    /* Two icons for each of 21 characters; the pixels start after a header of 32 bytes. */
+    while (PORTRAIT_FILES > i) {
+        file = base + entry->offset;
+        entry++;
+        g_portrait_data[i] = &file[32];
         i++;
-        if (0) /* SHC regalloc barrier */ i = *p;
-        p = base + e->offset;
-        e++;
-        g_portrait_data[i] = &p[32];
+        if (0) /* SHC regalloc barrier */
+            i = *file;
+        file = base + entry->offset;
+        entry++;
+        g_portrait_data[i] = &file[32];
         i++;
-        if (0) /* SHC regalloc barrier */ i = *p;
-        p = base + e->offset;
-        e++;
-        g_portrait_data[i] = &p[32];
+        if (0) /* SHC regalloc barrier */
+            i = *file;
+        file = base + entry->offset;
+        entry++;
+        g_portrait_data[i] = &file[32];
         i++;
-        if (0) /* SHC regalloc barrier */ i = *p;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
-        if (0) i++;
+        if (0) /* SHC regalloc barrier */
+            i = *file;
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
+        if (0)
+            i++; /* SHC regalloc barrier */
     }
-        if (0) /* SHC regalloc barrier */ e->size = 42;
+    if (0) /* SHC regalloc barrier */
+        entry->size = 42;
     i = 1;
     g_portrait_data[1] = g_portrait_data[0];
     g_portrait_data[42] = g_portrait_data[8];
     g_portrait_data[43] = g_portrait_data[9];
+    /* The previews of stages 1 to 22. */
     while (i <= 22) {
-        p = base + e->offset;
-        g_stage_preview_data[i] = p;
-        t = e->size;
-        g_stage_preview_size[i] = (t < 0 ? -t : t);
-        e++;
+        file = base + entry->offset;
+        g_stage_preview_data[i] = file;
+        packed = entry->size;
+        g_stage_preview_size[i] = (packed < 0 ? -packed : packed);
+        entry++;
         i++;
-        p = base + e->offset;
-        g_stage_preview_data[i] = p;
-        t = e->size;
-        g_stage_preview_size[i] = (t < 0 ? -t : t);
-        e++;
+        file = base + entry->offset;
+        g_stage_preview_data[i] = file;
+        packed = entry->size;
+        g_stage_preview_size[i] = (packed < 0 ? -packed : packed);
+        entry++;
         i++;
-        if (0) /* SHC regalloc barrier */ e->size = 22;
+        if (0) /* SHC regalloc barrier */
+            entry->size = 22;
     }
-    if (0) /* SHC regalloc barrier */ g_stage_preview_size[0] = 99;
+    if (0) /* SHC regalloc barrier */
+        g_stage_preview_size[0] = 99;
     g_stage_preview_data[0] = g_stage_preview_data[1];
     g_stage_preview_size[0] = g_stage_preview_size[1];
     g_stage_preview_data[23] = g_stage_preview_data[18];
@@ -827,9 +942,10 @@ void select_unpack_portraits(char *src)
     g_stage_preview_size[25] = g_stage_preview_size[18];
     g_stage_preview_data[26] = g_stage_preview_data[10];
     g_stage_preview_size[26] = g_stage_preview_size[10];
-    if (0) /* SHC regalloc barrier */ h->size = 5;
-    src = base + e->offset;
-    g_portrait_data_end = src;
+    if (0) /* SHC regalloc barrier */
+        first->size = 5;
+    source = base + entry->offset;
+    g_portrait_data_end = source;
 }
 
 
@@ -858,20 +974,23 @@ extern void bgm_fade_in(int n);
 extern void bgm_play(int n);
 extern void fade_start(int a, int b);
 extern void sound_play_announcer(int n);
-void select_init(char *buf)
+
+/* Sets up the character select: the lists of characters and stages, the grid with the cursors, and all textures,
+ * which are loaded into the memory from buffer on. */
+void select_init(char *buffer)
 {
     int i, j, k;
-    Tim4 *t1, *t2, *t3;
+    Tim4 *marker_1p, *marker_2p, *background;
     Tim4 *base;
-    unsigned short *p;
-    unsigned short tmp;
-    int tex;
+    unsigned short *color;
+    unsigned short first_color;
+    int texture;
 
     scroll_reset();
     texture_free_all_pages();
     g_system_weapon_select_on = save_is_weapon_select_unlocked();
 
-    g_mode_work.time_left = 2401;
+    g_mode_work.time_left = PICK_TIME;
     g_mode_work.nfighter = 0;
     g_mode_work.can_join[0] = 1;
     g_mode_work.can_join[1] = 1;
@@ -880,13 +999,14 @@ void select_init(char *buf)
     g_mode_work.stage_color[1] = 0;
     g_mode_work.stage_color[2] = 0xFFE9E6A9;
     g_mode_work.new_marks_on = 1;
-    g_mode_work.heap = (char *)(((unsigned int)buf + 31) & ~31);
+    g_mode_work.heap = (char *)(((unsigned int)buffer + SC_ALIGN_32) & ~SC_ALIGN_32);
     g_mode_work.preview_step = 8;
     g_mode_work.preview_stage = 1;
     g_mode_work.preview_macroblock = 0;
-    g_mode_work.preview_state = 0;
+    g_mode_work.preview_state = PREVIEW_OPEN;
     g_mode_work.get_use_count = save_get_use_count;
 
+    /* The mode. */
     select_setup_mode();
 
     g_mode_work.portrait_flip[0] = 0;
@@ -899,37 +1019,47 @@ void select_init(char *buf)
     for (i = 0; i < 20; i++)
         g_mode_work.stage_rot[i] = (float)(rand() % 6550) / 6550.0f;
 
+    /* The lists; the stages are sorted into the order of the menu. */
     select_build_character_list();
     select_build_stage_list();
 
     for (i = 0; i < g_mode_work.nstage; i++) {
-        if (0) /* SHC regalloc barrier */ i++;
-        for (;;) { break; }
+        if (0) /* SHC regalloc barrier */
+            i++;
+        for (;;) {
+            break;
+        }
         for (j = 0; j < g_mode_work.nstage - 1; j++) {
             {
-                int a = g_select_stage_order[g_mode_work.stage_list[j]];
-                int b = g_select_stage_order[g_mode_work.stage_list[j + 1]];
-                if (a > b) {
-                    int tmp = g_mode_work.stage_list[j];
+                int order_a = g_select_stage_order[g_mode_work.stage_list[j]];
+                int order_b = g_select_stage_order[g_mode_work.stage_list[j + 1]];
+                if (order_a > order_b) {
+                    int first_color = g_mode_work.stage_list[j];
                     g_mode_work.stage_list[j] = g_mode_work.stage_list[j + 1];
-                    g_mode_work.stage_list[j + 1] = tmp; if (0) /* SHC regalloc barrier */ { *(int *)0 = (int)(j << 2); }
+                    g_mode_work.stage_list[j + 1] = first_color;
+                    if (0) /* SHC regalloc barrier */ {
+                        *(int *)0 = (int)(j << 2);
+                    }
                 }
             }
         }
     }
 
     {
-        int count[2] = { 0, 0 };
-        Pick *pk = &g_mode_work.pick[0];
-        if (0) /* SHC regalloc barrier */ select_find_cursor_cell(pk);
+        /* Put the open characters into two rows, sorted by column. */
+        int count[2] = {0, 0};
+        Pick *pick = &g_mode_work.pick[0];
+        if (0) /* SHC regalloc barrier */
+            select_find_cursor_cell(pick);
 
         g_mode_work.nrow = 1;
-        for (i = 0; i < 22; i++) {
-            unsigned char *op_s;
-            unsigned char *op_r = g_mode_work.open[i];
-            if (0) /* SHC regalloc barrier */ (void)&op_s;
-            op_s = op_r;
-            if ((op_r[0] & 1) || (op_r[1] & 1)) {
+        for (i = 0; i < FIGHTER_COUNT; i++) {
+            unsigned char *open_flags;
+            unsigned char *row_flags = g_mode_work.open[i];
+            if (0) /* SHC regalloc barrier */
+                (void)&open_flags;
+            open_flags = row_flags;
+            if ((row_flags[0] & 1) || (row_flags[1] & 1)) {
                 int row = g_select_grid_positions[i].row;
                 if (row == 1)
                     g_mode_work.nrow = 2;
@@ -944,10 +1074,11 @@ void select_init(char *buf)
     for (i = 0; i < g_mode_work.nrow; i++) {
         for (j = 0; j < g_mode_work.ncol[i] - 1; j++) {
             for (k = 0; k < g_mode_work.ncol[i] - 1; k++) {
-                if (g_select_grid_positions[g_mode_work.grid[i][k]].col > g_select_grid_positions[g_mode_work.grid[i][k + 1]].col) {
-                    int tmp = g_mode_work.grid[i][k];
+                if (g_select_grid_positions[g_mode_work.grid[i][k]].col >
+                    g_select_grid_positions[g_mode_work.grid[i][k + 1]].col) {
+                    int first_color = g_mode_work.grid[i][k];
                     g_mode_work.grid[i][k] = g_mode_work.grid[i][k + 1];
-                    g_mode_work.grid[i][k + 1] = tmp;
+                    g_mode_work.grid[i][k + 1] = first_color;
                 }
             }
         }
@@ -956,132 +1087,164 @@ void select_init(char *buf)
     select_find_cursor_cell(&g_mode_work.pick[0]);
     select_find_cursor_cell(&g_mode_work.pick[1]);
 
-    t3 = &g_select_background_image;
-    t1 = &g_select_cycling_image_1p;
-    t2 = &g_select_cycling_image_2p;
-    if (0) /* SHC regalloc barrier */ { t1++; t1++; }
-
-    for (i = 0; i < 5; i++) {
-        p = t1->pal;
-        if (0) /* SHC regalloc barrier */ { *(int *)0 = (int)p; }
-        for (j = 0; j < 16; j++, p++)
-            g_mode_work.psub.pal[0][i][j] = *p;
-
-        p = t1->pal;
-        tmp = p[11];
-        p += 11;
-        for (j = 11; j < 15; j++, p++)
-            *p = p[1];
-        if (0) /* SHC regalloc barrier */ { *(int *)0 = j; *(int *)0 = j; *(int *)0 = 15; }
-        for (;;) { break; }
-        *p = tmp;
-    }
-    for (i = 0; i < 5; i++) {
-        p = t2->pal;
-        if (0) /* SHC regalloc barrier */ { *(int *)0 = (int)p; }
-        for (j = 0; j < 16; j++, p++)
-            g_mode_work.psub.pal[1][i][j] = *p;
-
-        p = t2->pal;
-        tmp = p[11];
-        p += 11;
-        for (j = 11; j < 15; j++, p++)
-            *p = p[1];
-        if (0) /* SHC regalloc barrier */ { *(int *)0 = j; *(int *)0 = j; }
-        *p = tmp;
+    /* Five palettes for each player's marker, every one with colours 11 to 15 turned by one place. */
+    background = &g_select_background_image;
+    marker_1p = &g_select_cycling_image_1p;
+    marker_2p = &g_select_cycling_image_2p;
+    if (0) /* SHC regalloc barrier */ {
+        marker_1p++;
+        marker_1p++;
     }
 
+    for (i = 0; i < 5; i++) {
+        color = marker_1p->pal;
+        if (0) /* SHC regalloc barrier */ {
+            *(int *)0 = (int)color;
+        }
+        for (j = 0; j < 16; j++, color++)
+            g_mode_work.psub.pal[0][i][j] = *color;
+
+        color = marker_1p->pal;
+        first_color = color[11];
+        color += 11;
+        for (j = 11; j < 15; j++, color++)
+            *color = color[1];
+        if (0) /* SHC regalloc barrier */ {
+            *(int *)0 = j;
+            *(int *)0 = j;
+            *(int *)0 = 15;
+        }
+        for (;;) {
+            break;
+        }
+        *color = first_color;
+    }
+    for (i = 0; i < 5; i++) {
+        color = marker_2p->pal;
+        if (0) /* SHC regalloc barrier */ {
+            *(int *)0 = (int)color;
+        }
+        for (j = 0; j < 16; j++, color++)
+            g_mode_work.psub.pal[1][i][j] = *color;
+
+        color = marker_2p->pal;
+        first_color = color[11];
+        color += 11;
+        for (j = 11; j < 15; j++, color++)
+            *color = color[1];
+        if (0) /* SHC regalloc barrier */ {
+            *(int *)0 = j;
+            *(int *)0 = j;
+        }
+        *color = first_color;
+    }
+
+    /* Tint the background in the colours of the mode. */
     base = (Tim4 *)g_mode_work.heap;
     {
-        StageColor *sc = &g_select_mode_colors[g_match_rule];
-        select_shift_palette_hue(sc->a, sc->b, t3->pal, 16, g_mode_work.background_palette);
-        g_mode_work.stage_color[0] = sc->a;
-        g_mode_work.stage_color[1] = sc->b;
-        g_mode_work.stage_color[2] = sc->c;
-        render_set_linear_fog(sc->c, 3.31f);
+        StageColor *stage_color = &g_select_mode_colors[g_match_rule];
+        select_shift_palette_hue(stage_color->a, stage_color->b, background->pal, 16,
+                                 g_mode_work.background_palette);
+        g_mode_work.stage_color[0] = stage_color->a;
+        g_mode_work.stage_color[1] = stage_color->b;
+        g_mode_work.stage_color[2] = stage_color->c;
+        render_set_linear_fog(stage_color->c, 3.31f);
     }
 
     switch (g_mode_work.full_panels) {
-    case 1:
-        {
-            ArcEntry *e;
-            Tim8 *p2;
+    case 1: {
+        ArcEntry *row_entry;
+        Tim8 *next_entry;
 
-            while (g_system_select_load_done == 0)
-                game_exit_if_requested();
+        /* Large portraits: find them in the loaded archive, and make black opaque. */
+        while (g_system_select_load_done == 0)
+            game_exit_if_requested();
 
-            e = (ArcEntry *)((char *)g_select_archive + 24);
-            for (i = 0; i < g_select_archive->count - 1; i++, e++) {
-                if (0) /* SHC regalloc barrier */ { e++; }
-                if ((e->size < 0 ? -e->size : e->size) == 0) {
-                    g_mode_work.images[i] = 0;
-                    continue;
-                }
-                {
-                    unsigned short *q;
-                    Tim8 *tmp_img = (Tim8 *)((char *)base + e->offset);
-                    g_mode_work.images[i] = (Tim8 *)((char *)base + e->offset);
-                    q = tmp_img->pal;
-                    for (j = 0; j < 256; j++, q++) {
-                        if (*q == 0)
-                            *q = 0x8000;
-                    }
+        row_entry = (ArcEntry *)((char *)g_select_archive + 24);
+        for (i = 0; i < g_select_archive->count - 1; i++, row_entry++) {
+            if (0) /* SHC regalloc barrier */ {
+                row_entry++;
+            }
+            if ((row_entry->size < 0 ? -row_entry->size : row_entry->size) == 0) {
+                g_mode_work.images[i] = 0;
+                continue;
+            }
+            {
+                unsigned short *side;
+                Tim8 *tmp_img = (Tim8 *)((char *)base + row_entry->offset);
+                g_mode_work.images[i] = (Tim8 *)((char *)base + row_entry->offset);
+                side = tmp_img->pal;
+                for (j = 0; j < 256; j++, side++) {
+                    if (*side == 0)
+                        *side = ARGB1555_OPAQUE;
                 }
             }
-            g_mode_work.images[1] = g_mode_work.images[0];
-            g_mode_work.images[84] = g_mode_work.images[16];
-            g_mode_work.images[85] = g_mode_work.images[17];
-            e--;
-            g_mode_work.heap = (char *)(((unsigned int)((int *)&g_mode_work.heap + e->offset + e->size) + 31) & ~31);
-
-            p2 = g_mode_work.images[4];
-            tex = scroll_load_texture(p2->w << 1, p2->h, 0x700, 1, p2->data);
-            g_mode_work.portrait_textures[0] = (unsigned short)tex;
-            tex = scroll_load_texture(p2->w << 1, p2->h, 0x700, 1, p2->data);
-            g_mode_work.portrait_textures[1] = (unsigned short)tex;
-            tex = scroll_load_texture(p2->w << 1, p2->h, 0x700, 1, p2->data);
-            g_mode_work.portrait_textures[2] = (unsigned short)tex;
-            tex = scroll_load_texture(p2->w << 1, p2->h, 0x700, 1, p2->data);
-            g_mode_work.portrait_textures[3] = (unsigned short)tex;
-
-            tex = scroll_load_texture(base->w << 2, base->h, 0x500, 1, base->data);
-            g_mode_work.frame_texture = (unsigned short)tex;
-            palette_load(base->pal, 0x300, 16, 0);
         }
-        break;
+        g_mode_work.images[1] = g_mode_work.images[0];
+        g_mode_work.images[84] = g_mode_work.images[16];
+        g_mode_work.images[85] = g_mode_work.images[17];
+        row_entry--;
+        g_mode_work.heap = (char *)(((unsigned int)((int *)&g_mode_work.heap + row_entry->offset +
+                                                    row_entry->size) +
+                                     SC_ALIGN_32) &
+                                    ~SC_ALIGN_32);
+
+        next_entry = g_mode_work.images[4];
+        texture = scroll_load_texture(next_entry->w << 1, next_entry->h, SC_TEXTURE_PALETTE_8BIT, 1,
+                                      next_entry->data);
+        g_mode_work.portrait_textures[0] = (unsigned short)texture;
+        texture = scroll_load_texture(next_entry->w << 1, next_entry->h, SC_TEXTURE_PALETTE_8BIT, 1,
+                                      next_entry->data);
+        g_mode_work.portrait_textures[1] = (unsigned short)texture;
+        texture = scroll_load_texture(next_entry->w << 1, next_entry->h, SC_TEXTURE_PALETTE_8BIT, 1,
+                                      next_entry->data);
+        g_mode_work.portrait_textures[2] = (unsigned short)texture;
+        texture = scroll_load_texture(next_entry->w << 1, next_entry->h, SC_TEXTURE_PALETTE_8BIT, 1,
+                                      next_entry->data);
+        g_mode_work.portrait_textures[3] = (unsigned short)texture;
+
+        texture =
+            scroll_load_texture(base->w << 2, base->h, SC_TEXTURE_PALETTE_4BIT, 1, base->data);
+        g_mode_work.frame_texture = (unsigned short)texture;
+        palette_load(base->pal, 0x300, 16, 0);
+    } break;
     case 0:
         file_queue_abort();
         break;
     }
 
     {
-        int sz = select_init_background_mesh(g_mode_work.heap);
+        /* The other textures. */
+        int mesh_size = select_init_background_mesh(g_mode_work.heap);
         select_init_background_lights();
-        g_mode_work.heap += sz;
+        g_mode_work.heap += mesh_size;
     }
 
-    tex = scroll_load_texture(t1->w << 2, t1->h, 0x500, 1, t1->data);
-    g_mode_work.marker_texture_1p = (unsigned short)tex;
-    palette_load(t1->pal, 0x310, 16, 0);
-    tex = scroll_load_texture(t2->w << 2, t2->h, 0x500, 1, t2->data);
-    g_mode_work.marker_texture_2p = (unsigned short)tex;
-    palette_load(t2->pal, 0x320, 16, 0);
-    tex = scroll_load_texture(t3->w << 2, t3->h, 0x500, 1, t3->data);
-    g_mode_work.background_texture = (unsigned short)tex;
+    texture = scroll_load_texture(marker_1p->w << 2, marker_1p->h, SC_TEXTURE_PALETTE_4BIT, 1,
+                                  marker_1p->data);
+    g_mode_work.marker_texture_1p = (unsigned short)texture;
+    palette_load(marker_1p->pal, 0x310, 16, 0);
+    texture = scroll_load_texture(marker_2p->w << 2, marker_2p->h, SC_TEXTURE_PALETTE_4BIT, 1,
+                                  marker_2p->data);
+    g_mode_work.marker_texture_2p = (unsigned short)texture;
+    palette_load(marker_2p->pal, 0x320, 16, 0);
+    texture = scroll_load_texture(background->w << 2, background->h, SC_TEXTURE_PALETTE_4BIT, 1,
+                                  background->data);
+    g_mode_work.background_texture = (unsigned short)texture;
     palette_load(g_mode_work.background_palette, 0x330, 16, 0);
 
     for (i = 0; i < 44; i++) {
-        void *ptr = g_portrait_data[i];
-        tex = scroll_load_texture(64, 128, 0x903, 1, ptr);
-        g_mode_work.icon_textures[i] = (unsigned short)tex;
+        void *portrait = g_portrait_data[i];
+        texture = scroll_load_texture(64, 128, SC_TEXTURE_YUV, 1, portrait);
+        g_mode_work.icon_textures[i] = (unsigned short)texture;
     }
 
-    if (g_mode_work.preview_state != 4) {
+    if (g_mode_work.preview_state != PREVIEW_NONE) {
         void *dummy = g_stage_preview_data[0];
         for (i = 1; i < 26; i++) {
-            for (j = 0; j < 3; j++) {
-                tex = scroll_load_texture(256, 32, 0x903, 1, dummy);
-                g_mode_work.preview_textures[i * 3 + j] = (unsigned short)tex;
+            for (j = 0; j < COSTUME_COUNT; j++) {
+                texture = scroll_load_texture(256, 32, SC_TEXTURE_YUV, 1, dummy);
+                g_mode_work.preview_textures[i * 3 + j] = (unsigned short)texture;
             }
         }
         g_mode_work.preview_textures[0] = g_mode_work.preview_textures[3];
@@ -1092,13 +1255,21 @@ void select_init(char *buf)
         g_mode_work.preview_textures[80] = g_mode_work.preview_textures[56];
     }
 
-    if (g_match_rule == 15) {
+    if (g_match_rule == SC_RULE_OPENING_DIRECTION) {
         bgm_fade_in(1);
-        bgm_play(53);
+        bgm_play(SC_BGM_OPENING_CAST);
     } else {
-        bgm_play(33);
+        bgm_play(SC_BGM_SELECT);
     }
-    fade_start(5, 20);
-    sound_play_announcer(55);
-    if (0) /* SHC regalloc barrier */ { *(int *)0 = 196668; *(int *)0 = 196668; *(int *)0 = 196735; *(int *)0 = 196735; *(int *)0 = 196738; *(int *)0 = 196738; *(int *)0 = 196805; }
+    fade_start(SC_FADE_FROM_BLACK, FADE_FRAMES);
+    sound_play_announcer(SELECT_VOICE);
+    if (0) /* SHC regalloc barrier */ {
+        *(int *)0 = 196668;
+        *(int *)0 = 196668;
+        *(int *)0 = 196735;
+        *(int *)0 = 196735;
+        *(int *)0 = 196738;
+        *(int *)0 = 196738;
+        *(int *)0 = 196805;
+    }
 }

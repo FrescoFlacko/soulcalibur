@@ -1,16 +1,17 @@
 /* @unit 8c0c2462-8c0c24e0 -round=zero -speed */
+/* Hands out nodes of the effect pool. */
 
 typedef struct Node {
     struct Node *prev, *next;
     int kind;
-    int time;                       /* 0x0C */
-    int work[1];                    /* 0x10 */
+    int time; /* 0x0C */
+    int work[1]; /* 0x10 */
 } Node;
 
 typedef struct {
     int unk_00;
-    Node *free;                     /* 0x04 */
-    Node *first, *last;             /* 0x08 */
+    Node *free; /* 0x04 */
+    Node *first, *last; /* 0x08 */
 } List;
 
 extern List *g_effect_pool;

@@ -123,7 +123,8 @@ Sint32 sdPrimaryHostCmdFlush(void)
         sdgWrkPtr->cmd.prim_busy = 1;
         if (sdgWrkPtr->cmd.prim_cnt & 1)
             sdgWrkPtr->cmd.prim_cnt++;
-        sdMemBlkSetPrm(sdgWrkPtr->cmd.blk, sdgWrkPtr->cmd.prim, sdgWrkPtr->cmd.prim_cnt * 16, sdPrimaryHostCmdFlushCallback, &sdgWrkPtr->cmd);
+        sdMemBlkSetPrm(sdgWrkPtr->cmd.blk, sdgWrkPtr->cmd.prim, sdgWrkPtr->cmd.prim_cnt * 16,
+                       sdPrimaryHostCmdFlushCallback, &sdgWrkPtr->cmd);
         sdMemBlkTransfer(sdgWrkPtr->cmd.blk, sdgWrkPtr->adr_1c4);
     }
     return 0;

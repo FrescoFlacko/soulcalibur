@@ -1,12 +1,13 @@
 /* @unit 8c0c3300-8c0c3340 @fill nop:00 -round=zero -speed */
+/* Sets the style of a fighter's weapon trail; style 14 keeps the current one. */
 #include "game/raw_access.h"
 
-void trail_set_current_style(char *p, int v)
+void trail_set_current_style(char *fighter, int v)
 {
-    short *q = (short *)(p + 23544);
-    int lo = v & 15;
+    short *style = (short *)(fighter + 23544);
+    int kind = v & 15;
 
-    if (lo == 14)
-        lo = *q & 15;
-    *q = (v & ~15) | lo;
+    if (kind == 14)
+        kind = *style & 15;
+    *style = (v & ~15) | kind;
 }

@@ -6,6 +6,7 @@ void vmsfs_memcpyl(unsigned int *destination, const unsigned int *source, unsign
         *destination = *source;
         ++source;
         ++destination;
-        if (--bytes == 0) break;
+        if (--bytes == 0)
+            break;
     }
 }

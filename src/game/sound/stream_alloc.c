@@ -1,5 +1,7 @@
 /* @unit 8c0a8540-8c0a8600 -round=zero -speed */
+/* Takes a free stream from the pool. */
 #include "game/stream.h"
+#include "game/sc_ui_defs.h"
 
 void stream_init_all(void)
 {
@@ -7,7 +9,7 @@ void stream_init_all(void)
 
     for (i = 0; i < STREAMS; i++) {
         g_streams[i].port = 0;
-        g_streams[i].state = 0;
+        g_streams[i].state = SC_STREAM_FREE;
         g_streams[i].channels = 1;
         g_streams[i].position = 0;
         g_streams[i].volume = 104;
@@ -27,14 +29,14 @@ void stream_init_all(void)
 Stream *stream_alloc(void)
 {
     int i;
-    Stream *s = g_streams;
+    Stream *stream = g_streams;
 
-    for (i = 0; i < STREAMS; s++, i++)
-        if (!s->state)
+    for (i = 0; i < STREAMS; stream++, i++)
+        if (!stream->state)
             break;
     if (i == STREAMS)
-        s = 0;
+        stream = 0;
     else
-        s->state = 1;
-    return s;
+        stream->state = SC_STREAM_ALLOCATED;
+    return stream;
 }

@@ -1,7 +1,6 @@
 /* @unit 8c1031e8-8c10333c @fill 00 @shc 5.1r08 -noextra */
 extern void _pow10(int n, short *exponent, unsigned char *fraction);
-extern void _mult64(short *a_exponent, unsigned char *a, short b_exponent,
-             const unsigned char *b);
+extern void _mult64(short *a_exponent, unsigned char *a, short b_exponent, const unsigned char *b);
 extern int _rnd(unsigned char *bytes, int bits);
 typedef unsigned long size_t;
 extern void *mem_copy_aligned(void *s1, const void *s2, size_t n); /* memcpy */

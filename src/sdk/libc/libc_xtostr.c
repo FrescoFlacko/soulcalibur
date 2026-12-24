@@ -25,7 +25,7 @@ typedef struct {
 // Like va_arg in the compiler's <stdarg.h>, this steps over the padding after a
 // type whose size isn't a multiple of four.
 #define PADDED_SIZE(type) (((sizeof(type) / 4U) + 1U) * 4U)
-#define va_arg(ap, type) \
+#define va_arg(ap, type)                                                                     \
     ((ap) = (int)((ap) + sizeof(type)) & 3 ? (ap) + PADDED_SIZE(type) : (ap) + sizeof(type), \
      *(type *)((int)((ap) - sizeof(type)) & 3 ? (ap)-PADDED_SIZE(type) : (ap) - sizeof(type)))
 
@@ -36,16 +36,16 @@ extern void _its(const unsigned char *value, char *digits, int n);
 void decimal_apply_digit_carry(char *digits, int index);
 
 #define KEEPS_ZEROS(flags) (!((flags)&SHORTEST) || !(!((flags)&SHORTEST) || !((flags)&ALTERNATE)))
-#define PAD_FIELD() \
+#define PAD_FIELD()                                                                 \
     if ((*start == '+' || *start == '-' || *start == ' ') && spec->width > count && \
-        spec->pad == '0') { \
-        spec->prefix_end = prefix_end; \
-        spec->prefix_zeros = spec->width - count; \
-        spec->spaces = 0; \
-    } else if (spec->width > count) { \
-        spec->spaces = spec->width - count; \
-    } else { \
-        spec->spaces = 0; \
+        spec->pad == '0') {                                                         \
+        spec->prefix_end = prefix_end;                                              \
+        spec->prefix_zeros = spec->width - count;                                   \
+        spec->spaces = 0;                                                           \
+    } else if (spec->width > count) {                                               \
+        spec->spaces = spec->width - count;                                         \
+    } else {                                                                        \
+        spec->spaces = 0;                                                           \
     }
 
 void _xtostr(char **arguments, char *text, int conversion, FormatSpec *spec)

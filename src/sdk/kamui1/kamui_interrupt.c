@@ -261,11 +261,11 @@ struct kmi_device_extension {
     KMDWORD punchthrough_opb;
     KMDWORD list_limit[5];
 };
-#define FLICKER_FREE \
-    ((kmiDeviceExtension.display_mode & KM_VGA) == KM_VGA ? 0 \
+#define FLICKER_FREE                                                                              \
+    ((kmiDeviceExtension.display_mode & KM_VGA) == KM_VGA ? 0                                     \
      : (kmiDeviceExtension.display_mode & (KM_DSPMODE_INTERLACE | KM_DSPMODE_PSEUDONONINTERLACE | \
-                                      KM_DSPMODE_HEIGHT_480)) == KM_DSPMODE_HEIGHT_480 \
-         ? 1 \
+                                           KM_DSPMODE_HEIGHT_480)) == KM_DSPMODE_HEIGHT_480       \
+         ? 1                                                                                      \
          : 0)
 #define DMA_QUEUE_FULL 0x100
 #define DMA_SOURCE_UP 0x10
@@ -340,18 +340,18 @@ struct kmi_interrupt_statistics {
 #define TA_ISP_LIMIT (*(volatile KMDWORD *)0xa05f8130)
 #define TA_LIST_INIT (*(volatile KMDWORD *)0xa05f8144)
 #define TA_NEXT_OPB_INIT (*(volatile KMDWORD *)0xa05f8164)
-#define REPORT(result) \
-    for (;;) { \
-        error = (result); \
-        if (!error) \
-            break; \
+#define REPORT(result)             \
+    for (;;) {                     \
+        error = (result);          \
+        if (!error)                \
+            break;                 \
         kmiFatalErrorEntry(error); \
-        break; \
+        break;                     \
     }
-#define RESET_PULSE(bits) \
-    do { \
+#define RESET_PULSE(bits)    \
+    do {                     \
         SOFT_RESET = (bits); \
-        SOFT_RESET = 0; \
+        SOFT_RESET = 0;      \
     } while (0)
 #define RESET_TA 1
 #define RESET_RENDERER 2
@@ -377,7 +377,8 @@ struct kmi_interrupt_statistics {
 #define SLOTS 4
 #define LISTS 5
 #define LIST_SIZE(type, slot) (((volatile KMDWORD *)kmiDeviceExtension.list_size[type])[slot])
-#define LIST_START(type, slot) (((PKMDWORD volatile *)kmiDeviceExtension.list_start.row[type])[slot])
+#define LIST_START(type, slot) \
+    (((PKMDWORD volatile *)kmiDeviceExtension.list_start.row[type])[slot])
 #define TEXTURE_TIMEOUT 16
 #define PACKET_WORDS 48
 #define TAG_SKIP 0xff000000
@@ -453,11 +454,15 @@ void kmi_show_rendered_frame(void)
             kmiDeviceExtension.slot_state[i] == SLOT_OVERFLOW) {
             kmiDeviceExtension.slot_state[i] = SLOT_SHOWN;
             if (FLICKER_FREE) {
-                FB_READ_START1 = kmiDeviceExtension.fb_start[0] + kmiDeviceExtension.field_offset[0];
-                FB_READ_START2 = kmiDeviceExtension.fb_start[1] + kmiDeviceExtension.field_offset[1];
+                FB_READ_START1 =
+                    kmiDeviceExtension.fb_start[0] + kmiDeviceExtension.field_offset[0];
+                FB_READ_START2 =
+                    kmiDeviceExtension.fb_start[1] + kmiDeviceExtension.field_offset[1];
             } else if (kmiDeviceExtension.strip_buffer != 1) {
-                FB_READ_START1 = kmiDeviceExtension.fb_start[i & 1] + kmiDeviceExtension.field_offset[0];
-                FB_READ_START2 = kmiDeviceExtension.fb_start[i & 1] + kmiDeviceExtension.field_offset[1];
+                FB_READ_START1 =
+                    kmiDeviceExtension.fb_start[i & 1] + kmiDeviceExtension.field_offset[0];
+                FB_READ_START2 =
+                    kmiDeviceExtension.fb_start[i & 1] + kmiDeviceExtension.field_offset[1];
             }
 
             if (kmiDeviceExtension.slot_state[i] != SLOT_OVERFLOW &&
@@ -514,8 +519,8 @@ int kmi_start_ta_transfer(void)
                         (*kmiDeviceExtension.common_modifier_data & ~LIST_TYPE_MASK) |
                         LIST_TYPE(KM_OPAQUE_MODIFIER);
                     result = kmiDMAtoTARequest(TA_INPUT, kmiDeviceExtension.common_modifier_data,
-                                               kmiDeviceExtension.common_modifier_size, DMA_SOURCE_UP,
-                                               &handle);
+                                               kmiDeviceExtension.common_modifier_size,
+                                               DMA_SOURCE_UP, &handle);
                     if (result == DMA_QUEUE_FULL) {
                         return 0;
                     }
@@ -543,8 +548,8 @@ int kmi_start_ta_transfer(void)
                         (*kmiDeviceExtension.common_modifier_data & ~LIST_TYPE_MASK) |
                         LIST_TYPE(KM_TRANS_MODIFIER);
                     result = kmiDMAtoTARequest(TA_INPUT, kmiDeviceExtension.common_modifier_data,
-                                               kmiDeviceExtension.common_modifier_size, DMA_SOURCE_UP,
-                                               &handle);
+                                               kmiDeviceExtension.common_modifier_size,
+                                               DMA_SOURCE_UP, &handle);
                     if (result == DMA_QUEUE_FULL) {
                         return 0;
                     }
@@ -577,12 +582,14 @@ void kmi_start_render(void)
     int bank;
 
     for (i = 0; i < SLOTS; i++) {
-        if (kmiDeviceExtension.slot_state[i] == SLOT_TA_DONE && kmiDeviceExtension.render_busy == 0) {
+        if (kmiDeviceExtension.slot_state[i] == SLOT_TA_DONE &&
+            kmiDeviceExtension.render_busy == 0) {
             bank = i & 1;
             if (kmiDeviceExtension.regions_stale & (bank + 1)) {
-                kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y, 0, 1, bank,
-                                     REGION_ORDER);
-                kmiDeviceExtension.regions_stale = kmiDeviceExtension.regions_stale & ~(bank + 1) & 3;
+                kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y, 0, 1,
+                                     bank, REGION_ORDER);
+                kmiDeviceExtension.regions_stale =
+                    kmiDeviceExtension.regions_stale & ~(bank + 1) & 3;
             }
             kmiDeviceExtension.render_busy = 1;
             kmiDeviceExtension.slot_state[i] = SLOT_RENDERING;
@@ -611,7 +618,8 @@ void kmi_start_render(void)
                 if (kmiCurrentField == 0) {
                     SCALER_CONTROL = kmiDeviceExtension.scaler_control | SCALER_INTERLACE;
                 } else {
-                    SCALER_CONTROL = kmiDeviceExtension.scaler_control | SCALER_INTERLACE | SCALER_FIELD;
+                    SCALER_CONTROL =
+                        kmiDeviceExtension.scaler_control | SCALER_INTERLACE | SCALER_FIELD;
                 }
             }
 
@@ -695,7 +703,8 @@ static int time_out_slots(void)
                     if (kmiDeviceExtension.slot_state[i] == SLOT_IN_TA) {
                         kmiIntStatisticData.ta_wait++;
 
-                        if (kmiIntStatisticData.ta_wait > (KMDWORD)kmiDeviceExtension.vertex_timeout) {
+                        if (kmiIntStatisticData.ta_wait >
+                            (KMDWORD)kmiDeviceExtension.vertex_timeout) {
                             kmiIntStatisticData.ta_timeouts++;
                             kmiDMAHazardReset();
                             kmiDeviceExtension.slot_state[i] = SLOT_FREE;
@@ -710,16 +719,17 @@ static int time_out_slots(void)
                 if (kmiDeviceExtension.slot_state[i] == SLOT_RENDERING) {
                     kmiIntStatisticData.render_wait++;
 
-                    if (kmiIntStatisticData.render_wait > (KMDWORD)kmiDeviceExtension.render_timeout) {
+                    if (kmiIntStatisticData.render_wait >
+                        (KMDWORD)kmiDeviceExtension.render_timeout) {
                         kmiIntStatisticData.render_timeouts++;
                         FB_READ_CONTROL = kmiDeviceExtension.fb_read_control & ~FB_READ_ON;
                         SOFT_RESET = RESET_RENDERER | RESET_SDRAM;
                         SOFT_RESET = 0;
                         FB_READ_CONTROL = kmiDeviceExtension.fb_read_control;
-                        kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y, 0, 1, 0,
-                                             REGION_ORDER);
-                        kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y, 0, 1, 1,
-                                             REGION_ORDER);
+                        kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y,
+                                             0, 1, 0, REGION_ORDER);
+                        kmiCreateRegionArray(kmiDeviceExtension.tiles_x, kmiDeviceExtension.tiles_y,
+                                             0, 1, 1, REGION_ORDER);
                         kmiDeviceExtension.slot_state[i] = SLOT_RENDERED;
                         kmiDeviceExtension.render_busy = 0;
                         kmiRenderTimeoutCount++;
@@ -784,7 +794,8 @@ void kmiFinalizeRender(void)
         if (kmiDeviceExtension.capabilities & KMI_CAP_ISP_CURRENT) {
             destination = (KMDWORD *)*source;
         } else {
-            destination = (KMDWORD *)kmiDeviceExtension.ta_bank[kmiDeviceExtension.ta_slot & 1].isp_limit;
+            destination =
+                (KMDWORD *)kmiDeviceExtension.ta_bank[kmiDeviceExtension.ta_slot & 1].isp_limit;
         }
         kmiIntStatisticData.isp_current[kmiDeviceExtension.ta_slot & 1] = *source;
         kmiDeviceExtension.background_tag =

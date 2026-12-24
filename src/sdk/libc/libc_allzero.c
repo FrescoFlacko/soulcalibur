@@ -4,6 +4,7 @@ int _allzero(const unsigned char *value, int size)
 {
     int i;
     for (i = 0; i < size; ++i)
-        if (value[i]) return 0;
+        if (value[i])
+            return 0;
     return 1;
 }

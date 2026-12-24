@@ -1,12 +1,12 @@
 /* Scene tasks at 8c0ccf20-8c0d5f80: the shared state, the selection slots and the task they start. */
-#ifndef W3_B5_SCENE_H
-#define W3_B5_SCENE_H
+#ifndef GAME_DEMO_SCENE_H
+#define GAME_DEMO_SCENE_H
 
 #include "game/raw_access.h"
 
 typedef struct {
     char pad_000[0x1D4];
-    char *pose_matrices;                  /* bone matrices: 0x100, 0x1840 */
+    char *pose_matrices; /* bone matrices: 0x100, 0x1840 */
 } FighterModel;
 
 typedef struct Fighter {
@@ -20,21 +20,21 @@ typedef struct Fighter {
     char pad_5C10[0x5C30 - 0x5C10];
     int character;
     char pad_5C34[0x5D38 - 0x5C34];
-    struct Fighter *opponent;       /* the other fighter in the scene */
+    struct Fighter *opponent; /* the other fighter in the scene */
     char pad_5D3C[0x5D98 - 0x5D3C];
-    int active;                   /* 1 while a scene task runs the fighter */
+    int active; /* 1 while a scene task runs the fighter */
     FighterModel *model;
     int unk_5DA0;
     int unk_5DA4;
     int hidden;
     char *pose_matrices;
     char *root_matrix;
-    char *last_pose_matrices;                 /* bone matrix: 0x100 */
+    char *last_pose_matrices; /* bone matrix: 0x100 */
     char *last_root_matrix;
     char pad_5DBC[0x78BC - 0x5DBC];
-    float px, py, pz;               /* 78BC */
+    float px, py, pz; /* 78BC */
     char pad_78C8[0x78F4 - 0x78C8];
-    float rx, ry, rz;               /* 78F4 */
+    float rx, ry, rz; /* 78F4 */
     char unk_7900[4];
     float waist_turn;
     float heading;
@@ -78,15 +78,15 @@ typedef struct {
 
 typedef struct {
     char pad_000[0x100];
-    SceneCam cam[9];                /* 100 */
+    SceneCam cam[9]; /* 100 */
     char pad_1B4[0x290 - 0x1B4];
-    int frame;                    /* frame number handed to the pose functions */
+    int frame; /* frame number handed to the pose functions */
     char pad_294[0x300 - 0x294];
     Vec3 fighter_pos;
     int unk_30C;
     Vec3 fighter_rot;
     char pad_31C[0x324 - 0x31C];
-    int cur;                        /* index of the slot in use */
+    int cur; /* index of the slot in use */
     char pad_328[0x338 - 0x328];
     int motion_1p_stopped;
     int motion_2p_stopped;
@@ -94,26 +94,26 @@ typedef struct {
     ScenePair side_in_use[2];
     ScenePair weapon_in_use[2];
     char body_buffers[4];
-    char *work_area;                  /* shared work area */
+    char *work_area; /* shared work area */
     char pad_36C[0x390 - 0x36C];
     int work_top;
     int next_work_top;
     char pad_398[0x3A4 - 0x398];
     int camera_track_data;
     char pad_3A8[0x3B0 - 0x3A8];
-    int tex[(0x490 - 0x3B0) / 4];   /* 3B0 */
+    int tex[(0x490 - 0x3B0) / 4]; /* 3B0 */
     float ground_scroll_speed;
     char pad_494[0x49C - 0x494];
     SceneSlot slot[2];
     char pad_4C4[0x760 - 0x4C4];
     int camera_track_data_2;
     int setup_current_slot;
-    int stop_requested;                    /* set to stop the running scene */
+    int stop_requested; /* set to stop the running scene */
     struct Task *scene_task;
     char pad_770[0x77C - 0x770];
-    SceneModel *model[2];           /* 77C */
+    SceneModel *model[2]; /* 77C */
     char pad_784[0x804 - 0x784];
-    unsigned int nmtx[2];           /* 804 */
+    unsigned int nmtx[2]; /* 804 */
 } SceneState;
 
 typedef struct Task {
@@ -121,11 +121,11 @@ typedef struct Task {
     short wait;
     int state;
     char pad_18[0x20 - 0x18];
-    float x, y, z, w;               /* 0x20 */
+    float x, y, z, w; /* 0x20 */
     char pad_30[0x38 - 0x30];
     int param;
-    int frames;                     /* frames run */
-} Task;                             /* the work area follows it */
+    int frames; /* frames run */
+} Task; /* the work area follows it */
 
 #define TASK_FRAMES(t) (*(unsigned int *)&(t)->frames)
 
@@ -190,7 +190,7 @@ typedef struct {
     float brightness;
     int rotation;
     char alpha;
-} Quad;                             /* render_draw_palette_sprite draws it */
+} Quad; /* render_draw_palette_sprite draws it */
 
 typedef struct {
     float x, y, z;
@@ -200,14 +200,14 @@ typedef struct {
     float brightness;
     int rotation;
     char alpha;
-} Sprite;                           /* render_draw_sprite draws it */
+} Sprite; /* render_draw_sprite draws it */
 
 extern Fighter g_fighters[];
 extern CameraState g_camera_state;
 extern SceneState g_opening_state;
 extern SceneCamera g_render_state;
-extern Task *g_task_current;         /* the running task */
-extern SceneWork *g_task_current_work;    /* its work area */
+extern Task *g_task_current; /* the running task */
+extern SceneWork *g_task_current_work; /* its work area */
 
 #define SEL (s->slot[s->cur])
 

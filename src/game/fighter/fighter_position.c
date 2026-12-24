@@ -1,5 +1,7 @@
 /* @unit 8c010380-8c010a60 -round=zero -speed */
+/* A fighter's velocity, gravity and position on the ring. */
 #include "game/combat.h"
+#include "game/sc_gameplay_defs.h"
 
 extern GameState g_match;
 extern void fighter_ringout_reset(Fighter *obj);
@@ -12,9 +14,23 @@ void fighter_reset_combo_count(Fighter *obj)
     obj->combo_count = 0;
 }
 
+#define STOP_FALL_HEIGHT (-3.0f)
+#define FRICTION_LIMIT 0.999f
+#define DEEP_FALL_HEIGHT (-5.0f)
+#define DEEP_FALL_SPEED (-0.06f)
+#define GROUND_FRICTION 0.8f
+#define AIR_FRICTION 0.95f
+#define FASTEST_FALL (-0.6f)
+#define LOWEST_POSITION (-30.0f)
+#define AIR_FLAG_NO_LIFT 0x100000
+#define GRAVITY_STEP 0.001f
+#define APPROACH_POINT_DISTANCE 5.0f
+#define APPROACH_STEP 0.016f
+#define STANDING_HIP_HEIGHT 1.7f
+
 void fighter_clear_velocity(Fighter *obj)
 {
-    if (obj->ringout_state && obj->root_matrix->y > -3.0f)
+    if (obj->ringout_state && obj->root_matrix->y > STOP_FALL_HEIGHT)
         return;
     obj->velocity_z = 0.0f;
     obj->velocity_y = 0.0f;
@@ -27,88 +43,90 @@ void fighter_clear_velocity(Fighter *obj)
 
 void fighter_set_move_velocity(Fighter *obj, float angle, float speed)
 {
-    float s, c;
+    float sine, cosine;
 
     angle += obj->angle;
-    fsca((int)(angle * 65536.0f), &s, &c);
-    obj->move_velocity_x = speed * s;
-    obj->move_velocity_z = speed * c;
+    fsca((int)(angle * SC_ANGLE_UNITS), &sine, &cosine);
+    obj->move_velocity_x = speed * sine;
+    obj->move_velocity_z = speed * cosine;
 }
 
+/* Moves a fighter by its velocity for one frame, then applies gravity in the air and friction on the ground. Falling
+ * off the ring has its own limits: the fall slows down below the edge, and it stops on landing. */
 void fighter_integrate_position(Fighter *f)
 {
     float zero;
-    float vy;
-    float lim;
-    float k;
-    int hold = f->airborne;
+    float fall_speed;
+    float max_speed;
+    float friction;
+    int in_air = f->airborne;
 
     f->pos.x += f->move_velocity_x;
     f->pos.z += f->move_velocity_z;
     f->pos.x += f->velocity_x;
     f->pos.z += f->velocity_z;
-    vy = f->velocity_y;
-    lim = 0.999f;
+    fall_speed = f->velocity_y;
+    max_speed = FRICTION_LIMIT;
     zero = 0.0f;
     if (f->ringout_phase >= 1) {
         if (f->root_matrix->y < -1.0f) {
-            if (f->root_matrix->y < -5.0f) {
+            if (f->root_matrix->y < DEEP_FALL_HEIGHT) {
                 f->velocity_x = f->velocity_x * zero;
                 f->velocity_z = f->velocity_z * zero;
             } else {
                 if (g_match.fall_level != 0.0f) {
-                    if (vy > 0.0f) {
-                        if (vy > lim)
-                            vy = lim;
+                    if (fall_speed > 0.0f) {
+                        if (fall_speed > max_speed)
+                            fall_speed = max_speed;
                     } else {
-                        if (vy < -0.06f)
-                            vy = -0.06f;
+                        if (fall_speed < DEEP_FALL_SPEED)
+                            fall_speed = DEEP_FALL_SPEED;
                     }
-                    k = 0.8f;
+                    friction = GROUND_FRICTION;
                 } else {
-                    k = 0.95f;
+                    friction = AIR_FRICTION;
                 }
-                f->velocity_x = f->velocity_x * k;
-                f->velocity_z = f->velocity_z * k;
+                f->velocity_x = f->velocity_x * friction;
+                f->velocity_z = f->velocity_z * friction;
             }
         }
     } else {
-        if (vy > 0.0f) {
-            if (vy > lim)
-                vy = lim;
+        if (fall_speed > 0.0f) {
+            if (fall_speed > max_speed)
+                fall_speed = max_speed;
         } else {
-            if (vy < -0.6f)
-                vy = -0.6f;
+            if (fall_speed < FASTEST_FALL)
+                fall_speed = FASTEST_FALL;
         }
     }
-    f->pos.y += vy;
-    f->pos.y = f->pos.y < -30.0f ? -30.0f : f->pos.y;
-    if (f->reaction == -1 && !(f->air_flags & 0x100000)) {
+    f->pos.y += fall_speed;
+    f->pos.y = f->pos.y < LOWEST_POSITION ? LOWEST_POSITION : f->pos.y;
+    if (f->reaction == SC_REACTION_LAUNCHED && !(f->air_flags & AIR_FLAG_NO_LIFT)) {
         f->velocity_y -= f->gravity;
     } else {
-        k = fighter_load_ground_friction(f);
+        friction = fighter_load_ground_friction(f);
         switch (f->ringout_phase) {
-        case 2:
+        case SC_RINGOUT_FALLING:
             f->velocity_y -= f->gravity;
             fighter_set_airborne(f, -1);
-            hold = -1;
+            in_air = -1;
             break;
-        case 6:
+        case SC_RINGOUT_LANDED:
             f->velocity_y = zero;
-            f->velocity_x = f->velocity_x * k;
-            f->velocity_z = f->velocity_z * k;
+            f->velocity_x = f->velocity_x * friction;
+            f->velocity_z = f->velocity_z * friction;
             if (f->guard) {
-                f->move_velocity_x = f->move_velocity_x * k;
-                f->move_velocity_z = f->move_velocity_z * k;
+                f->move_velocity_x = f->move_velocity_x * friction;
+                f->move_velocity_z = f->move_velocity_z * friction;
             }
             fighter_set_airborne(f, 0);
-            hold = 0;
+            in_air = 0;
             break;
         default:
-            if (hold == 0) {
+            if (in_air == 0) {
                 if (f->lying) {
-                    f->velocity_x = f->velocity_x * k;
-                    f->velocity_z = f->velocity_z * k;
+                    f->velocity_x = f->velocity_x * friction;
+                    f->velocity_z = f->velocity_z * friction;
                 } else {
                     f->velocity_x = f->velocity_x * f->ground_friction;
                     f->velocity_z = f->velocity_z * f->ground_friction;
@@ -121,51 +139,51 @@ void fighter_integrate_position(Fighter *f)
             break;
         }
     }
-    if (hold) {
-        f->gravity += 0.001f;
+    if (in_air) {
+        f->gravity += GRAVITY_STEP;
         {
-            float a = f->gravity, b = f->gravity_limit;
-            f->gravity = b > a ? a : b;
+            float gravity = f->gravity, limit = f->gravity_limit;
+            f->gravity = limit > gravity ? gravity : limit;
         }
     } else
         f->gravity = zero;
-    if (g_match.rule == 8)
+    if (g_match.rule == SC_RULE_MISSION)
         mission_apply_drift(f);
 }
 
 void fighter_update_approach_delta(Fighter *obj)
 {
-    float s, c;
-    Vec4 v;
+    float sine, cosine;
+    Vec4 point;
     Fighter *opp = obj->opponent;
     Vec4 *p;
-    IntVec *q;
-    float x, z, d, t;
-    int ix, iz;
+    IntVec *int_vec;
+    float x, z, distance_now, change;
+    int last_x, last_z;
 
-    t = g_match.fighter_angle + (float)obj->side * 0.5f;
-    fsca((int)(t * 65536.0f), &s, &c);
-    v.x = obj->root_matrix->x + c * 5.0f;
-    v.z = obj->root_matrix->z + s * 5.0f;
-    v.y = 0.0f;
+    change = g_match.fighter_angle + (float)obj->side * 0.5f;
+    fsca((int)(change * SC_ANGLE_UNITS), &sine, &cosine);
+    point.x = obj->root_matrix->x + cosine * APPROACH_POINT_DISTANCE;
+    point.z = obj->root_matrix->z + sine * APPROACH_POINT_DISTANCE;
+    point.y = 0.0f;
     p = (Vec4 *)&opp->last_root_matrix->x;
-    x = p->x - v.x;
-    z = p->z - v.z;
-    d = sqrt(x * x + z * z);
-    q = (IntVec *)&opp->root_matrix->x;
-    ix = (float)q->x - v.x;
-    iz = (float)q->z - v.z;
-    t = sqrt((float)(ix * ix + iz * iz));
-    t -= d;
-    obj->approach_delta = t;
-    t = obj->smooth_approach_delta;
-    t += obj->approach_delta - t;
-    if (t > 0.0f) {
-        if (t < 0.016f)
-            t = 0.0f;
-    } else if (t > -0.016f)
-        t = 0.0f;
-    obj->smooth_approach_delta = t;
+    x = p->x - point.x;
+    z = p->z - point.z;
+    distance_now = sqrt(x * x + z * z);
+    int_vec = (IntVec *)&opp->root_matrix->x;
+    last_x = (float)int_vec->x - point.x;
+    last_z = (float)int_vec->z - point.z;
+    change = sqrt((float)(last_x * last_x + last_z * last_z));
+    change -= distance_now;
+    obj->approach_delta = change;
+    change = obj->smooth_approach_delta;
+    change += obj->approach_delta - change;
+    if (change > 0.0f) {
+        if (change < APPROACH_STEP)
+            change = 0.0f;
+    } else if (change > -APPROACH_STEP)
+        change = 0.0f;
+    obj->smooth_approach_delta = change;
 }
 
 void fighter_set_position(Fighter *f, float x, float y, float z, float angle)
@@ -196,30 +214,30 @@ void fighter_set_position(Fighter *f, float x, float y, float z, float angle)
 void fighter_set_pose_origin(Fighter *f, float x, float y, float z)
 {
     int i;
-    Mtx *m = (Mtx *)f->last_pose_matrices;
+    Mtx *bones = (Mtx *)f->last_pose_matrices;
 
     for (i = 0; i < 106u; i++) {
-        Mtx *n = m;
+        Mtx *bone = bones;
 
-        n->x = x;
-        n->y = y;
-        n->z = z;
+        bone->x = x;
+        bone->y = y;
+        bone->z = z;
     }
     f->opponent->tracked_x = x;
     f->opponent->tracked_y = y;
     f->opponent->tracked_z = z;
 }
 
-void fighter_place_opponent_ahead(Fighter *f, float r)
+void fighter_place_opponent_ahead(Fighter *f, float distance)
 {
-    float s, c, x, y, z;
-    Fighter *g = f->opponent;
+    float sine, cosine, x, y, z;
+    Fighter *opponent = f->opponent;
 
-    fsca((int)(f->angle * 65536.0f), &s, &c);
-    x = f->root_matrix->x + r * s;
-    z = f->root_matrix->z + r * c;
-    fighter_set_position(g, x, 1.7f, z, 0.0f);
-    fighter_set_pose_origin(g, x, 1.7f, z);
+    fsca((int)(f->angle * SC_ANGLE_UNITS), &sine, &cosine);
+    x = f->root_matrix->x + distance * sine;
+    z = f->root_matrix->z + distance * cosine;
+    fighter_set_position(opponent, x, STANDING_HIP_HEIGHT, z, 0.0f);
+    fighter_set_pose_origin(opponent, x, STANDING_HIP_HEIGHT, z);
 }
 
 void fighter_sync_position_from_pose(Fighter *f)

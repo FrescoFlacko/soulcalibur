@@ -27,17 +27,19 @@ typedef struct VqPage {
     unsigned short flags;
     struct VqPage *next;
 } VqPage;
-extern int KM_TEXTURE_ONE_BANK;          /* 1: all of texture memory is bank 0 */
-extern U32 KM_TEXTURE_BANK_SIZE;          /* bank size */
-extern U32 g_kmi_fb_bank0_base;          /* bank 0 base, size */
+extern int KM_TEXTURE_ONE_BANK; /* 1: all of texture memory is bank 0 */
+extern U32 KM_TEXTURE_BANK_SIZE; /* bank size */
+extern U32 g_kmi_fb_bank0_base; /* bank 0 base, size */
 extern U32 g_kmi_fb_bank0_size;
-extern U32 g_kmi_fb_bank1_base;          /* bank 1 base, size */
+extern U32 g_kmi_fb_bank1_base; /* bank 1 base, size */
 extern U32 g_kmi_fb_bank1_size;
 extern Bank kmi_fb_banks[2];
 extern VqPage *g_kmi_vq_page_list;
 extern Block kmi_fb_blocks[BLOCKS];
 extern volatile U32 kmiDeviceTextureMemorySize; /* texture memory size */
-typedef struct { char text[12]; } Text;
+typedef struct {
+    char text[12];
+} Text;
 extern const Text k_kmi_fb_section_hardware; /* "HARDWARE" */
 extern const Text k_kmi_fb_key_texture_16mb; /* "EnableTexture16MB" */
 extern int kmytex_FBFreeEntry;
@@ -45,9 +47,9 @@ extern int kmytex_FBAllocEntry;
 extern int kmytex_VQFreeEntry;
 /* the rest of the original file is over 4 KB away: SHC loads such a callee's
    address at each call, as these casts do */
-#define block_drop ((void (*)(Block *))&kmytex_FBFreeEntry)
+#define block_drop ((void (*)(Block *)) & kmytex_FBFreeEntry)
 #define block_take ((Block * (*)(void)) & kmytex_FBAllocEntry)
-#define vq_drop ((void (*)(VqPage *))&kmytex_VQFreeEntry)
+#define vq_drop ((void (*)(VqPage *)) & kmytex_VQFreeEntry)
 extern int kmiGetProfileInt(const char *section, const char *key, int missing);
 extern void kmiWriteRegister(int offset, U32 value);
 
@@ -103,7 +105,8 @@ U32 kmiFBinit(void)
     Block *block;
 
     if (KM_TEXTURE_ONE_BANK == 1) {
-        if (kmiGetProfileInt(k_kmi_fb_section_hardware.text, k_kmi_fb_key_texture_16mb.text, 0) == 1) {
+        if (kmiGetProfileInt(k_kmi_fb_section_hardware.text, k_kmi_fb_key_texture_16mb.text, 0) ==
+            1) {
             kmiDeviceTextureMemorySize = 0x1000000;
             KM_TEXTURE_BANK_SIZE = 0x1000000;
             g_kmi_fb_bank0_base = 0;

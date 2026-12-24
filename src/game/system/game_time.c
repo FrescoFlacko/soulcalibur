@@ -1,50 +1,51 @@
 /* @unit 8c01c240-8c01c3a0 -round=zero -speed */
+/* Round and lap times: ticks (4096 to a hundredth of a second) split into minutes, seconds and
+   hundredths. */
 #include "game/fighter.h"
 
 extern GameTime g_match_clock;
 extern int g_system_mode_time;
 
-void game_time_remove_whole_part(GameTime *t)
+void game_time_remove_whole_part(GameTime *game_time)
 {
-    t->ticks -= ((t->min * 60 + t->sec) * 100 + t->frac) << 12;
+    game_time->ticks -= ((game_time->min * 60 + game_time->sec) * 100 + game_time->frac) << 12;
 }
 
-void game_time_advance(GameTime *t, int n)
+void game_time_advance(GameTime *game_time, int frames)
 {
     register int v;
-    if (!t->overflow)
-        t->ticks += n * 6826;
-    if (t->ticks < 0) {
-        t->ticks = 0;
-        t->overflow = 1;
+    if (!game_time->overflow)
+        game_time->ticks += frames * 6826;
+    if (game_time->ticks < 0) {
+        game_time->ticks = 0;
+        game_time->overflow = 1;
     }
-    v = t->ticks;
-    if (t != (&g_match_clock)) {
-        t->min = v / 0x1770000;
-        v -= t->min * 0x1770000;
-        t->sec = v / 0x64000;
-        v -= t->sec * 0x64000;
-        t->frac = v / 4096;
+    v = game_time->ticks;
+    if (game_time != (&g_match_clock)) {
+        game_time->min = v / 0x1770000;
+        v -= game_time->min * 0x1770000;
+        game_time->sec = v / 0x64000;
+        v -= game_time->sec * 0x64000;
+        game_time->frac = v / 4096;
+    } else {
+        game_time->min = 0;
+        game_time->sec = v / 0x64000;
+        v -= game_time->sec * 0x64000;
+        game_time->frac = v / 4096;
     }
-    else
-    {
-        t->min = 0;
-        t->sec = v / 0x64000;
-        v -= t->sec * 0x64000;
-        t->frac = v / 4096;
-    }
-    if (t->min > 59) {
-        t->min = 59;
-        t->sec = 59;
-        t->frac = 99;
-        t->overflow = 1;
+    if (game_time->min > 59) {
+        game_time->min = 59;
+        game_time->sec = 59;
+        game_time->frac = 99;
+        game_time->overflow = 1;
     }
 }
 
-float mode_time_get_ramp(int start, int span) {
+float mode_time_get_ramp(int start, int span)
+{
     float x = (g_system_mode_time - start) + span;
     float y;
     if (x < 0.0f)
         return 0.0f;
-    return ((x / ((float) span)) < 1.0f) ? (x / ((float) span)) : (1.0f);
+    return ((x / ((float)span)) < 1.0f) ? (x / ((float)span)) : (1.0f);
 }

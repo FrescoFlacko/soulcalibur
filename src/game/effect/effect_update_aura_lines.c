@@ -1,20 +1,41 @@
 /* @unit 8c0b3810-8c0b3ce0 -round=zero -speed */
+/* Moves and draws the lines of an aura. */
 #include <machine.h>
 
-typedef struct { float x, y, z; union { float w; int time; } u; } Place;
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
+
+typedef struct {
+    float x, y, z;
+    union {
+        float w;
+        int time;
+    } u;
+} Place;
 
 typedef struct Node {
     struct Node *prev;
     struct Node *next;
-    Place *key;                     /* 0x08 */
-    Place place[2];                 /* 0x0C */
-} Node;                             /* 0x2C bytes */
+    Place *key; /* 0x08 */
+    Place place[2]; /* 0x0C */
+} Node; /* 0x2C bytes */
 
-typedef struct { float x, y, z; int count; } Source;
+typedef struct {
+    float x, y, z;
+    int count;
+} Source;
 
-typedef struct { float m[3][4]; float x, y, z, w; } Mtx;
+typedef struct {
+    float m[3][4];
+    float x, y, z, w;
+} Mtx;
 
-typedef struct { unsigned int v[2]; } Look;
+typedef struct {
+    unsigned int v[2];
+} Look;
 
 typedef struct Quad Quad;
 
@@ -23,14 +44,14 @@ typedef struct {
     Node *used;
     Node *tail;
     Node node[64];
-    char *player;                   /* 0xB0C */
-    Source *source;                 /* 0xB10 */
-    Mtx matrix;                     /* 0xB14 */
-    int still;                      /* 0xB54 */
-    int look;                       /* 0xB58 */
-    int count;                      /* 0xB5C */
-    int time;                       /* 0xB60 */
-    int active;                     /* 0xB64 */
+    char *player; /* 0xB0C */
+    Source *source; /* 0xB10 */
+    Mtx matrix; /* 0xB14 */
+    int still; /* 0xB54 */
+    int look; /* 0xB58 */
+    int count; /* 0xB5C */
+    int time; /* 0xB60 */
+    int active; /* 0xB64 */
 } Trails;
 
 extern int g_system_game_frame, g_system_paused, g_system_effects_alternate, g_system_tick_parity;
@@ -94,7 +115,7 @@ int effect_update_aura_lines(Trails *list)
             next->next = list->tail = spare;
             list->active++;
             list->count--;
-            slot = ((unsigned int) spare - (unsigned int) list->node) / sizeof(Node);
+            slot = ((unsigned int)spare - (unsigned int)list->node) / sizeof(Node);
             spare->key = &keys[slot];
             if (list->still) {
                 spare->place[0] = spare->place[1] = keys[slot];
@@ -113,10 +134,10 @@ int effect_update_aura_lines(Trails *list)
     work = &g_effect_scratch_matrix;
     math_mtx_mul(work, &g_view_matrix, matrix);
     point = g_effect_points;
-    ld_ext((float *) work);
-    start = (unsigned int *) (g_vertex_buffer_desc + 8);
-    *((unsigned int *) 0xFF000038) = (*((unsigned int *) 0xFF00003C) = *start >> 24);
-    quad = (Quad *) ((*start & 0x3FFFFFF) | 0xE0000000);
+    ld_ext((float *)work);
+    start = (unsigned int *)(g_vertex_buffer_desc + 8);
+    QACR0 = (QACR1 = *start >> 24);
+    quad = (Quad *)((*start & QUEUE_OFFSET) | STORE_QUEUE);
     node = list->used;
     while (node) {
         frame = g_system_game_frame;
@@ -156,23 +177,24 @@ int effect_update_aura_lines(Trails *list)
         now->u.time = look;
         look = last->u.time;
         last->u.w = 1.0f;
-        math_project_point(last, (Place *) ((int) point + 16));
+        math_project_point(last, (Place *)((int)point + 16));
         last->u.time = look;
         if (!list->look)
             look = key->u.time & 15;
         else
             look = list->look + (key->u.time & 1);
         look <<= 3;
-        look += (int) g_effect_hue_colors;
-        while (0) {} /* SHC regalloc barrier */
+        look += (int)g_effect_hue_colors;
+        while (0) {
+        } /* SHC regalloc barrier */
         quad = render_begin_color_strips(quad);
-        quad = render_draw_arrow_head(quad, point, point + 1, (Look *) look);
+        quad = render_draw_arrow_head(quad, point, point + 1, (Look *)look);
         node = node->next;
     }
-    if (!g_system_effects_alternate || (((int *) list)[-2] & 1) == g_system_tick_parity) {
-        unsigned int word = 0xFC000000;
+    if (!g_system_effects_alternate || (((int *)list)[-2] & 1) == g_system_tick_parity) {
+        unsigned int word = QUEUE_AREA;
 
-        *start = (word & *start) | ((unsigned int) quad & 0x3FFFFFF);
+        *start = (word & *start) | ((unsigned int)quad & QUEUE_OFFSET);
     }
     if (!g_system_paused) {
         list->time--;

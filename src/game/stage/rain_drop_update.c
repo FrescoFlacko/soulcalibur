@@ -1,5 +1,7 @@
 /* @unit 8c06b700-8c06bfc0 -round=zero -speed */
+/* A drop of rain and what it leaves where it lands. */
 #include "game/sh4_math.h"
+#include "game/sc_gameplay_defs.h"
 typedef struct Task {
     struct Task *next, *prev, *parent;
     char unk_0C[20];
@@ -69,80 +71,89 @@ extern void rain_splash_update(void), rain_body_splash_update(void), rain_ripple
 extern float rand_lfsr_unit(void);
 extern int ring_is_outside(float x, float z), rand(void);
 extern void task_destroy(Task *task, int how), render_project_points(Vec4 *from, Vec4 *to, int n, float scale);
-/* Starts a puff of dust where `at` is, turned as `way` says. */
+/* Starts a splash on the ground where `at` is, turned as `way` says. */
 void rain_spawn_ground_splash(Task *at, Vec3 *way)
 {
-    Task *saved = g_task_current, *t;
+    Task *saved = g_task_current, *task;
     Task *parent = at->parent;
-    Scene *s = (Scene *)(parent + 1);
+    Scene *scene = (Scene *)(parent + 1);
     Puff *p;
-    g_task_current = s->dust;
-    t = task_create(2, 1, rain_splash_update, k_task_name_rain_ground_splash);
-    if (t) {
-        p = (Puff *)(t + 1);
-        t->x = at->x;
-        t->y = at->y;
-        t->z = at->z;
-        t->w = 1.0f;
+    g_task_current = scene->dust;
+    task = task_create(SC_TASK_KIND_SPRITE_FACING, 1, rain_splash_update, k_task_name_rain_ground_splash);
+    if (task) {
+        p = (Puff *)(task + 1);
+        task->x = at->x;
+        task->y = at->y;
+        task->z = at->z;
+        task->w = 1.0f;
         p->u = p->v = 30.749997f;
         p->sx = p->sy = 1.0f;
-        if (t->y < 0.0f) p->sz = g_stage_effect_depth;
+        if (task->y < 0.0f) p->sz = g_stage_effect_depth;
         else p->sz = 1.0f;
         p->ta_list = 2;
         p->on_ground = 1;
         p->flip = rand_lfsr() & 1;
-        p->packet = s->packet;
-        p->texture = s->texture;
+        p->packet = scene->packet;
+        p->texture = scene->texture;
         p->turn = way->y;
     }
     g_task_current = saved;
 }
-/* Starts a ring where `at` is. */
+
+#define POINT_COUNT 3
+#define COLOR       0xffffff
+
+/* Starts a ripple where `at` is. */
 void rain_spawn_ripple(Task *at, Vec3 *way)
 {
-    Task *saved = g_task_current, *t;
-    Ring *r;
-    Scene *s = (Scene *)(at->parent + 1);
-    g_task_current = s->rings;
-    t = task_create(4, 1, rain_ripple_update, k_task_name_rain_ripple);
-    if (t) {
-        r = (Ring *)(t + 1);
-        t->x = at->x;
-        t->y = at->y;
-        t->z = at->z;
-        t->w = 1.0f;
-        r->phase = rand_lfsr_unit();
-        r->ta_list = 2;
-        r->rotation_mode = 1;
-        r->point_count = 3;
-        r->own_points = 1;
-        r->color = 0xffffff;
-        r->shape = g_rain_ripple_quad_points;
+    Task *saved = g_task_current, *task;
+    Ring *ring;
+    Scene *scene = (Scene *)(at->parent + 1);
+    g_task_current = scene->rings;
+    task = task_create(SC_TASK_KIND_FACE, 1, rain_ripple_update, k_task_name_rain_ripple);
+    if (task) {
+        ring = (Ring *)(task + 1);
+        task->x = at->x;
+        task->y = at->y;
+        task->z = at->z;
+        task->w = 1.0f;
+        ring->phase = rand_lfsr_unit();
+        ring->ta_list = 2;
+        ring->rotation_mode = 1;
+        ring->point_count = POINT_COUNT;
+        ring->own_points = 1;
+        ring->color = COLOR;
+        ring->shape = g_rain_ripple_quad_points;
     }
     g_task_current = saved;
 }
-/* Starts one of four splashes where `at` is, turned as `way` says. */
+
+#define TIME  15.99f
+#define WIDTH 0.2f
+#define FRAME 15
+
+/* Starts one of four splashes off a body where `at` is, turned as `way` says. */
 void rain_spawn_body_splash(Task *at, Vec3 *way)
 {
-    Task *saved = g_task_current, *t;
+    Task *saved = g_task_current, *task;
     Puff *p;
-    Scene *s = (Scene *)(at->parent + 1);
-    g_task_current = s->splashes;
-    t = task_create(2, 1, rain_body_splash_update, k_task_name_rain_body_splash);
-    if (t) {
-        p = (Puff *)(t + 1);
-        t->x = at->x;
-        t->y = at->y;
-        t->z = at->z;
-        t->w = 1.0f;
-        p->time = 15.99f;
+    Scene *scene = (Scene *)(at->parent + 1);
+    g_task_current = scene->splashes;
+    task = task_create(SC_TASK_KIND_SPRITE_FACING, 1, rain_body_splash_update, k_task_name_rain_body_splash);
+    if (task) {
+        p = (Puff *)(task + 1);
+        task->x = at->x;
+        task->y = at->y;
+        task->z = at->z;
+        task->w = 1.0f;
+        p->time = TIME;
         p->u = p->v = 13.529999f;
-        p->sx = p->sy = 0.2f;
-        if (t->y < 0.0f) p->sz = g_stage_effect_depth;
+        p->sx = p->sy = WIDTH;
+        if (task->y < 0.0f) p->sz = g_stage_effect_depth;
         else p->sz = 1.5f;
         p->ta_list = 2;
-        p->flip = rand_lfsr() & 3;
-        p->frame = 15;
+        p->flip = rand_lfsr() & SC_ROLL_4;
+        p->frame = FRAME;
         p->wide_uvs = 1;
         p->turn = way->y;
         p->texture = (int)g_smoke_puff_images;
@@ -197,6 +208,21 @@ static float over_length(float x, float y)
     FSRRA   FR7
     FMOV    FR7,FR0
 }
+
+#define STICK_HEIGHT 0.7f
+#define STICK_TOP    0.9f
+#define WIND_SHARE   0.005f
+#define SPEED_KEEP   0.98828125f
+#define SIDE_MOVE    0.125f
+#define FALL_MOVE    0.25f
+#define TAIL_SHARE   0.15f
+#define FULL_ALPHA_F 255.0f
+#define FLOOR_TOP    0.05f
+#define DEEPEST      (-0.94f)
+#define SPEED_Y_STEP_RANGE  0.07f
+#define SPEED_Y_STEP_OFFSET 0.03f
+#define ALPHA_MOST          68
+
 /* One drop of rain: moves it, ends it in a splash, or draws its streak. */
 void rain_drop_update(void)
 {
@@ -214,7 +240,7 @@ void rain_drop_update(void)
         kind = 0;
         scene = (Scene *)self->parent; scene = (Scene *)((Task *)scene + 1);
         reach = one;
-while (0) ; /* SHC regalloc barrier */
+        while (0) ; /* SHC regalloc barrier */
         i = 0;
         do {
             Bone *bones = g_fighter_model_bones[i].bones;
@@ -227,10 +253,11 @@ while (0) ; /* SHC regalloc barrier */
                     if (math_distance_3d(&bones[bone].x, &self->x) < hit->radius) {
 int above = (int)(self->y - (bones + bone)->y); int radius = (int)hit->radius; float h = above, r = radius;
 /* SHC regalloc barrier */
-if (0) h += one; if (h > r * 0.7f) { if (0) h *= 0.9f; if (h > r * 0.9f) kind = 3; else kind = 2; } else {
+                            if (0) h += one; if (h > r * STICK_HEIGHT) { if (0) h *= 0.9f; if (h > r *
+                                STICK_TOP) kind = 3; else kind = 2; } else {
                             kind = 1;
                         }
-if (0) one += 0.7f; /* SHC regalloc barrier */
+                        if (0) one += 0.7f; /* SHC regalloc barrier */
                         break;
                     }
                 }
@@ -241,7 +268,7 @@ if (0) one += 0.7f; /* SHC regalloc barrier */
                 }
             }
         } while (++i < 2);
-if (0) wind++; /* SHC regalloc barrier */
+        if (0) wind++; /* SHC regalloc barrier */
         { Vec4 *p;
         p = drop->trail; p[0].x = p[1].x;
         p = drop->trail; p[0].y = p[1].y;
@@ -253,20 +280,20 @@ if (0) wind++; /* SHC regalloc barrier */
         drop->trail[2].x = self->x;
         drop->trail[2].y = self->y;
         drop->trail[2].z = self->z;
-        drop->speed.x = (drop->speed.x + wind->x * 0.005f) * 0.98828125f;
+        drop->speed.x = (drop->speed.x + wind->x * WIND_SHARE) * SPEED_KEEP;
         if (0) self++; /* SHC regalloc barrier */
-    drop->speed.z = (drop->speed.z + wind->z * 0.005f) * 0.98828125f;
-        drop->speed.y += rand_lfsr_unit() * 0.07f - 0.03f;
-        self->x -= drop->speed.x * 0.125f;
-        self->y -= drop->speed.y * 0.25f;
-        self->z -= drop->speed.z * 0.125f;
+    drop->speed.z = (drop->speed.z + wind->z * WIND_SHARE) * SPEED_KEEP;
+        drop->speed.y += rand_lfsr_unit() * SPEED_Y_STEP_RANGE - SPEED_Y_STEP_OFFSET;
+        self->x -= drop->speed.x * SIDE_MOVE;
+        self->y -= drop->speed.y * FALL_MOVE;
+        self->z -= drop->speed.z * SIDE_MOVE;
         if (!drop->over_hole) {
-            if (self->y < 0.05f) {
+            if (self->y < FLOOR_TOP) {
                 if (ring_is_outside(self->x, self->z)) {
                     drop->over_hole = 1;
                 } else {
                     self->y = 0.0f;
-                    if (scene->fade < (rand() & 0x7fff) * 3.051851e-05f) {
+                    if (scene->fade < (rand() & SC_RAND_MAX) * SC_RAND_TO_UNIT) {
                         rain_spawn_ground_splash(self, (Vec3 *)drop);
                     } else {
                         rain_spawn_ripple(self, (Vec3 *)drop);
@@ -274,7 +301,7 @@ if (0) wind++; /* SHC regalloc barrier */
                     goto end;
                 }
             }
-        } else if (self->y < -0.94f) {
+        } else if (self->y < DEEPEST) {
             rain_spawn_ground_splash(self, (Vec3 *)drop);
         end:
             task_destroy(self, 0);
@@ -286,44 +313,86 @@ if (0) wind++; /* SHC regalloc barrier */
         if (project(&self->x, at)) return;
         if (at->z < 2.0f) {
             Vec4 *top = at + 1, *mid = at + 2, *left = at + 3, *right = at + 4;
-            float dx, dy, scale;
+            float delta_x, delta_y, scale;
             int alpha;
             unsigned char *index;
-            Vertex *v;
+            Vertex *vertex;
             top->x = drop->trail[0].x;
             top->y = drop->trail[0].y;
             top->z = drop->trail[0].z;
             top->w = one;
-            mid->x = self->x + (top->x - self->x) * 0.15f;
-            mid->y = self->y + (top->y - self->y) * 0.15f;
-            mid->z = self->z + (top->z - self->z) * 0.15f;
+            mid->x = self->x + (top->x - self->x) * TAIL_SHARE;
+            mid->y = self->y + (top->y - self->y) * TAIL_SHARE;
+            mid->z = self->z + (top->z - self->z) * TAIL_SHARE;
             if (0) left->x = 0.0f; /* SHC regalloc barrier */
             mid->w = one;
             render_project_points(top, top, 2, one);
             z = at->z;
-            dx = top->x - at->x;
-            if (0) dx += dx; /* SHC regalloc barrier */
-    dy = at->y - top->y;
-            scale = over_length(dy, dx) * (one += z * 1.1f);
-            dy *= scale;
-            dx *= scale;
-            left->x = mid->x + dy;
-            right->x = mid->x - dy;
-            left->y = mid->y + dx;
-            right->y = mid->y - dx;
+            delta_x = top->x - at->x;
+            if (0) delta_x += delta_x; /* SHC regalloc barrier */
+    delta_y = at->y - top->y;
+            scale = over_length(delta_y, delta_x) * (one += z * 1.1f);
+            delta_y *= scale;
+            delta_x *= scale;
+            left->x = mid->x + delta_y;
+            right->x = mid->x - delta_y;
+            left->y = mid->y + delta_x;
+            right->y = mid->y - delta_x;
             left->z = right->z = mid->z;
-            alpha = (int)(z * 255.0f + 33.0f);
-            if (alpha > 68) alpha = 68;
+            alpha = (int)(z * FULL_ALPHA_F + 33.0f);
+            if (alpha > ALPHA_MOST) alpha = ALPHA_MOST;
             drop->depth = at->z;
             index = g_rain_drop_strip_order;
-            v = g_task_sq_ptr;
+            vertex = g_task_sq_ptr;
             g_rain_drop_vertex_colors[2].b[3] = g_rain_drop_vertex_colors[3].b[3] = g_rain_drop_vertex_colors[4].b[3] = alpha;
             /* SHC regalloc barrier */
-            { int count; int n; Vec3Bits *p; count = 8; do { while (0) count += count; n = *index++; p = (Vec3Bits *)&at[n]; v->cmd = g_rain_drop_vertex_commands[n]; v->colour = *(int *)&g_rain_drop_vertex_colors[n]; ((Vec3Bits *)&v->at)->x = p->x; ((Vec3Bits *)&v->at)->y = p->y; ((Vec3Bits *)&v->at)->z = p->z; prefetch(v); v++;
-                n = *index++; p = (Vec3Bits *)&at[n]; v->cmd = g_rain_drop_vertex_commands[n]; v->colour = *(int *)&g_rain_drop_vertex_colors[n]; ((Vec3Bits *)&v->at)->x = p->x; ((Vec3Bits *)&v->at)->y = p->y; ((Vec3Bits *)&v->at)->z = p->z; prefetch(v); v++;
-                n = *index++; p = (Vec3Bits *)&at[n]; v->cmd = g_rain_drop_vertex_commands[n]; v->colour = *(int *)&g_rain_drop_vertex_colors[n]; ((Vec3Bits *)&v->at)->x = p->x; ((Vec3Bits *)&v->at)->y = p->y; ((Vec3Bits *)&v->at)->z = p->z; prefetch(v); v++;
-                n = *index++; p = (Vec3Bits *)&at[n]; v->cmd = g_rain_drop_vertex_commands[n]; v->colour = *(int *)&g_rain_drop_vertex_colors[n]; ((Vec3Bits *)&v->at)->x = p->x; ((Vec3Bits *)&v->at)->y = p->y; ((Vec3Bits *)&v->at)->z = p->z; prefetch(v); v++; count -= 4; } while (count); }
-            g_task_sq_ptr = v;
+            {
+                int count;
+                int n;
+                Vec3Bits *p;
+                count = 8;
+                do {
+                    while (0) count += count;
+                    n = *index++;
+                    p = (Vec3Bits *)&at[n];
+                    vertex->cmd = g_rain_drop_vertex_commands[n];
+                    vertex->colour = *(int *)&g_rain_drop_vertex_colors[n];
+                    ((Vec3Bits *)&vertex->at)->x = p->x;
+                    ((Vec3Bits *)&vertex->at)->y = p->y;
+                    ((Vec3Bits *)&vertex->at)->z = p->z;
+                    prefetch(vertex);
+                    vertex++;
+                n = *index++;
+                p = (Vec3Bits *)&at[n];
+                vertex->cmd = g_rain_drop_vertex_commands[n];
+                vertex->colour = *(int *)&g_rain_drop_vertex_colors[n];
+                ((Vec3Bits *)&vertex->at)->x = p->x;
+                ((Vec3Bits *)&vertex->at)->y = p->y;
+                ((Vec3Bits *)&vertex->at)->z = p->z;
+                prefetch(vertex);
+                vertex++;
+                n = *index++;
+                p = (Vec3Bits *)&at[n];
+                vertex->cmd = g_rain_drop_vertex_commands[n];
+                vertex->colour = *(int *)&g_rain_drop_vertex_colors[n];
+                ((Vec3Bits *)&vertex->at)->x = p->x;
+                ((Vec3Bits *)&vertex->at)->y = p->y;
+                ((Vec3Bits *)&vertex->at)->z = p->z;
+                prefetch(vertex);
+                vertex++;
+                n = *index++;
+                p = (Vec3Bits *)&at[n];
+                vertex->cmd = g_rain_drop_vertex_commands[n];
+                vertex->colour = *(int *)&g_rain_drop_vertex_colors[n];
+                ((Vec3Bits *)&vertex->at)->x = p->x;
+                ((Vec3Bits *)&vertex->at)->y = p->y;
+                ((Vec3Bits *)&vertex->at)->z = p->z;
+                prefetch(vertex);
+                vertex++;
+                count -= 4;
+            } while (count);
+        }
+            g_task_sq_ptr = vertex;
         }
     }
 }

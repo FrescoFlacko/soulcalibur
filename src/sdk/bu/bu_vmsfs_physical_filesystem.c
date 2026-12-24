@@ -89,8 +89,7 @@ void vmsfs_setword_little(void *buffer, long offset, unsigned short value);
 void vmsfs_dpf(char *format, ...);
 void vmsfs_setdevicetype(long byte_order);
 long vmsfs_init_work_new(long capacity, long enabled_drives, void *workspace);
-long vmsfs_init_work_normal(long capacity, long enabled_drives,
-                              void *workspace);
+long vmsfs_init_work_normal(long capacity, long enabled_drives, void *workspace);
 long vmsfs_resetwork(long drive);
 extern long buCapsFats[];
 extern long buCapsDirs[];
@@ -105,7 +104,9 @@ extern char dpf_buffer[512];
 void vmsfs_dpf(char *format, ...)
 {
     va_list arguments;
-    (void)((arguments)=(int)((char *) &(format)+sizeof(format))%4u?(char *) &(format)+sizeof(format)+(4u-(sizeof(format)%4u)):(char *) &(format)+sizeof(format));
+    (void)((arguments) = (int)((char *)&(format) + sizeof(format)) % 4u
+                             ? (char *)&(format) + sizeof(format) + (4u - (sizeof(format) % 4u))
+                             : (char *)&(format) + sizeof(format));
     vsprintf(dpf_buffer, format, arguments);
     if (g_vmsfs_print_func) {
         g_vmsfs_print_func(dpf_buffer);
@@ -178,8 +179,7 @@ long vmsfs_init_work_new(long capacity, long enabled_drives, void *workspace)
     return 0;
 }
 
-long vmsfs_init_work_normal(long capacity, long enabled_drives,
-                              void *workspace)
+long vmsfs_init_work_normal(long capacity, long enabled_drives, void *workspace)
 {
     long drive;
     unsigned char *cursor;
@@ -227,8 +227,7 @@ long vmsfs_init_work_normal(long capacity, long enabled_drives,
         record->guard = cursor;
         record->system_cache = cursor + 32;
         record->fat_cache = cursor + 512 + 32;
-        record->directory_cache =
-            cursor + ((fat_blocks + 1) * 512) + 32;
+        record->directory_cache = cursor + ((fat_blocks + 1) * 512) + 32;
         record->mounted = 0;
         record->connected = 0;
         record->system_capacity = 1;
@@ -292,8 +291,7 @@ long vmsfs_setwork(long drive, void *workspace, long size)
     default:
         return ((long)0xffffff00);
     }
-    needed =
-        ((fat_blocks + directory_blocks + 1) * 512) + 32;
+    needed = ((fat_blocks + directory_blocks + 1) * 512) + 32;
     if (needed > size) {
         return ((long)0xffffff00);
     }
@@ -307,8 +305,7 @@ long vmsfs_setwork(long drive, void *workspace, long size)
     record->guard = cursor;
     record->system_cache = cursor + 32;
     record->fat_cache = cursor + 512 + 32;
-    record->directory_cache =
-        cursor + ((fat_blocks + 1) * 512) + 32;
+    record->directory_cache = cursor + ((fat_blocks + 1) * 512) + 32;
     record->system_capacity = 1;
     record->fat_capacity = fat_blocks;
     record->directory_capacity = directory_blocks;

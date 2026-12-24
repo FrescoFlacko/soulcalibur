@@ -1,5 +1,7 @@
 /* @unit 8c035740-8c035800 -round=zero -speed */
+/* The title screen before the main menu; gives way after 300 frames. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
 
 extern System g_system;
 extern void game_reset_session(void);
@@ -14,12 +16,12 @@ void menu_title_start(void)
     game_reset_session();
     scroll_draw();
     switch (g_system.previous_main_mode) {
-    case 23:
-    case 55:
-        fade_start(7, 40);
+    case SC_MODE_ENBU:
+    case SC_MODE_COMMAND_DEMO:
+        fade_start(SC_FADE_FROM_WHITE, 40);
         break;
     default:
-        fade_start(5, 40);
+        fade_start(SC_FADE_FROM_BLACK, 40);
         break;
     }
 }

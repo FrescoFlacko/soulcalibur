@@ -1,4 +1,22 @@
 /* @unit 8c0e6880-8c0e6e60 -round=zero -speed */
+/* Character select: the large portrait and the light that crosses it. */
+#include "game/sc_ui_defs.h"
+
+#define PICTURE_WIDTH 238.0f
+#define PICTURE_HEIGHT 220.0f
+#define PICTURE_TSP 0x94B000ED
+#define MARKER_WIDTH 85.0f
+#define MARKER_HEIGHT 64.0f
+#define MARKER_TEXTURE_SIZE 128.0f
+#define MARKER_TSP 0x94B000E4
+#define BLINK_FRAMES 5
+#define MARKER_1P_PALETTE 784
+#define MARKER_2P_PALETTE 800
+#define PALETTE_COLORS 16
+#define FLARE_TSP 0x84B020ED
+#define FLARE_SIZE 2500.0f
+#define FLARE_VIEW_SCALE 756.0f
+
 typedef struct {
     float x, y;
     float w, h;
@@ -50,82 +68,86 @@ extern int g_select_portrait_texture_id;
 extern void render_rect_translucent_textured(TaRect *r);
 extern void render_draw_soft_edge_picture(SoftPicture *p);
 
-void select_draw_portrait(int n, int side, float x, float y, float scale)
+/* Draws a large portrait whose edges fade out, with an ornament over it. side is 1 or 2: it chooses the palette of
+ * the texture and in which corners the picture fades. */
+void select_draw_portrait(int texture_id, int side, float x, float y, float scale)
 {
-    SoftPicture p;
-    TaRect r;
-    Colors c;
-    TexEntry *t;
+    SoftPicture picture;
+    TaRect rect;
+    Colors colors;
+    TexEntry *texture;
 
-    c = g_select_portrait_colors;
-    x -= scale * 119.0f;
-    y -= scale * 110.0f;
-    t = &g_texture_table[n];
-    p.x = x;
-    p.y = y;
-    p.z = 0.4f;
-    p.w = scale * 238.0f;
-    p.h = scale * 220.0f;
-    p.u = 0.0f;
-    p.v = 0.0f;
-    p.du = 0.92968f;
-    p.dv = 0.85937f;
+    colors = g_select_portrait_colors;
+    x -= scale * (PICTURE_WIDTH / 2.0f);
+    y -= scale * (PICTURE_HEIGHT / 2.0f);
+    texture = &g_texture_table[texture_id];
+    picture.x = x;
+    picture.y = y;
+    picture.z = 0.4f;
+    picture.w = scale * PICTURE_WIDTH;
+    picture.h = scale * PICTURE_HEIGHT;
+    picture.u = 0.0f;
+    picture.v = 0.0f;
+    picture.du = 0.92968f;
+    picture.dv = 0.85937f;
     if (side == 1) {
-        p.light0_x = -0.3f;
-        p.light0_y = -0.3f;
-        p.light0_power = -1.6f;
-        p.light0_scale = 0.9f;
-        p.light1_x = 1.5f;
-        p.light1_y = 1.2f;
-        p.light1_power = -1.6f;
-        p.light1_scale = 0.9f;
+        /* Two lights with negative power darken opposite corners. */
+        picture.light0_x = -0.3f;
+        picture.light0_y = -0.3f;
+        picture.light0_power = -1.6f;
+        picture.light0_scale = 0.9f;
+        picture.light1_x = 1.5f;
+        picture.light1_y = 1.2f;
+        picture.light1_power = -1.6f;
+        picture.light1_scale = 0.9f;
     } else {
-        p.light0_x = 1.3f;
-        p.light0_y = -0.3f;
-        p.light0_power = -1.6f;
-        p.light0_scale = 0.9f;
-        p.light1_x = -0.5f;
-        p.light1_y = 1.2f;
-        p.light1_power = -1.6f;
-        p.light1_scale = 0.9f;
+        picture.light0_x = 1.3f;
+        picture.light0_y = -0.3f;
+        picture.light0_power = -1.6f;
+        picture.light0_scale = 0.9f;
+        picture.light1_x = -0.5f;
+        picture.light1_y = 1.2f;
+        picture.light1_power = -1.6f;
+        picture.light1_scale = 0.9f;
     }
-    p.base_alpha = 3.7f;
-    p.min_alpha = 0.7f;
-    p.max_alpha = 1.0f;
-    p.tsp = 0x94B000ED;
-    p.tcw = TEX_ADDR(t) | side * 16 << 21;
-    render_draw_soft_edge_picture(&p);
-    r.u = 0.0f;
-    r.v = 0.0f;
-    r.color = c.c;
-    r.x = x + -31.0f;
-    r.y = y + -16.0f;
-    r.z = 0.41f;
-    r.w = 256.0f;
-    r.h = 64.0f;
-    r.du = 1.0f;
-    r.dv = 0.25f;
-    t = &g_texture_table[g_select_portrait_texture_id];
-    r.tsp = 0x94B000ED;
-    r.tcw = TEX_ADDR(t) | 0x06000000;
-    render_rect_translucent_textured(&r);
-    r.y += 192;
-    r.v = 0.75f;
-    render_rect_translucent_textured(&r);
-    r.y -= 128.0f;
-    r.w = 64.0f;
-    r.h = 128.0f;
-    r.v = 0.25f;
-    r.du = 0.25f;
-    r.dv = 0.5f;
-    render_rect_translucent_textured(&r);
-    r.x += 256.0f;
-    r.y -= 64.0f;
-    r.u = 0.25f;
-    render_rect_translucent_textured(&r);
-    r.y += 128.0f;
-    r.u = 0.5f;
-    render_rect_translucent_textured(&r);
+    picture.base_alpha = 3.7f;
+    picture.min_alpha = 0.7f;
+    picture.max_alpha = 1.0f;
+    picture.tsp = PICTURE_TSP;
+    picture.tcw = TEX_ADDR(texture) | side * 16 << 21;
+    render_draw_soft_edge_picture(&picture);
+    /* The ornament: five pieces of one texture round the portrait. */
+    rect.u = 0.0f;
+    rect.v = 0.0f;
+    rect.color = colors.c;
+    rect.x = x + -31.0f;
+    rect.y = y + -16.0f;
+    rect.z = 0.41f;
+    rect.w = 256.0f;
+    rect.h = 64.0f;
+    rect.du = 1.0f;
+    rect.dv = 0.25f;
+    texture = &g_texture_table[g_select_portrait_texture_id];
+    rect.tsp = PICTURE_TSP;
+    rect.tcw = TEX_ADDR(texture) | 0x06000000;
+    render_rect_translucent_textured(&rect);
+    rect.y += 192;
+    rect.v = 0.75f;
+    render_rect_translucent_textured(&rect);
+    rect.y -= 128.0f;
+    rect.w = 64.0f;
+    rect.h = 128.0f;
+    rect.v = 0.25f;
+    rect.du = 0.25f;
+    rect.dv = 0.5f;
+    render_rect_translucent_textured(&rect);
+    rect.x += 256.0f;
+    rect.y -= 64.0f;
+    rect.u = 0.25f;
+    render_rect_translucent_textured(&rect);
+    rect.y += 128.0f;
+    rect.u = 0.5f;
+    render_rect_translucent_textured(&rect);
 }
 
 typedef struct {
@@ -171,66 +193,67 @@ extern const SideOffset g_select_player_marker_y_offsets;
 extern TexEntry g_effect_glow_texture;
 extern void palette_load(char *p, int a, int b, int c);
 
-void select_draw_player_marker(PlayerMarker *p) {
-    int n;
-    TaRect r;
-    SideColors c;
-    register unsigned int *pc = (unsigned int *)&c;
-    SideFlags f;
-    unsigned int *pf;
-    float o[2];
-    register TexEntry *t;
+void select_draw_player_marker(PlayerMarker *marker)
+{
+    int blink_frame;
+    TaRect rect;
+    SideColors colors;
+    register unsigned int *side_color = (unsigned int *)&colors;
+    SideFlags flags;
+    unsigned int *side_palette;
+    float offsets[2];
+    register TexEntry *entry;
 
-    c = g_select_player_marker_colors;
-    t = &g_texture_table[g_mode_work.tex[p->side]];
-    pf = (unsigned int *)&f;
-    f = g_select_player_marker_palettes;
-    *(SideOffset *)o = g_select_player_marker_y_offsets;
-    r.x = p->x + -42.0f;
-    r.y = p->y + o[p->side];
-    r.z = p->z;
-    r.w = 85.0f;
-    r.h = 64.0f;
-    r.u = 0.0f;
-    r.v = 0.0f;
-    r.du = r.w / 128.0f;
-    r.dv = r.h / 128.0f;
-    r.color = pc + p->side * 4;
-    r.tsp = 0x94B000E4;
-    r.tcw = TEX_ADDR(t) | pf[p->side] << 21;
-    render_rect_translucent_textured(&r);
-    n = (int)(g_mode_work.frame >> 1) % 5;
-    palette_load(g_mode_work.palette[0][n], 784, 16, 0);
-    palette_load(g_mode_work.palette[1][n], 800, 16, 0);
+    colors = g_select_player_marker_colors;
+    entry = &g_texture_table[g_mode_work.tex[marker->side]];
+    side_palette = (unsigned int *)&flags;
+    flags = g_select_player_marker_palettes;
+    *(SideOffset *)offsets = g_select_player_marker_y_offsets;
+    rect.x = marker->x + -42.0f;
+    rect.y = marker->y + offsets[marker->side];
+    rect.z = marker->z;
+    rect.w = MARKER_WIDTH;
+    rect.h = MARKER_HEIGHT;
+    rect.u = 0.0f;
+    rect.v = 0.0f;
+    rect.du = rect.w / MARKER_TEXTURE_SIZE;
+    rect.dv = rect.h / MARKER_TEXTURE_SIZE;
+    rect.color = side_color + marker->side * 4;
+    rect.tsp = MARKER_TSP;
+    rect.tcw = TEX_ADDR(entry) | side_palette[marker->side] << 21;
+    render_rect_translucent_textured(&rect);
+    blink_frame = (int)(g_mode_work.frame >> 1) % BLINK_FRAMES;
+    palette_load(g_mode_work.palette[0][blink_frame], MARKER_1P_PALETTE, PALETTE_COLORS, 0);
+    palette_load(g_mode_work.palette[1][blink_frame], MARKER_2P_PALETTE, PALETTE_COLORS, 0);
 }
 
-void select_draw_light_flare(Vec3 *p, int alpha)
+void select_draw_light_flare(Vec3 *light, int alpha)
 {
-    TaRect q;
+    TaRect rect;
     float iz, s, x, y;
-    Color c[4];
-    TexEntry *t;
+    Color corner_color[4];
+    TexEntry *entry;
 
-    c[0].w = c[1].w = c[2].w = c[3].w = -1;
-    c[0].c.a = c[1].c.a = c[2].c.a = c[3].c.a = alpha;
-    if (p->z > 0.0f) {
-        iz = 1.0f / p->z;
-        s = 756.0f * iz;
-        x = 320.0f + p->x * s;
-        y = 240.0f + p->y * s;
+    corner_color[0].w = corner_color[1].w = corner_color[2].w = corner_color[3].w = -1;
+    corner_color[0].c.a = corner_color[1].c.a = corner_color[2].c.a = corner_color[3].c.a = alpha;
+    if (light->z > 0.0f) {
+        iz = 1.0f / light->z;
+        s = FLARE_VIEW_SCALE * iz;
+        x = SC_SCREEN_CENTER_X + light->x * s;
+        y = SC_SCREEN_CENTER_Y + light->y * s;
     }
-    q.x = x;
-    q.y = y;
-    q.z = iz;
-    q.w = iz * 2500.0f;
-    q.h = iz * 2500.0f;
-    q.u = 0.25f;
-    q.v = 0.25f;
-    q.du = 0.125f;
-    q.dv = 0.125f;
-    q.color = (unsigned int *)c;
-    t = &g_effect_glow_texture;
-    q.tsp = 0x84B020ED;
-    q.tcw = TEX_ADDR(t) | 0xE00000;
-    render_rect_translucent_textured(&q);
+    rect.x = x;
+    rect.y = y;
+    rect.z = iz;
+    rect.w = iz * FLARE_SIZE;
+    rect.h = iz * FLARE_SIZE;
+    rect.u = 0.25f;
+    rect.v = 0.25f;
+    rect.du = 0.125f;
+    rect.dv = 0.125f;
+    rect.color = (unsigned int *)corner_color;
+    entry = &g_effect_glow_texture;
+    rect.tsp = FLARE_TSP;
+    rect.tcw = TEX_ADDR(entry) | 0xE00000;
+    render_rect_translucent_textured(&rect);
 }

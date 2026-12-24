@@ -1,4 +1,6 @@
 /* @unit 8c0f29c0-8c0f2d80 -round=zero -speed */
+/* The checkered background that scrolls behind the menus. */
+#include "game/sc_ui_defs.h"
 typedef struct {
     int unk_00;
     int unk_04;
@@ -30,37 +32,37 @@ extern void palette_load(char *p, int a, int b, int c);
 extern void texture_alloc_surface_at(TexEntry *t, int w, int h, int fmt, int addr);
 extern void kmLoadTexture(TexEntry *t, char *data, int a, int b);
 
-void menu_init_checker_background(int x, int y, int bank, int arg)
+void menu_init_checker_background(int x, int y, int bank, int color)
 {
     int i, j;
-    int n;
-    int m;
-    char *a, *b;
+    int tile_b;
+    int tile_a;
+    char *image_a, *image_b;
 
     scroll_reset();
-    a = g_menu_checker_image_a;
-    b = g_menu_checker_image_b;
-    palette_load(a + 20, bank * 16, 16, 0);
-    texture_alloc_surface_at(&g_scroll_plane.tex[150], 64, 64, 1280, 0);
-    texture_alloc_surface_at(&g_scroll_plane.tex[151], 64, 64, 1280, 2048);
-    kmLoadTexture(&g_scroll_plane.tex[150], a + 64, 0, 0);
-    kmLoadTexture(&g_scroll_plane.tex[151], b + 64, 0, 0);
+    image_a = g_menu_checker_image_a;
+    image_b = g_menu_checker_image_b;
+    palette_load(image_a + 20, bank * 16, 16, 0);
+    texture_alloc_surface_at(&g_scroll_plane.tex[150], 64, 64, SC_TEXTURE_PALETTE_4BIT, 0);
+    texture_alloc_surface_at(&g_scroll_plane.tex[151], 64, 64, SC_TEXTURE_PALETTE_4BIT, 2048);
+    kmLoadTexture(&g_scroll_plane.tex[150], image_a + 64, 0, 0);
+    kmLoadTexture(&g_scroll_plane.tex[151], image_b + 64, 0, 0);
     g_scroll_plane.tex[150].unk_30 = 27;
     g_scroll_plane.tex[151].unk_30 = 27;
-    n = 151;
-    m = n - 1;
+    tile_b = 151;
+    tile_a = tile_b - 1;
     for (i = 0; i < 16; i++) {
         for (j = 0; j < 16; j += 4) {
             if (i % 2 == 0) {
-                *(g_scroll_plane.pix[i] + j + 0) = m;
-                g_scroll_plane.pix[i][j + 1] = n;
+                *(g_scroll_plane.pix[i] + j + 0) = tile_a;
+                g_scroll_plane.pix[i][j + 1] = tile_b;
                 g_scroll_plane.pix[i][j + 2] = 255;
                 g_scroll_plane.pix[i][j + 3] = 255;
             } else {
                 *(g_scroll_plane.pix[i] + j + 0) = 255;
                 g_scroll_plane.pix[i][j + 1] = 255;
-                g_scroll_plane.pix[i][j + 2] = m;
-                g_scroll_plane.pix[i][j + 3] = n;
+                g_scroll_plane.pix[i][j + 2] = tile_a;
+                g_scroll_plane.pix[i][j + 3] = tile_b;
             }
         }
     }
@@ -68,7 +70,7 @@ void menu_init_checker_background(int x, int y, int bank, int arg)
     g_scroll_plane.speed_y = -1.0f;
     g_scroll_plane.unk_04 = 1;
     g_scroll_plane.unk_06 = 2;
-    g_scroll_plane.color = arg;
+    g_scroll_plane.color = color;
     g_scroll_plane.tex[150].format = (g_scroll_plane.tex[150].format & 0xF81FFFFF) + (bank << 21);
     g_scroll_plane.tex[151].format = (g_scroll_plane.tex[151].format & 0xF81FFFFF) + (bank << 21);
 }

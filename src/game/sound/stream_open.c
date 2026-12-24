@@ -1,5 +1,7 @@
 /* @unit 8c0a8600-8c0a8a80 -round=zero -speed */
+/* Opens sound streams and finds the format of their files. */
 #include "game/stream.h"
+#include "game/sc_ui_defs.h"
 
 extern void sdMemBlkCreate(void *block);
 extern int sdSndMemGetBankStat(int kind, int bank, int *address, int *size);
@@ -15,52 +17,53 @@ extern void gdFsEntryRdEndFunc(void *file, void (*func)(int arg), int arg);
 extern void gdFsGetFileSize(void *file, int *size);
 extern void file_queue_advance(int unused);
 
-int stream_open(Stream *s, int *banks, char **buffers, int channels)
+int stream_open(Stream *stream, int *banks, char **buffers, int channels)
 {
     int i, result;
 
-    if (s == 0)
+    if (stream == 0)
         return 1;
-    if (s->state == 0)
+    if (stream->state == SC_STREAM_FREE)
         return 3;
     if (channels > 2)
         channels = 2;
     for (i = 0; i < channels; i++) {
-        sdMemBlkCreate(&s->channel[i].block);
-        result = sdSndMemGetBankStat(0x52535053, *banks, &s->channel[i].bank_address, &s->channel[i].bank_size);
+        sdMemBlkCreate(&stream->channel[i].block);
+        result = sdSndMemGetBankStat(0x52535053, *banks, &stream->channel[i].bank_address,
+                                     &stream->channel[i].bank_size);
         if (result == 0x9000001)
             return 4;
-        if (s->channel[i].bank_size != s->channel[0].bank_size)
+        if (stream->channel[i].bank_size != stream->channel[0].bank_size)
             return 5;
-        s->channel[i].id = *banks++;
-        s->channel[i].buffer = buffers[i];
+        stream->channel[i].id = *banks++;
+        stream->channel[i].buffer = buffers[i];
     }
     if (channels == 1) {
-        result = sdPstmOpenPort(&s->port, 1, s->channel[0].id);
-        if (s->port == 0)
+        result = sdPstmOpenPort(&stream->port, 1, stream->channel[0].id);
+        if (stream->port == 0)
             return result;
     } else if (channels == 2) {
-        result = sdPstmOpenPort(&s->port, 2, s->channel[0].id, s->channel[1].id);
-        if (s->port == 0)
+        result = sdPstmOpenPort(&stream->port, 2, stream->channel[0].id, stream->channel[1].id);
+        if (stream->port == 0)
             return result;
     } else
         return 2;
-    sdPstmSetUseCh(s->port, channels);
-    sdPstmSetBaseVol(s->port, s->volume);
-    s->state = 2;
-    s->allocated = 0;
-    s->channels = channels;
+    sdPstmSetUseCh(stream->port, channels);
+    sdPstmSetBaseVol(stream->port, stream->volume);
+    stream->state = SC_STREAM_OPEN;
+    stream->allocated = 0;
+    stream->channels = channels;
     return 0;
 }
 
-int stream_set_format(Stream *s, int rate, int bits)
+int stream_set_format(Stream *stream, int rate, int bits)
 {
     int octaves, octave;
     float speed, ratio;
 
-    if (s == 0)
+    if (stream == 0)
         return 1;
-    if (s->state == 0)
+    if (stream->state == SC_STREAM_FREE)
         return 3;
     speed = rate;
     ratio = speed / 44100.0f;
@@ -75,19 +78,22 @@ int stream_set_format(Stream *s, int rate, int bits)
         octave = -2;
     else if (octaves >= -3)
         octave = -3;
-    s->pitch = powf(2.0f, (float)-octave) * speed * 1024.0f / 44100.0f - 1024.0f;
-    s->pitch += octave << 11;
+    stream->pitch = powf(2.0f, (float)-octave) * speed * 1024.0f / 44100.0f - 1024.0f;
+    stream->pitch += octave << 11;
     if (bits == 4 || bits == 8 || bits == 16)
-        s->bits = bits;
+        stream->bits = bits;
     else
         return 6;
-    s->rate = rate;
-    s->volume = 104;
-    s->block_size = 0x4000;
+    stream->rate = rate;
+    stream->volume = 104;
+    stream->block_size = 0x4000;
     return 0;
 }
 
-int stream_open_files(Stream *s, char **names, int start, int end, int offset)
+/* Opens the one or two files of a stream, one per channel, and works out the size and the loop. start and end are
+ * the loop points in samples; a loop under 16 KB plays the whole file once. offset is where to begin. Returns 0, 1
+ * without a stream, 3 if it is not ready, or 19 if no file opened. */
+int stream_open_files(Stream *stream, char **names, int start, int end, int offset)
 {
     int i;
     int bits;
@@ -95,17 +101,17 @@ int stream_open_files(Stream *s, char **names, int start, int end, int offset)
     void *file;
     float seconds;
 
-    if (s == 0)
+    if (stream == 0)
         return 1;
-    if (s->state == 0)
+    if (stream->state == SC_STREAM_FREE)
         return 3;
-    for (i = 0; *names; ) {
-        file = s->channel[i].file;
+    for (i = 0; *names;) {
+        file = stream->channel[i].file;
         if (file)
             gdFsClose(file);
         if ((file = gdFsOpen(*names++, 0)) != 0) {
             gdFsGetFileSize(file, &size);
-            s->channel[i].file = file;
+            stream->channel[i].file = file;
             gdFsEntryRdEndFunc(file, file_queue_advance, 0);
             i++;
             if (i >= 2)
@@ -115,41 +121,43 @@ int stream_open_files(Stream *s, char **names, int start, int end, int offset)
     if (i == 0)
         return 19;
     size &= ~31;
-    s->size = size;
-    s->channels = i;
+    stream->size = size;
+    stream->channels = i;
     if (i == 1)
-        sdPstmSetPan(s->port, s->channel[0].id, 0, 0);
+        sdPstmSetPan(stream->port, stream->channel[0].id, 0, 0);
     else {
-        sdPstmSetPan(s->port, s->channel[0].id, -127, 0);
-        sdPstmSetPan(s->port, s->channel[1].id, 127, 0);
+        sdPstmSetPan(stream->port, stream->channel[0].id, -127, 0);
+        sdPstmSetPan(stream->port, stream->channel[1].id, 127, 0);
     }
-    bits = s->bits;
+    /* The loop points in bytes. */
+    bits = stream->bits;
     start = start * bits / 8;
     start &= ~31;
     end = end * bits / 8 & ~31;
     if (start >= 0 && end - start >= 0x4000) {
-        s->loop = 1;
+        stream->loop = 1;
         if (start > size)
             start = 0;
         if (end > size)
             end = size;
     } else {
-        s->loop = 0;
+        stream->loop = 0;
         start = 0;
         end = size;
     }
-    s->start = start;
-    s->end = end;
-    s->loop_start = start;
-    s->loop_end = end;
+    stream->start = start;
+    stream->end = end;
+    stream->loop_start = start;
+    stream->loop_end = end;
     size = size * 8 / bits;
     size &= ~31;
-    s->samples = size;
+    /* The length in samples and in ticks of the timer (0.28 ms). */
+    stream->samples = size;
     seconds = size;
-    seconds /= s->rate;
+    seconds /= stream->rate;
     seconds += 0.017f;
     seconds /= 0.00028f;
-    s->length = (int)seconds;
-    s->offset = offset;
+    stream->length = (int)seconds;
+    stream->offset = offset;
     return 0;
 }

@@ -1,5 +1,7 @@
 /* @unit 8c0f2d80-8c0f2e80 -round=zero -speed */
+/* The green menu background that slowly changes its shade. */
 #include "game/raw_access.h"
+#include "game/sc_ui_defs.h"
 
 typedef union {
     unsigned int w;
@@ -18,34 +20,35 @@ extern int g_system_tick;
 extern Box g_menu_background_box;
 extern void render_gradient_box(Box *box, unsigned int *color, int a, int b);
 
-void menu_draw_green_background(void) {
-    unsigned char n;
-    float s, c;
-    float b, a;
-    Color col[4];
+void menu_draw_green_background(void)
+{
+    unsigned char channel;
+    float sine, cosine;
+    float size_cosine, size_sine;
+    Color colors[4];
 
-    col[0].w = 0xFF08100C;
-    col[1].w = 0xFF102010;
-    col[2].w = 0xFF104030;
-    col[3].w = 0xFF196D5F;
+    colors[0].w = 0xFF08100C;
+    colors[1].w = 0xFF102010;
+    colors[2].w = 0xFF104030;
+    colors[3].w = 0xFF196D5F;
 
-    _builtin_fsca(50 * g_system_tick, &s, &c);
-    a = _builtin_fabsf(s);
-    b = _builtin_fabsf(c);
+    _builtin_fsca(50 * g_system_tick, &sine, &cosine);
+    size_sine = _builtin_fabsf(sine);
+    size_cosine = _builtin_fabsf(cosine);
 
-    n = 16.0f + a * 9.0f;
-    col[2].c.r = n;
-    n = 64.0f + a * 45.0f;
-    col[2].c.g = n;
-    n = 48.0f + a * 47.0f;
-    col[2].c.b = n;
+    channel = 16.0f + size_sine * 9.0f;
+    colors[2].c.r = channel;
+    channel = 64.0f + size_sine * 45.0f;
+    colors[2].c.g = channel;
+    channel = 48.0f + size_sine * 47.0f;
+    colors[2].c.b = channel;
 
-    n = 16.0f + b * 9.0f;
-    col[3].c.r = n;
-    n = 64.0f + b * 45.0f;
-    col[3].c.g = n;
-    n = 48.0f + b * 47.0f;
-    col[3].c.b = n;
+    channel = 16.0f + size_cosine * 9.0f;
+    colors[3].c.r = channel;
+    channel = 64.0f + size_cosine * 45.0f;
+    colors[3].c.g = channel;
+    channel = 48.0f + size_cosine * 47.0f;
+    colors[3].c.b = channel;
 
-    render_gradient_box(&g_menu_background_box, (unsigned int *)col, 0, 0);
+    render_gradient_box(&g_menu_background_box, (unsigned int *)colors, SC_LIST_OPAQUE, 0);
 }

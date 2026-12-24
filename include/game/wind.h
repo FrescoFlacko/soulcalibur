@@ -1,17 +1,20 @@
-#ifndef GAME_MATCHED_BAND2_SCATTER_H
-#define GAME_MATCHED_BAND2_SCATTER_H
+#ifndef GAME_WIND_H
+#define GAME_WIND_H
 
 /* The block at 8C26D128: a direction or a drift speed, and random phases for the layers that use it. */
 #include "game/sh4_math.h"
 
 typedef struct {
-    int kind;                   /* 0-3: which of the fields below are used */
+    int kind; /* 0-3: which of the fields below are used */
     float angle;
     float dist;
     char strength[0x10];
     union {
         int start[3];
-        struct { int pad[2]; Vec3 dir; } d;
+        struct {
+            int pad[2];
+            Vec3 dir;
+        } d;
     } u;
     float weight;
     Vec3 speed;
@@ -24,10 +27,10 @@ typedef struct {
 extern Scatter g_wind_state;
 
 extern int rand(void);
-extern int rand_lfsr(void);              /* another random number */
-extern float math_vec3_length(Vec3 *v);         /* normalises, returns the length */
+extern int rand_lfsr(void); /* another random number */
+extern float math_vec3_length(Vec3 *v); /* normalises, returns the length */
 extern float math_atan2_turns(float y, float x);
 extern float math_floor(float x);
-extern float rand_lfsr_unit(void);            /* random, 0 to 1 */
+extern float rand_lfsr_unit(void); /* random, 0 to 1 */
 
 #endif

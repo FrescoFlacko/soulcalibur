@@ -30,16 +30,12 @@ typedef struct {
     unsigned long se;
 } KDS_VIBRATIONINFO;
 const KDS_DEVICEINFO *kdGetDeviceInfo(long device);
-long kdSetBlockWrite(long device, long func, long pt, long phase,
-                       long block, const void *src, long size);
-long kdDevGetVibrationInfo(KDS_VIBRATIONINFO *sinfo,
-                             const KDS_DEVICEINFO *info);
-typedef void (*KD_CALLBACK)(long device, long seqno, KDS_DEVICE *dev,
-                            KDS_DEVICEINFO *info);
-long kdSetSetCondition(long device, long func, const void *buf,
-                         long size);
-long kdSetGetMediaInfoEx(long device, long func, long pt,
-                           KD_CALLBACK cbfunc);
+long kdSetBlockWrite(long device, long func, long pt, long phase, long block, const void *src,
+                     long size);
+long kdDevGetVibrationInfo(KDS_VIBRATIONINFO *sinfo, const KDS_DEVICEINFO *info);
+typedef void (*KD_CALLBACK)(long device, long seqno, KDS_DEVICE *dev, KDS_DEVICEINFO *info);
+long kdSetSetCondition(long device, long func, const void *buf, long size);
+long kdSetGetMediaInfoEx(long device, long func, long pt, KD_CALLBACK cbfunc);
 typedef struct {
     unsigned char unit;
     unsigned char flag;
@@ -63,8 +59,8 @@ typedef struct {
     unsigned char max_freq;
 } PDS_VIBUNITINFO;
 typedef long (*PD_VIBCALLBACK)(long stat, unsigned long param);
-typedef long (*PD_VIBENUMUNITCALLBACK)(unsigned long unit, long stat,
-                                         PDS_VIBUNITINFO *info, unsigned long param);
+typedef long (*PD_VIBENUMUNITCALLBACK)(unsigned long unit, long stat, PDS_VIBUNITINFO *info,
+                                       unsigned long param);
 struct vib_media_info {
     unsigned long header;
     unsigned long function;
@@ -79,13 +75,10 @@ struct vib_port {
     unsigned long unit;
     PDS_VIBINFO info;
 };
-long pdVibSetUnitInfo(long device, long seqno, const KDS_DEVICE *dev,
-                        const KDS_DEVICEINFO *info, PDS_VIBUNITINFO *unit_info,
-                        unsigned long *unit);
-void pdVibGetUnitInfoCallback(long device, long seqno, KDS_DEVICE *dev,
-                              KDS_DEVICEINFO *info);
-void pdVibEnumUnitCallback(long device, long seqno, KDS_DEVICE *dev,
-                           KDS_DEVICEINFO *info);
+long pdVibSetUnitInfo(long device, long seqno, const KDS_DEVICE *dev, const KDS_DEVICEINFO *info,
+                      PDS_VIBUNITINFO *unit_info, unsigned long *unit);
+void pdVibGetUnitInfoCallback(long device, long seqno, KDS_DEVICE *dev, KDS_DEVICEINFO *info);
+void pdVibEnumUnitCallback(long device, long seqno, KDS_DEVICE *dev, KDS_DEVICEINFO *info);
 extern struct vib_port pdgVib[24];
 extern const unsigned char k_pd_vib_parent_ports[24]; /* vib_root_ports */
 extern const unsigned char k_pd_vib_directions[4 * 4]; /* vib_directions */
@@ -97,7 +90,8 @@ long pdVibIsReady(unsigned long port)
     return (info->function & 0x00000100) ? 1 : 0;
 }
 
-long pdVibSetStopTime(unsigned long port, unsigned char *unit, unsigned char *time, unsigned long num)
+long pdVibSetStopTime(unsigned long port, unsigned char *unit, unsigned char *time,
+                      unsigned long num)
 {
     unsigned long block[5];
     unsigned char *to;
@@ -185,15 +179,13 @@ long pdVibGetInfo(unsigned long port, PDS_VIBINFO *info)
     return 0;
 }
 
-long pdVibSetUnitInfo(long device, long seqno, const KDS_DEVICE *dev,
-                        const KDS_DEVICEINFO *info, PDS_VIBUNITINFO *unit_info,
-                        unsigned long *unit)
+long pdVibSetUnitInfo(long device, long seqno, const KDS_DEVICE *dev, const KDS_DEVICEINFO *info,
+                      PDS_VIBUNITINFO *unit_info, unsigned long *unit)
 {
     const unsigned char *data;
     unsigned char bits;
     long err;
-    if (!(info->function & 0x00000100) ||
-        dev->response != 0x08) {
+    if (!(info->function & 0x00000100) || dev->response != 0x08) {
         err = (-2);
     } else {
         data = ((const struct vib_media_info *)dev->recvdata)->description;
@@ -230,8 +222,7 @@ long pdVibSetUnitInfo(long device, long seqno, const KDS_DEVICE *dev,
     return err;
 }
 
-void pdVibGetUnitInfoCallback(long device, long seqno, KDS_DEVICE *dev,
-                              KDS_DEVICEINFO *info)
+void pdVibGetUnitInfoCallback(long device, long seqno, KDS_DEVICE *dev, KDS_DEVICEINFO *info)
 {
     struct vib_port *vib = &pdgVib[device];
     long err;
@@ -241,8 +232,7 @@ void pdVibGetUnitInfoCallback(long device, long seqno, KDS_DEVICE *dev,
     }
 }
 
-void pdVibEnumUnitCallback(long device, long seqno, KDS_DEVICE *dev,
-                           KDS_DEVICEINFO *info)
+void pdVibEnumUnitCallback(long device, long seqno, KDS_DEVICE *dev, KDS_DEVICEINFO *info)
 {
     struct vib_port *vib = &pdgVib[device];
     unsigned long unit;
@@ -255,13 +245,13 @@ void pdVibEnumUnitCallback(long device, long seqno, KDS_DEVICE *dev,
     }
     if (err == 0 && vib->info.units > vib->unit) {
         vib->unit++;
-        kdSetGetMediaInfoEx(device, 0x00000100, vib->unit,
-                            pdVibEnumUnitCallback);
+        kdSetGetMediaInfoEx(device, 0x00000100, vib->unit, pdVibEnumUnitCallback);
     }
 }
 
-long pdVibEnumerateUnit(unsigned long port, long (*func)(unsigned long, long, PDS_VIBUNITINFO *, unsigned long),
-                          unsigned long param)
+long pdVibEnumerateUnit(unsigned long port,
+                        long (*func)(unsigned long, long, PDS_VIBUNITINFO *, unsigned long),
+                        unsigned long param)
 {
     struct vib_port *vib = &pdgVib[port];
     long err;
@@ -276,8 +266,7 @@ long pdVibEnumerateUnit(unsigned long port, long (*func)(unsigned long, long, PD
         vib->unit = 1;
         err = pdVibGetInfo(port, &vib->info);
         if (err >= 0) {
-            err = kdSetGetMediaInfoEx(port, 0x00000100, 1,
-                                      pdVibEnumUnitCallback);
+            err = kdSetGetMediaInfoEx(port, 0x00000100, 1, pdVibEnumUnitCallback);
             if (err < 0) {
                 vib->busy = (0);
                 err = (-1);
@@ -308,6 +297,5 @@ long pdVibGetDirection(unsigned long port)
         socket = 0;
         break;
     }
-    return k_pd_vib_directions[(4 * root->connector_dir[socket]) +
-                          pack->connector_dir[0]];
+    return k_pd_vib_directions[(4 * root->connector_dir[socket]) + pack->connector_dir[0]];
 }

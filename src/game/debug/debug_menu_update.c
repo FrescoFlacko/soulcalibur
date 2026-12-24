@@ -1,8 +1,15 @@
 /* @unit 8c01c520-8c01c800 -round=zero -speed */
+/* Runs the debug menu; also draws the Namco web addresses on the title screen. */
 #include "game/battle.h"
+#include "game/sc_ui_defs.h"
 
-typedef struct { unsigned char b, g, r, a; } Rgba;
-typedef struct { unsigned short held; unsigned short pressed; } PadState;
+typedef struct {
+    unsigned char b, g, r, a;
+} Rgba;
+typedef struct {
+    unsigned short held;
+    unsigned short pressed;
+} PadState;
 extern MenuItem *g_debug_menu_items[];
 extern int g_debug_menu_cursor[];
 extern PadState *g_debug_menu_pad[];
@@ -17,47 +24,47 @@ extern char *g_namco_url_table[];
 extern void text_printf(char *fmt, ...);
 extern void text_printf_centered(float x, float y, char *fmt, ...);
 
-int debug_menu_update(int n)
+int debug_menu_update(int index)
 {
-    MenuItem *item = g_debug_menu_items[n];
-    Rgba *c = g_debug_menu_colors[n];
-    unsigned int ret = -1;
+    MenuItem *item = g_debug_menu_items[index];
+    Rgba *rgba = g_debug_menu_colors[index];
+    unsigned int result = -1;
     float y;
-    unsigned short key = g_debug_menu_pad[n]->pressed;
+    unsigned short key = g_debug_menu_pad[index]->pressed;
     float x;
     int i;
 
-    if (key & 0x2000)
-        g_debug_menu_cursor[n]--;
-    if (key & 0x1000)
-        g_debug_menu_cursor[n]++;
-    if (g_debug_menu_cursor[n] < 0)
-        g_debug_menu_cursor[n] = g_debug_menu_count[n] - 1;
-    if (g_debug_menu_cursor[n] >= g_debug_menu_count[n])
-        g_debug_menu_cursor[n] = 0;
-    if (g_debug_menu_accept_mask[n] & key)
-        ret = item[g_debug_menu_cursor[n] + 1].value;
-    x = (float)g_debug_menu_x[n] * 14.0f;
-    y = (float)g_debug_menu_y[n] * 16.0f;
-    text_printf(k_fmt_debug_menu_title, x, y, 1.0f, 0xff00e8e8, item->text);
+    if (key & SC_PAD_UP)
+        g_debug_menu_cursor[index]--;
+    if (key & SC_PAD_DOWN)
+        g_debug_menu_cursor[index]++;
+    if (g_debug_menu_cursor[index] < 0)
+        g_debug_menu_cursor[index] = g_debug_menu_count[index] - 1;
+    if (g_debug_menu_cursor[index] >= g_debug_menu_count[index])
+        g_debug_menu_cursor[index] = 0;
+    if (g_debug_menu_accept_mask[index] & key)
+        result = item[g_debug_menu_cursor[index] + 1].value;
+    x = (float)g_debug_menu_x[index] * 14.0f;
+    y = (float)g_debug_menu_y[index] * 16.0f;
+    text_printf(k_fmt_debug_menu_title, x, y, 1.0f, SC_COLOR_CYAN, item->text);
     y = y + 32.0f;
     item++;
-    for (i = 0; i < g_debug_menu_count[n]; i++, item++) {
-        if (i == g_debug_menu_cursor[n]) {
-            float s;
-            float co;
-            c->g = 0.8f * (float)c->g;
-            c->b = c->g;
-            fsca(0x500 * g_system.frame, &s, &co);
+    for (i = 0; i < g_debug_menu_count[index]; i++, item++) {
+        if (i == g_debug_menu_cursor[index]) {
+            float sine;
+            float cosine;
+            rgba->g = 0.8f * (float)rgba->g;
+            rgba->b = rgba->g;
+            fsca(0x500 * g_system.frame, &sine, &cosine);
         } else {
-            c->g = -(0.92f * (float)(255 - c->g)) + 255.0f;
-            c->b = c->g;
+            rgba->g = -(0.92f * (float)(255 - rgba->g)) + SC_COLOR_MAX_F;
+            rgba->b = rgba->g;
         }
-        text_printf(k_fmt_debug_menu_item, x, y, *((int *)c), item->text);
-        c++;
+        text_printf(k_fmt_debug_menu_item, x, y, *((int *)rgba), item->text);
+        rgba++;
         y += 16.0f;
     }
-    return ret;
+    return result;
 }
 
 void title_draw_namco_urls(void)
@@ -67,7 +74,8 @@ void title_draw_namco_urls(void)
     int i;
 
     for (i = 0; i < 2; i++) {
-        text_printf_centered(320.0f, y, k_fmt_title_namco_url, 1.0f, 0xffe8e8e8, 1, *name++, 0);
+        text_printf_centered(SC_SCREEN_CENTER_X, y, k_fmt_title_namco_url, 1.0f, SC_COLOR_WHITE, 1,
+                             *name++, 0);
         y += 20.0f;
     }
 }

@@ -1,13 +1,13 @@
 /* JPEG decoder at 8c0ee500-8c0ef620. */
-#ifndef BAND6_JPEG_H
-#define BAND6_JPEG_H
+#ifndef GAME_JPEG_H
+#define GAME_JPEG_H
 
 typedef struct {
     unsigned char *base;
     unsigned char *cur;
-    int bit;                        /* next bit of *cur, 7 at a byte boundary */
+    int bit; /* next bit of *cur, 7 at a byte boundary */
     int size;
-    int unstuffed;                  /* 0 while *cur is the 0 stuffed after an FF */
+    int unstuffed; /* 0 while *cur is the 0 stuffed after an FF */
 } JpegStream;
 
 typedef struct {
@@ -46,22 +46,22 @@ typedef struct {
     int nx, ny;
 } JpegImage;
 
-extern unsigned char g_jpeg_bit_masks[];       /* bit masks */
-extern signed char g_jpeg_zigzag_order[64];       /* zigzag order */
+extern unsigned char g_jpeg_bit_masks[]; /* bit masks */
+extern signed char g_jpeg_zigzag_order[64]; /* zigzag order */
 extern JpegStream g_jpeg_stream;
 extern JpegImage g_jpeg_image_info;
 extern JpegFrame g_jpeg_frame;
 extern JpegScan g_jpeg_scan[];
-extern float g_jpeg_quant_tables[][64];           /* quantisers */
+extern float g_jpeg_quant_tables[][64]; /* quantisers */
 extern int g_jpeg_restart_interval;
-extern int g_jpeg_max_h_sampling;                   /* largest h */
-extern int g_jpeg_max_v_sampling;                   /* largest v */
+extern int g_jpeg_max_h_sampling; /* largest h */
+extern int g_jpeg_max_v_sampling; /* largest v */
 extern JpegHuffman g_jpeg_huffman_tables[2][2];
-extern int g_jpeg_table_pool[];                 /* the tables' storage */
-extern int g_jpeg_table_pool_used;                   /* how much of it is used */
+extern int g_jpeg_table_pool[]; /* the tables' storage */
+extern int g_jpeg_table_pool_used; /* how much of it is used */
 extern float g_jpeg_coefficients[64];
 extern unsigned char g_jpeg_block_pixels[64];
-extern int g_jpeg_dc_predictors[3];                /* last DC of each component */
+extern int g_jpeg_dc_predictors[3]; /* last DC of each component */
 extern float g_jpeg_cosine_table[8][8];
 
 extern void jpeg_init_bit_reader(JpegStream *s, unsigned char *data, int size);

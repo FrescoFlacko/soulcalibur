@@ -1,5 +1,29 @@
 /* @unit 8c0eac40-8c0eb340 -round=zero -speed */
+/* Character select: the screen of a team battle. */
 #include "game/raw_access.h"
+#include "game/sc_ui_defs.h"
+
+#define MEMBERS_PER_ROW 4
+#define MEMBER_STEP_X 54.0f
+#define MEMBER_STEP_Y 75.0f
+#define MEMBER_SCALE 0.8387f
+#define TEAM_SIZE_MAX 8
+#define ARROW_COLOR 0xFFF0F0F0
+#define BLINK_FRAMES 60.0f
+
+/* The title panel at the top of the screen. */
+#define TITLE_X 70.0f
+#define TITLE_Y 47.0f
+#define TITLE_WIDTH 500.0f
+#define TITLE_HEIGHT 40.0f
+#define TITLE_CORNER 15.0f /* corner radius */
+#define TITLE_COLOR 0xB0000080
+#define TITLE_TEXT_Y 58.0f
+#define TITLE_TEXT_DEPTH 150.0f
+#define PANEL_COLOR 0x80101010
+#define PORTRAIT_WIDTH 62.0f
+#define PORTRAIT_HEIGHT 88.0f
+#define PLAYER_STEP 320.0f /* from the left player's half to the right one's */
 
 typedef struct {
     float x, y;
@@ -61,10 +85,13 @@ extern int g_system_tick;
 extern int g_select_team_flicker;
 extern char *g_select_weapon_labels[];
 
-extern char g_select_title_style[], g_select_scale_fmt[], g_select_third_costume_shadow_fmt[], g_select_third_costume_fmt[];
-extern char g_select_weapon_name_style[], g_select_weapon_name_fmt[], g_select_prompt_shadow_style[], g_select_prompt_scale_style[];
+extern char g_select_title_style[], g_select_scale_fmt[], g_select_third_costume_shadow_fmt[],
+    g_select_third_costume_fmt[];
+extern char g_select_weapon_name_style[], g_select_weapon_name_fmt[],
+    g_select_prompt_shadow_style[], g_select_prompt_scale_style[];
 extern char g_select_font_medium_code[], g_select_team_title[], g_select_team_versus_mark_fmt[];
-extern char g_select_team_size_style[], g_select_team_size_fmt[], g_select_team_single_text[], g_select_team_suffix_text[];
+extern char g_select_team_size_style[], g_select_team_size_fmt[], g_select_team_single_text[],
+    g_select_team_suffix_text[];
 
 extern void text_printf(char *fmt, ...);
 extern void text_printf_centered(float x, float y, char *fmt, ...);
@@ -75,115 +102,128 @@ extern void menu_draw_character_icon(Portrait *p);
 extern void select_draw_arrow(Vec4 *p, unsigned int color, int right, float w, float h);
 extern float math_sin_turns(float a);
 
+/* Draws the team battle select: for each player a box with the size of the team while that is being chosen, the
+ * weapon, and up to eight portraits in two rows. Members that are left to chance have the question mark portrait,
+ * and the place to fill next flickers. */
 void select_draw_team_screen(void)
 {
-    Portrait s;
-    Box b;
-    Vec4 pos;
-    Color col;
+    Portrait portrait;
+    Box box;
+    Vec4 position;
+    Color tint;
     int i, j;
 
-    b.x = 70.0f;
-    b.y = 47.0f;
-    b.w = 500.0f;
-    b.h = 40.0f;
-    b.z = 100.0f;
-    menu_draw_rounded_outline(&b, 15.0f, 0xFF000000);
-    --b.x;
-    --b.y;
-    b.z = b.z + 1.0f;
-    menu_draw_rounded_box(&b, 15.0f, 0xB0000080);
+    /* The title. */
+    box.x = TITLE_X;
+    box.y = TITLE_Y;
+    box.w = TITLE_WIDTH;
+    box.h = TITLE_HEIGHT;
+    box.z = 100.0f;
+    menu_draw_rounded_outline(&box, TITLE_CORNER, SC_COLOR_BLACK);
+    --box.x;
+    --box.y;
+    box.z = box.z + 1.0f;
+    menu_draw_rounded_box(&box, TITLE_CORNER, TITLE_COLOR);
 
     text_printf(g_select_title_style, 255, 11, 0.6f);
-    text_printf_centered(320.0f, 58.0f, g_select_team_title, 150.0f);
+    text_printf_centered(SC_SCREEN_CENTER_X, TITLE_TEXT_Y, g_select_team_title, TITLE_TEXT_DEPTH);
     text_printf(g_select_scale_fmt, 1.0f);
-    text_printf_centered(320.0f, 150.0f, g_select_team_versus_mark_fmt, 11, 170.0f);
+    text_printf_centered(SC_SCREEN_CENTER_X, 150.0f, g_select_team_versus_mark_fmt, 11, 170.0f);
 
     g_select_team_flicker++;
     g_select_team_flicker &= 1;
 
     for (i = 0; i < 2; i++) {
-        Pick *p = &g_mode_work.pick[i];
+        Pick *pick = &g_mode_work.pick[i];
 
         text_printf(g_select_font_medium_code);
         text_printf(g_select_prompt_shadow_style, 6, 255, 4);
         text_printf(g_select_prompt_scale_style, 1.0f, 0, 100.0f);
         text_set_proportional(1);
 
-        b.x = i * 320.0f + 46.0f;
-        b.y = 93.0f;
-        b.w = 231.0f;
-        b.h = 171.0f;
-        b.z = 100.0f;
-        menu_draw_rounded_box(&b, 15.0f, 0x80101010);
+        box.x = i * PLAYER_STEP + 46.0f;
+        box.y = 93.0f;
+        box.w = 231.0f;
+        box.h = 171.0f;
+        box.z = 100.0f;
+        menu_draw_rounded_box(&box, TITLE_CORNER, PANEL_COLOR);
 
-        if (p->panel_state != 0) {
-            if ((p->flags & 4) && p->size_state == 1) {
-                int n;
-                int a;
+        if (pick->panel_state != 0) {
+            /* Choosing the size, with an arrow for each way it can change. */
+            if ((pick->flags & 4) && pick->size_state == 1) {
+                int text_color;
+                int alpha;
 
                 if (g_system_paused != 0)
-                    n = 5;
+                    text_color = 5;
                 else
-                    n = g_system_tick % 10;
-                if (n > 5)
-                    n = 4;
+                    text_color = g_system_tick % 10;
+                if (text_color > 5)
+                    text_color = 4;
                 else
-                    n = 6;
-                text_printf(g_select_team_size_style, n, 250.0f);
-                if (p->size > 1)
-                    text_printf_centered(i * 320 + 160, 140.0f, g_select_team_size_fmt, p->size);
+                    text_color = 6;
+                text_printf(g_select_team_size_style, text_color, 250.0f);
+                if (pick->size > 1)
+                    text_printf_centered(i * 320 + 160, 140.0f, g_select_team_size_fmt, pick->size);
                 else
                     text_printf_centered(i * 320 + 160, 140.0f, g_select_team_single_text);
                 text_printf_centered(i * 320 + 160, 194.0f, g_select_team_suffix_text);
 
-                pos.y = b.y + b.h / 2.0f;
-                pos.z = 250.0f;
-                col.w = 0xFFF0F0F0;
-                a = math_sin_turns(p->pulse_frame / 60.0f) * 255.0f;
-                if (a < 0)
-                    a = -a;
-                col.b[3] = a;
+                position.y = box.y + box.h / 2.0f;
+                position.z = 250.0f;
+                tint.w = ARROW_COLOR;
+                alpha = math_sin_turns(pick->pulse_frame / BLINK_FRAMES) * SC_COLOR_MAX_F;
+                if (alpha < 0)
+                    alpha = -alpha;
+                tint.b[3] = alpha;
                 if (g_system_paused == 0)
-                    p->pulse_frame++;
-                if (p->size > 1) {
-                    pos.x = i * 320 + 75.0f;
-                    select_draw_arrow(&pos, col.w, 0, 16.0f, 32.0f);
+                    pick->pulse_frame++;
+                if (pick->size > 1) {
+                    position.x = i * 320 + 75.0f;
+                    select_draw_arrow(&position, tint.w, 0, 16.0f, 32.0f);
                 }
-                if (p->size < 8) {
-                    pos.x = i * 320 + 245.0f;
-                    select_draw_arrow(&pos, col.w, 1, 16.0f, 32.0f);
+                if (pick->size < TEAM_SIZE_MAX) {
+                    position.x = i * 320 + 245.0f;
+                    select_draw_arrow(&position, tint.w, 1, 16.0f, 32.0f);
                 }
             }
 
-            if (p->weapon != -1) {
+            if (pick->weapon != -1) {
                 text_printf(g_select_weapon_name_style, 6, 255);
-                text_printf_centered(i * 320.0f + 160.0f, 268.0f, g_select_weapon_name_fmt, 300.0f, 16, g_select_weapon_labels[p->weapon]);
-                text_printf_centered(i * 320.0f + 158.0f, 266.0f, g_select_weapon_name_fmt, 302.0f, 255, g_select_weapon_labels[p->weapon]);
+                text_printf_centered(i * PLAYER_STEP + 160.0f, 268.0f, g_select_weapon_name_fmt,
+                                     300.0f, 16, g_select_weapon_labels[pick->weapon]);
+                text_printf_centered(i * PLAYER_STEP + 158.0f, 266.0f, g_select_weapon_name_fmt,
+                                     302.0f, 255, g_select_weapon_labels[pick->weapon]);
             }
 
-            for (j = 0; j < p->size; j++) {
-                s.x = i * 320.0f - (j / 4) * 216.0f + j * 54.0f + 80.0f;
-                s.y = (j / 4) * 75.0f + 140.0f;
-                s.z = 200.0f;
-                s.scale = 0.8387f;
-                s.light = 0.9f;
-                s.alpha = 1.0f;
-                if (!(p->flags & 4) || (j >= p->random_from && p->random_from >= 0)) {
-                    s.tex = g_mode_work.portraits[0];
-                } else if (p->fighters[j] >= 0) {
-                    s.tex = g_mode_work.portraits[p->fighters[j] * 2 + (p->costumes[j] & 1)];
+            for (j = 0; j < pick->size; j++) {
+                /* The members. */
+                portrait.x = i * PLAYER_STEP -
+                             (j / MEMBERS_PER_ROW) * (MEMBERS_PER_ROW * MEMBER_STEP_X) +
+                             j * MEMBER_STEP_X + 80.0f;
+                portrait.y = (j / MEMBERS_PER_ROW) * MEMBER_STEP_Y + 140.0f;
+                portrait.z = 200.0f;
+                portrait.scale = MEMBER_SCALE;
+                portrait.light = 0.9f;
+                portrait.alpha = 1.0f;
+                if (!(pick->flags & 4) || (j >= pick->random_from && pick->random_from >= 0)) {
+                    portrait.tex = g_mode_work.portraits[0];
+                } else if (pick->fighters[j] >= 0) {
+                    portrait.tex =
+                        g_mode_work.portraits[pick->fighters[j] * 2 + (pick->costumes[j] & 1)];
                 } else {
-                    s.tex = -1;
-                    if (j == p->count && p->panel_state == 2)
-                        s.tex -= g_select_team_flicker + 1;
+                    portrait.tex = -1;
+                    if (j == pick->count && pick->panel_state == 2)
+                        portrait.tex -= g_select_team_flicker + 1;
                 }
-                s.w = 62.0f;
-                s.h = 88.0f;
-                menu_draw_character_icon(&s);
-                if (p->costumes[j] == 2 && p->fighters[j] != 0) {
-                    text_printf_centered(s.x + 2.0f, s.y + 22.0f, g_select_third_costume_shadow_fmt, 6, 32, 210.0f);
-                    text_printf_centered(s.x, s.y + 20.0f, g_select_third_costume_fmt, 255, 215.0f);
+                portrait.w = PORTRAIT_WIDTH;
+                portrait.h = PORTRAIT_HEIGHT;
+                menu_draw_character_icon(&portrait);
+                if (pick->costumes[j] == SC_COSTUME_EXTRA && pick->fighters[j] != 0) {
+                    text_printf_centered(portrait.x + 2.0f, portrait.y + 22.0f,
+                                         g_select_third_costume_shadow_fmt, 6, 32, 210.0f);
+                    text_printf_centered(portrait.x, portrait.y + 20.0f, g_select_third_costume_fmt,
+                                         255, 215.0f);
                 }
             }
         }

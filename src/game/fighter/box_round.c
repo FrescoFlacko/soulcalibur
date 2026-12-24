@@ -1,4 +1,5 @@
 /* @unit 8c048aa0-8c049220 -round=zero -speed */
+/* Cloth simulation: capsule colliders and the forces of gravity, lift and stiffness on a cloth link. */
 #include "game/sh4_math.h"
 #define sub4(a, b, c) _builtin_sub4(a, b, c)
 
@@ -11,123 +12,123 @@ extern float math_vec3_normalize(Vec4 *);
 extern void cloth_fit_length_along_dir(Vec4 *, Vec4 *, Vec4 *, float);
 extern void math_mtx_mul(Mat *, float *, Vec4 *);
 /* Where the line from a to b meets a circle around the origin; returns the number of points. */
-int math_segment_circle_intersect(float *a, float *b, float radius, float *out)
+int math_segment_circle_intersect(float *start, float *end, float radius, float *out)
 {
-    float s, dy, q, t, dz, len, ay, rr, az, cross, one;
-    dy = b[1] - (ay = a[1]);
-    dz = b[2] - (az = a[2]);
+    float root, delta_y, radius_sq, nearest, delta_z, len, ay, rr, az, cross, one;
+    delta_y = end[1] - (ay = start[1]);
+    delta_z = end[2] - (az = start[2]);
     one = 1.0f;
-    rr = q = radius * radius;
-    if (dy == 0.0f && dz == 0.0f) {
+    rr = radius_sq = radius * radius;
+    if (delta_y == 0.0f && delta_z == 0.0f) {
         len = ay * ay + az * az;
         *out = one;
-        return len == q;
+        return len == radius_sq;
     }
-    len = dy * dy + dz * dz;
-    cross = az * dy - ay * dz;
+    len = delta_y * delta_y + delta_z * delta_z;
+    cross = az * delta_y - ay * delta_z;
     cross = len * rr - cross * cross;
     if (cross < 0.0f) return 0;
     len = one / len;
-    t = (-(ay * dy) - dz * az) * len;
+    nearest = (-(ay * delta_y) - delta_z * az) * len;
     if (cross == 0.0f) {
-        *out = t;
+        *out = nearest;
         return 1;
     }
-    cross = _builtin_sqrtf(cross); s = cross;
-    s *= len;
-    *out++ = t - s;
-    *out = t + s;
+    cross = _builtin_sqrtf(cross); root = cross;
+    root *= len;
+    *out++ = nearest - root;
+    *out = nearest + root;
     return 2;
 }
 
 /* Pushes two points out of the round side of a box that lies along x. */
-int cloth_push_out_capsule_x(float scale, Probe *p, Vec4 *a, Vec4 *b)
+int cloth_push_out_capsule_x(float scale, Probe *p, Vec4 *tip, Vec4 *base)
 {
     Vec4 from, to;
     float rest[8];
     float hits[2];
-    Vec4 d, at;
-    float low, high, len, t, x;
-    int n;
+    Vec4 along, at;
+    float low, high, len, share, x;
+    int hit_count;
     Box *box = g_cloth_own_colliders[p->bone - 2];
 
-    a->w = 1.0f;
-    b->w = 1.0f;
+    tip->w = 1.0f;
+    base->w = 1.0f;
     ld_ext(box->m);
-    ftrv(a, &from);
-    ftrv(b, &to);
+    ftrv(tip, &from);
+    ftrv(base, &to);
     low = box->high - p->half;
     high = box->low + p->half;
     len = sqrtf(from.y * from.y + from.z * from.z);
     if (low > from.x || from.x > high || !(box->radius + p->radius > len)) {
-        n = math_segment_circle_intersect((float *)&to, (float *)&from, box->radius + p->radius, hits);
-        if (n <= 0) return 0;
-        t = hits[0];
-        if (!(t > 0.0f) || t > 1.0f) return 0;
-        x = to.x + t * (from.x - to.x);
+        hit_count = math_segment_circle_intersect((float *)&to, (float *)&from, box->radius + p->radius, hits);
+        if (hit_count <= 0) return 0;
+        share = hits[0];
+        if (!(share > 0.0f) || share > 1.0f) return 0;
+        x = to.x + share * (from.x - to.x);
         if (low > x || x > high) return 0;
     }
     at.x = from.x;
     at.y = from.y / len * (box->radius + p->radius);
     at.z = from.z / len * (box->radius + p->radius);
     at.w = 0.0f;
-    sub4(&at, &to, &d);
-    math_vec3_normalize(&d);
-    d.w = 0.0f;
-    cloth_fit_length_along_dir(&at, &to, &d, scale);
+    sub4(&at, &to, &along);
+    math_vec3_normalize(&along);
+    along.w = 0.0f;
+    cloth_fit_length_along_dir(&at, &to, &along, scale);
     at.w = 1.0f;
     ld_ext(box->view);
-    ftrv(&at, a);
+    ftrv(&at, tip);
     return 1;
 }
 
 /* Pushes two points out of the round side of a box that lies along z. */
-int cloth_push_out_capsule_z(float scale, Probe *p, Vec4 *a, Vec4 *b)
+int cloth_push_out_capsule_z(float scale, Probe *p, Vec4 *tip, Vec4 *base)
 {
     Vec4 from, to;
     float rest[4];
     float hits[2];
-    Vec4 d, at;
-    Vec3 ra, rb;
-    float low, high, len, t, z;
-    int n;
+    Vec4 along, at;
+    Vec3 from_xz, to_xz;
+    float low, high, len, share, z;
+    int hit_count;
     Box *box = g_cloth_own_colliders[p->bone - 2];
 
-    a->w = 1.0f;
-    b->w = 1.0f;
+    tip->w = 1.0f;
+    base->w = 1.0f;
     ld_ext(box->m);
-    ftrv(a, &from);
-    ftrv(b, &to);
+    ftrv(tip, &from);
+    ftrv(base, &to);
     low = box->x0 - p->half;
     high = box->y1 + p->half;
     len = sqrtf(from.x * from.x + from.y * from.y);
     if (low > from.z || from.z > high || !(len > 0.0f) || !(box->radius + p->radius > len)) {
-        ra.x = to.z;
-        ra.y = to.y;
-        ra.z = to.x;
-        rb.x = from.z;
-        rb.y = from.y;
-        rb.z = from.x;
-        n = math_segment_circle_intersect((float *)&ra, (float *)&rb, box->radius + p->radius, hits);
-        if (n == 0) return 0;
-        t = hits[0];
-        if (!(t > 0.0f) || t > 1.0f) return 0;
-        z = to.z + t * (from.z - to.z);
+        from_xz.x = to.z;
+        from_xz.y = to.y;
+        from_xz.z = to.x;
+        to_xz.x = from.z;
+        to_xz.y = from.y;
+        to_xz.z = from.x;
+        hit_count = math_segment_circle_intersect((float *)&from_xz, (float *)&to_xz, box->radius + p->radius, hits);
+        if (hit_count == 0) return 0;
+        share = hits[0];
+        if (!(share > 0.0f) || share > 1.0f) return 0;
+        z = to.z + share * (from.z - to.z);
         if (low > z || z > high) return 0;
     }
     at.x = from.x / len * (box->radius + p->radius);
     at.y = from.y / len * (box->radius + p->radius);
     at.z = from.z;
     at.w = 0.0f;
-    d.x = at.x - to.x;
-    d.y = at.y - to.y;
-    d.z = at.z - to.z;
-    math_vec3_normalize(&d);
-    d.w = 0.0f;
-    cloth_fit_length_along_dir(&at, &to, &d, scale);
+    along.x = at.x - to.x;
+    along.y = at.y - to.y;
+    along.z = at.z - to.z;
+    math_vec3_normalize(&along);
+    along.w = 0.0f;
+    cloth_fit_length_along_dir(&at, &to, &along, scale);
     at.w = 1.0f;
     ld_ext(box->view);
-    ftrv(&at, a);
+    ftrv(&at, tip);
     return 1;
 }
 
@@ -154,73 +155,73 @@ static void ld_ext_turned(float *m)
         FRCHG
 }
 
-void cloth_align_link_twist(float *m, float *out, Joint *j)
+void cloth_align_link_twist(float *matrix, float *out, Joint *j)
 {
     Mat turn;
-    Vec4 v, r;
-    float c, s;
+    Vec4 turned, result;
+    float cosine, sine;
 
-    ld_ext_turned(m);
-    ftrv(out, &v);
-    c = fipr(&j->axis, &v);
-    s = sqrtf(1.0f - c * c);
-    math_mtx_mul(&turn, m, &j->dir);
+    ld_ext_turned(matrix);
+    ftrv(out, &turned);
+    cosine = fipr(&j->axis, &turned);
+    sine = sqrtf(1.0f - cosine * cosine);
+    math_mtx_mul(&turn, matrix, &j->dir);
     ld_ext(&turn);
-    v.x = s;
-    v.y = 0.0f;
-    v.z = c;
-    v.w = 0.0f;
-    ftrv(&v, &r);
-    v.x = -c;
-    v.y = 0.0f;
-    v.z = s;
-    v.w = 0.0f;
-    out[0] = r.x;
-    out[1] = r.y;
-    out[2] = r.z;
-    ftrv(&v, &r);
+    turned.x = sine;
+    turned.y = 0.0f;
+    turned.z = cosine;
+    turned.w = 0.0f;
+    ftrv(&turned, &result);
+    turned.x = -cosine;
+    turned.y = 0.0f;
+    turned.z = sine;
+    turned.w = 0.0f;
+    out[0] = result.x;
+    out[1] = result.y;
+    out[2] = result.z;
+    ftrv(&turned, &result);
     out[4] = turn.y.x;
     out[5] = turn.y.y;
     out[6] = turn.y.z;
-    out[8] = r.x;
-    out[9] = r.y;
-    out[10] = r.z;
+    out[8] = result.x;
+    out[9] = result.y;
+    out[10] = result.z;
 }
 
-int cloth_force_gravity(float *v, float len)
+int cloth_force_gravity(float *force, float len)
 {
-    v[0] = 0.0f;
-    v[1] = -len;
-    v[2] = 0.0f;
+    force[0] = 0.0f;
+    force[1] = -len;
+    force[2] = 0.0f;
     return 0;
 }
 
-int cloth_force_lift(float *v, float len)
+int cloth_force_lift(float *force, float len)
 {
-    v[0] = 0.0f;
-    v[1] = len;
-    v[2] = 0.0f;
+    force[0] = 0.0f;
+    force[1] = len;
+    force[2] = 0.0f;
     return 0;
 }
 
-int cloth_force_along_vector(float *v, int unused, float *a, float k)
+int cloth_force_along_vector(float *force, int unused, float *direction, float strength)
 {
-    v[0] = a[0] * k;
-    v[1] = a[1] * k;
-    v[2] = a[2] * k;
+    force[0] = direction[0] * strength;
+    force[1] = direction[1] * strength;
+    force[2] = direction[2] * strength;
     return 0;
 }
 
-int cloth_force_along_rest(Vec4 *v, Joint *j, float *m, float k)
+int cloth_force_along_rest(Vec4 *force, Joint *j, float *matrix, float strength)
 {
-    v->x = j->dir.x;
-    v->y = j->dir.y;
-    v->z = j->dir.z;
-    v->w = 0.0f;
-    ld_ext(m);
-    ftrv(v, v);
-    v->x *= k;
-    v->y *= k;
-    v->z *= k;
+    force->x = j->dir.x;
+    force->y = j->dir.y;
+    force->z = j->dir.z;
+    force->w = 0.0f;
+    ld_ext(matrix);
+    ftrv(force, force);
+    force->x *= strength;
+    force->y *= strength;
+    force->z *= strength;
     return 0;
 }

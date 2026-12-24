@@ -1,10 +1,30 @@
 /* @unit 8c0d5fc0-8c0d6d40 -round=zero -speed */
 /* Scene set-up task: per-frame update, buffer layout, and loading of the models, cameras and textures. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
-typedef struct { int cur, target, count, on; } LoadStatus;
-typedef struct { int unk_0, unk_4; } Pair;
-typedef struct { int unk_0, unk_4, unk_8, unk_C, unk_10; } SlotRow;
+#define LOAD_START_DELAY 10
+#define LOAD_ERROR_FRAMES 180
+#define HUMAN_BUFFER_SIZE 0x2A000
+#define IMAGE_BUFFER_SIZE 0x50000
+#define FACE_BUFFER_SIZE 0x5000
+#define MOTION_BUFFER_SIZE 0x1A0000
+#define HUMAN_AREA_SIZE 0x1C0000
+#define TEXTURE_AREA_SIZE 0x1B0000
+#define WORK_AREA_SIZE 0xD0000
+#define TASK_COUNT 256
+#define CHARACTERS_PER_COSTUME 20
+#define STATUS_X 524.0f
+
+typedef struct {
+    int cur, target, count, on;
+} LoadStatus;
+typedef struct {
+    int unk_0, unk_4;
+} Pair;
+typedef struct {
+    int unk_0, unk_4, unk_8, unk_C, unk_10;
+} SlotRow;
 typedef struct {
     LoadStatus human, weapon, motion, texture;
     char pad_040[0x290 - 0x40];
@@ -24,7 +44,8 @@ typedef struct {
     float ground_scroll_speed;
     int unk_494, unk_498;
     SlotRow slot[34];
-    int bgm_43_started, bgm_44_started, bgm_45_started, unk_750, unk_754, unk_758, skip_motion_load, unk_760, unk_764, stop_scene;
+    int bgm_43_started, bgm_44_started, bgm_45_started, unk_750, unk_754, unk_758, skip_motion_load,
+        unk_760, unk_764, stop_scene;
     Task *event_driver;
     int unk_770, unk_774, result;
     char pad_77C[0x7BC - 0x77C];
@@ -71,7 +92,9 @@ typedef struct {
     unsigned short pressed;
 } Pad;
 
-typedef struct { char pad_00[56]; } Scratch;
+typedef struct {
+    char pad_00[56];
+} Scratch;
 
 extern SystemState g_system;
 extern FighterModelState g_fighter_models[2];
@@ -86,92 +109,98 @@ extern char g_camera_matrix[];
 extern void task_run_all(void), bgm_stop(void), sound_stop_effects(void), midi_stop_songs(void);
 extern void sound_stop_all(void), file_queue_abort(void), kmSetAutoSortMode(int on);
 extern void render_clear_scene(void), input_stop_all_vibration(void), bgm_play(int n);
-extern void camera_apply_smoothed(void), camera_build_view_matrix(void), render_set_camera_matrix(char *p);
-extern char g_opening_status_title_fmt[], g_opening_status_weapon_fmt[], g_opening_status_human_fmt[], g_opening_status_motion_fmt[], g_opening_status_texture_fmt[];
+extern void camera_apply_smoothed(void), camera_build_view_matrix(void),
+    render_set_camera_matrix(char *p);
+extern char g_opening_status_title_fmt[], g_opening_status_weapon_fmt[],
+    g_opening_status_human_fmt[], g_opening_status_motion_fmt[], g_opening_status_texture_fmt[];
 extern void debug_text_print_stub(char *format, ...);
 
 void opening_update_load_status(void)
 {
-    OpeningState *s = (OpeningState *)&g_opening_state;
-    SystemState *g = &g_system;
+    OpeningState *state = (OpeningState *)&g_opening_state;
+    SystemState *system_state = &g_system;
 
-    if (g->mode_time == 0) {
-        s->weapon.cur = 0;
-        s->human.cur = 0;
-        s->texture.cur = 0;
+    if (system_state->mode_time == 0) {
+        state->weapon.cur = 0;
+        state->human.cur = 0;
+        state->texture.cur = 0;
     }
-    if (s->weapon.cur == s->weapon.target && s->weapon.on == 1)
-        s->weapon.on = 0;
-    if (s->human.cur == s->human.target && s->human.on == 1)
-        s->human.on = 0;
-    if (s->motion.cur == 1 && s->motion.on == 1)
-        s->motion.on = 0;
-    if (s->texture.cur == s->texture.target && s->texture.on == 1)
-        s->texture.on = 0;
-    if (s->human.on)
-        s->human.count++;
-    if (s->weapon.on)
-        s->weapon.count++;
-    if (s->motion.on)
-        s->motion.count++;
-    if (s->texture.on)
-        s->texture.count++;
-    if (g->all_costumes_on >= 1) {
+    if (state->weapon.cur == state->weapon.target && state->weapon.on == 1)
+        state->weapon.on = 0;
+    if (state->human.cur == state->human.target && state->human.on == 1)
+        state->human.on = 0;
+    if (state->motion.cur == 1 && state->motion.on == 1)
+        state->motion.on = 0;
+    if (state->texture.cur == state->texture.target && state->texture.on == 1)
+        state->texture.on = 0;
+    if (state->human.on)
+        state->human.count++;
+    if (state->weapon.on)
+        state->weapon.count++;
+    if (state->motion.on)
+        state->motion.count++;
+    if (state->texture.on)
+        state->texture.count++;
+    if (system_state->all_costumes_on >= 1) {
         void (*print)(char *, ...) = debug_text_print_stub;
 
-        print(g_opening_status_title_fmt, 524.0f, 360.0f);
-        print(g_opening_status_weapon_fmt, 524.0f, 372.0f, s->weapon.count);
-        print(g_opening_status_human_fmt, 524.0f, 384.0f, s->human.count);
-        print(g_opening_status_motion_fmt, 524.0f, 396.0f, s->motion.count);
-        print(g_opening_status_texture_fmt, 524.0f, 408.0f, s->texture.count);
+        print(g_opening_status_title_fmt, STATUS_X, 360.0f);
+        print(g_opening_status_weapon_fmt, STATUS_X, 372.0f, state->weapon.count);
+        print(g_opening_status_human_fmt, STATUS_X, 384.0f, state->human.count);
+        print(g_opening_status_motion_fmt, STATUS_X, 396.0f, state->motion.count);
+        print(g_opening_status_texture_fmt, STATUS_X, 408.0f, state->texture.count);
     }
 }
 
 void opening_read_debug_buttons(void)
 {
-    OpeningState *s = (OpeningState *)&g_opening_state;
-    unsigned short *q = &g_system_pads;
+    OpeningState *state = (OpeningState *)&g_opening_state;
+    unsigned short *pads = &g_system_pads;
     unsigned int on;
 
-    on = *q;
+    on = *pads;
     on = on & 12 ? 1 : 0;
     if (0) /* SHC regalloc barrier */
         on++;
-    s->unk_758 = on;
-    s->skip_motion_load = on;
+    state->unk_758 = on;
+    state->skip_motion_load = on;
 }
 
+/* Runs one frame of the opening movie. Returns 0 while it goes on, -1 when a player presses Start, and 1 at the
+ * end or 180 frames after a load error. */
 int opening_update(void)
 {
-    OpeningState *s = (OpeningState *)&g_opening_state;
-    Fighter *p, *q, *p2, *q2;
-    Pad **pp;
+    OpeningState *state = (OpeningState *)&g_opening_state;
+    Fighter *fighter_1p, *fighter_2p, *error_fighter_1p, *error_fighter_2p;
+    Pad **pads;
     Pad *pad;
     unsigned int buttons;
     Scratch work;
 
-    if (s->start_delay < 10) {
-        s->start_delay++;
+    if (state->start_delay < LOAD_START_DELAY) {
+        state->start_delay++;
         return 0;
     }
     opening_update_load_status();
-    pp = &g_match_pads;
-    pad = *pp;
+    pads = &g_match_pads;
+    pad = *pads;
     buttons = pad->pressed;
-    if (buttons & 0x8000)
-        s->result = -1;
-    if (s->result == 0) {
-        if (s->load_error_frames == 0)
+    /* Start leaves the movie. */
+    if (buttons & SC_PAD_START)
+        state->result = -1;
+    /* Run the tasks of the scenes; once there is a result, clean up instead. */
+    if (state->result == 0) {
+        if (state->load_error_frames == 0)
             task_run_all();
     } else {
-        p = &g_fighters[0];
-        q = &g_fighters[1];
-        p->active = q->active = 0;
-        p->character = 1;
-        q->character = 1;
-        p->costume = 0;
-        q->costume = 0;
-        g_effect_pool = s->effect_pool;
+        fighter_1p = &g_fighters[0];
+        fighter_2p = &g_fighters[1];
+        fighter_1p->active = fighter_2p->active = 0;
+        fighter_1p->character = SC_CHAR_MITSURUGI;
+        fighter_2p->character = SC_CHAR_MITSURUGI;
+        fighter_1p->costume = 0;
+        fighter_2p->costume = 0;
+        g_effect_pool = state->effect_pool;
         bgm_stop();
         sound_stop_effects();
         midi_stop_songs();
@@ -183,24 +212,25 @@ int opening_update(void)
         g_fighter_models[0].unk_01C0 = 0;
         g_fighter_models[1].unk_01BC = 0;
         g_fighter_models[1].unk_01C0 = 0;
-        g_camera_state.mode = 24;
+        g_camera_state.mode = SC_CAM_OFF;
         render_clear_scene();
         input_stop_all_vibration();
-        return s->result;
+        return state->result;
     }
-    if (s->load_error_frames) {
-        if (s->load_error_frames == 1)
+    /* After a load error the screen stays for three seconds. */
+    if (state->load_error_frames) {
+        if (state->load_error_frames == 1)
             bgm_stop();
-        s->load_error_frames++;
-        if (s->load_error_frames >= 180) {
-            q2 = &g_fighters[1];
-            p2 = &g_fighters[0];
-            p2->active = q2->active = 0;
-            p2->character = 1;
-            q2->character = 1;
-            p2->costume = 0;
-            q2->costume = 0;
-            g_effect_pool = s->effect_pool;
+        state->load_error_frames++;
+        if (state->load_error_frames >= LOAD_ERROR_FRAMES) {
+            error_fighter_2p = &g_fighters[1];
+            error_fighter_1p = &g_fighters[0];
+            error_fighter_1p->active = error_fighter_2p->active = 0;
+            error_fighter_1p->character = SC_CHAR_MITSURUGI;
+            error_fighter_2p->character = SC_CHAR_MITSURUGI;
+            error_fighter_1p->costume = 0;
+            error_fighter_2p->costume = 0;
+            g_effect_pool = state->effect_pool;
             bgm_stop();
             sound_stop_effects();
             midi_stop_songs();
@@ -209,231 +239,262 @@ int opening_update(void)
             return 1;
         }
     }
+    /* The music has three parts, which start with certain scenes. */
     if (g_system_build_type == 5) {
         debug_text_print_stub(g_opening_no_music_mode_fmt, 500.0f, 16.0f);
     } else {
-        if (s->cur == 2 && s->bgm_43_started != 1) {
-            s->bgm_43_started = 1;
-            bgm_play(43);
+        if (state->cur == 2 && state->bgm_43_started != 1) {
+            state->bgm_43_started = 1;
+            bgm_play(SC_BGM_OPENING_1);
         }
-        if (s->cur == 6 && s->bgm_44_started != 1) {
-            s->bgm_44_started = 1;
-            bgm_play(44);
+        if (state->cur == 6 && state->bgm_44_started != 1) {
+            state->bgm_44_started = 1;
+            bgm_play(SC_BGM_OPENING_2);
         }
-        if (s->cur == 12 && s->bgm_45_started != 1 && s->frame == 316) {
-            s->bgm_45_started = 1;
+        if (state->cur == 12 && state->bgm_45_started != 1 && state->frame == 316) {
+            state->bgm_45_started = 1;
             bgm_stop();
-            bgm_play(45);
+            bgm_play(SC_BGM_OPENING_3);
         }
     }
+    /* The camera. */
     camera_apply_smoothed();
     camera_build_view_matrix();
     render_set_camera_matrix(g_camera_matrix);
     return 0;
 }
 
-char *opening_alloc_human_buffers(char *p)
+char *opening_alloc_human_buffers(char *buffer)
 {
-    OpeningState *s = (OpeningState *)&g_opening_state;
-    char *q = p;
+    OpeningState *state = (OpeningState *)&g_opening_state;
+    char *next = buffer;
 
-    s->human_buffers[0] = p;
-    q += 0x2A000;
+    state->human_buffers[0] = buffer;
+    next += HUMAN_BUFFER_SIZE;
     if (0) /* SHC regalloc barrier */
-        debug_text_print_stub(0, s);
-    s->human_buffers[1] = q;
-    q += 0x2A000;
-    return q;
+        debug_text_print_stub(0, state);
+    state->human_buffers[1] = next;
+    next += HUMAN_BUFFER_SIZE;
+    return next;
 }
 
-char *opening_alloc_image_buffers(char *p)
+char *opening_alloc_image_buffers(char *buffer)
 {
-    SceneState *s = &g_opening_state;
-    char *q = p;
+    SceneState *scene = &g_opening_state;
+    char *next = buffer;
 
-    s->image_buffers[0] = p;
-    q += 0x50000;
-    if (0) debug_print_stub(0, s); /* SHC regalloc barrier */
-    s->image_buffers[1] = q;
-    q += 0x50000;
-    return q;
+    scene->image_buffers[0] = buffer;
+    next += IMAGE_BUFFER_SIZE;
+    if (0)
+        debug_print_stub(0, scene); /* SHC regalloc barrier */
+    scene->image_buffers[1] = next;
+    next += IMAGE_BUFFER_SIZE;
+    return next;
 }
 
-char *opening_alloc_face_buffers(char *p)
+char *opening_alloc_face_buffers(char *buffer)
 {
-    SceneState *s = &g_opening_state;
-    char *q = p;
+    SceneState *scene = &g_opening_state;
+    char *next = buffer;
 
-    s->face_buffers[0] = p;
-    q += 0x5000;
-    if (0) debug_print_stub(0, s); /* SHC regalloc barrier */
-    s->face_buffers[1] = q;
-    q += 0x5000;
-    return q;
+    scene->face_buffers[0] = buffer;
+    next += FACE_BUFFER_SIZE;
+    if (0)
+        debug_print_stub(0, scene); /* SHC regalloc barrier */
+    scene->face_buffers[1] = next;
+    next += FACE_BUFFER_SIZE;
+    return next;
 }
 
-extern char g_opening_max_address_debug_fmt[], g_opening_motion_size_debug_fmt[], g_opening_event_driver_task_name[];
-extern void file_queue_clear(void), game_exit_if_requested(void), opening_init_character_scene_map(void), opening_prepare_cast(void), opening_run_event_driver(void);
-extern void sound_read_midi_pack(unsigned int p, int n, int *done), sound_download_midi_pack(unsigned int p);
+extern char g_opening_max_address_debug_fmt[], g_opening_motion_size_debug_fmt[],
+    g_opening_event_driver_task_name[];
+extern void file_queue_clear(void), game_exit_if_requested(void),
+    opening_init_character_scene_map(void), opening_prepare_cast(void),
+    opening_run_event_driver(void);
+extern void sound_read_midi_pack(unsigned int p, int n, int *done),
+    sound_download_midi_pack(unsigned int p);
 extern unsigned int task_pool_init(unsigned int p, int n);
 extern unsigned int archive_read_file(int a, int b, int c, unsigned int d, int e, void *f);
 extern void opening_request_textures(void);
 
 /* same layout as Fighter; only the field at 79EC is needed */
-typedef struct { char pad_0000[0x79EC]; float unk_79EC; char pad_79F0[0x86DC - 0x79F0]; } FighterPos;
+typedef struct {
+    char pad_0000[0x79EC];
+    float unk_79EC;
+    char pad_79F0[0x86DC - 0x79F0];
+} FighterPos;
 
 #define ALIGN(x) x = (x + 31) & ~31
 
-typedef struct { char data[0x78F800]; char tail; } Arena;
+typedef struct {
+    char data[0x78F800];
+    char tail;
+} Arena;
 
+/* Sets up the opening movie: loads the sounds, clears the state, divides the memory between motions, characters,
+ * textures and work areas, and starts the task that creates all the others. */
 void opening_init(void)
 {
-    OpeningState *s = (OpeningState *)&g_opening_state;
-    SystemState *g;
-    unsigned int cur;
+    OpeningState *state = (OpeningState *)&g_opening_state;
+    SystemState *sys;
+    unsigned int current;
     int done;
     int start;
     int mode;
-    int dbg = 0;
+    int log_enabled = 0;
     unsigned int work;
     int max, size, i;
-    Task *t;
-    cur = g_work_ram;
+    Task *driver;
+    current = g_work_ram;
     file_queue_clear();
-    g = &g_system;
-    g->paused = 0;
+    sys = &g_system;
+    sys->paused = 0;
     g_match_paused = 0;
-    g->unk_11C = 0;
-    g->unk_324 = 0;
-    g->unk_326 = 0;
-    g->unk_328 = 255;
-    g->unk_330 = 0;
-    g->unk_332 = 0;
-    g->unk_334 = 0;
-    g->fighter_alpha[0] = g->fighter_alpha[1] = 255;
+    sys->unk_11C = 0;
+    sys->unk_324 = 0;
+    sys->unk_326 = 0;
+    sys->unk_328 = 255;
+    sys->unk_330 = 0;
+    sys->unk_332 = 0;
+    sys->unk_334 = 0;
+    sys->fighter_alpha[0] = sys->fighter_alpha[1] = 255;
     g_fighter_models[0].fade = 0;
     g_fighter_models[1].fade = 0;
-    s->effect_pool = g_effect_pool;
-    g->light_level = 1.0f;
+    state->effect_pool = g_effect_pool;
+    sys->light_level = 1.0f;
+    /* The sounds. */
     work = g_work_ram;
     done = 0;
     sound_read_midi_pack(work, 1, &done);
     while (done == 0)
         game_exit_if_requested();
-    if (g->unk_100 == 1)
+    if (sys->unk_100 == 1)
         return;
     sound_download_midi_pack(work);
+    /* Who plays in which scene. */
     opening_init_character_scene_map();
     opening_prepare_cast();
-    s->human.cur = s->human.target = s->human.count = s->human.on = 0;
-    s->weapon.cur = s->weapon.target = s->weapon.count = s->weapon.on = 0;
-    s->motion.cur = s->motion.target = s->motion.count = s->motion.on = 0;
-    s->texture.cur = s->texture.count = s->texture.target = s->texture.on = 0;
-    s->frame = 0;
+    state->human.cur = state->human.target = state->human.count = state->human.on = 0;
+    state->weapon.cur = state->weapon.target = state->weapon.count = state->weapon.on = 0;
+    state->motion.cur = state->motion.target = state->motion.count = state->motion.on = 0;
+    state->texture.cur = state->texture.count = state->texture.target = state->texture.on = 0;
+    state->frame = 0;
     for (i = 0; i < 36; i++)
-        s->unk_294[i] = 0;
-    s->cur = 0;
-    s->next = s->cur + 1;
-    s->unk_32C = 0;
-    s->unk_330 = 0;
-    s->unk_334 = 0;
-    s->unk_338 = 0;
-    s->unk_33C = 0;
-    s->unk_340 = 0;
-    s->unk_344[0].unk_0 = 0;
-    s->unk_344[1].unk_0 = 0;
-    s->unk_354[0].unk_0 = 0;
-    s->unk_354[1].unk_0 = 0;
+        state->unk_294[i] = 0;
+    state->cur = 0;
+    state->next = state->cur + 1;
+    state->unk_32C = 0;
+    state->unk_330 = 0;
+    state->unk_334 = 0;
+    state->unk_338 = 0;
+    state->unk_33C = 0;
+    state->unk_340 = 0;
+    state->unk_344[0].unk_0 = 0;
+    state->unk_344[1].unk_0 = 0;
+    state->unk_354[0].unk_0 = 0;
+    state->unk_354[1].unk_0 = 0;
     for (i = 0; i < 20; i++)
-        s->tex[i] = 0;
+        state->tex[i] = 0;
     for (i = 0; i < 36; i++)
-        s->unk_400[i] = 0;
-    s->ground_scroll_speed = 4.0f;
-    s->unk_494 = s->unk_498 = 0;
+        state->unk_400[i] = 0;
+    state->ground_scroll_speed = 4.0f;
+    state->unk_494 = state->unk_498 = 0;
     for (i = 0; i < 34; i++) {
-        s->slot[i].unk_0 = s->slot[i].unk_4 = 0;
-        s->slot[i].unk_8 = s->slot[i].unk_C = 0;
-        s->slot[i].unk_10 = 0;
+        state->slot[i].unk_0 = state->slot[i].unk_4 = 0;
+        state->slot[i].unk_8 = state->slot[i].unk_C = 0;
+        state->slot[i].unk_10 = 0;
     }
-    s->bgm_43_started = 0;
-    s->bgm_44_started = 0;
-    s->bgm_45_started = 0;
-    s->unk_750 = 0;
-    s->unk_754 = 0;
-    s->unk_758 = s->skip_motion_load = 0;
-    s->unk_760 = 0;
-    s->unk_764 = 0;
-    s->stop_scene = 0;
-    s->unk_770 = 0;
-    s->unk_774 = 0;
-    s->result = 0;
+    state->bgm_43_started = 0;
+    state->bgm_44_started = 0;
+    state->bgm_45_started = 0;
+    state->unk_750 = 0;
+    state->unk_754 = 0;
+    state->unk_758 = state->skip_motion_load = 0;
+    state->unk_760 = 0;
+    state->unk_764 = 0;
+    state->stop_scene = 0;
+    state->unk_770 = 0;
+    state->unk_774 = 0;
+    state->result = 0;
     for (i = 0; i < 16; i++)
-        s->unk_7C0[i] = 0;
-    s->unk_7BC = 0;
-    s->unk_800 = 0;
-    s->unk_908 = s->unk_90C = 0;
-    s->unk_918 = 1.0f;
-    s->unk_910 = s->unk_914 = 0.0f;
-    s->unk_91C = 0;
-    s->unk_920 = 1.0f;
-    s->start_delay = s->unk_9B0 = 0;
-    s->load_error_frames = 0;
-    s->memory_limit = (unsigned int)&((Arena *)g_work_ram)->tail;
-    cur = task_pool_init(cur, 256);
-    start = cur;
-    cur = (unsigned int)opening_alloc_human_buffers((char *)cur);
-    cur = (unsigned int)opening_alloc_image_buffers((char *)cur);
-    cur = (unsigned int)opening_alloc_face_buffers((char *)cur);
-    if (dbg)
-        debug_print_stub(g_opening_max_address_debug_fmt, s->memory_limit);
-    max = s->memory_limit - start;
+        state->unk_7C0[i] = 0;
+    state->unk_7BC = 0;
+    state->unk_800 = 0;
+    state->unk_908 = state->unk_90C = 0;
+    state->unk_918 = 1.0f;
+    state->unk_910 = state->unk_914 = 0.0f;
+    state->unk_91C = 0;
+    state->unk_920 = 1.0f;
+    state->start_delay = state->unk_9B0 = 0;
+    state->load_error_frames = 0;
+    state->memory_limit = (unsigned int)&((Arena *)g_work_ram)->tail;
+    /* The memory. */
+    current = task_pool_init(current, TASK_COUNT);
+    start = current;
+    current = (unsigned int)opening_alloc_human_buffers((char *)current);
+    current = (unsigned int)opening_alloc_image_buffers((char *)current);
+    current = (unsigned int)opening_alloc_face_buffers((char *)current);
+    if (log_enabled)
+        debug_print_stub(g_opening_max_address_debug_fmt, state->memory_limit);
+    max = state->memory_limit - start;
     if (0) /* SHC regalloc barrier */
         debug_log_stub(0, max);
     if (0) /* SHC regalloc barrier */
         goto skip;
-    max = 0x1A0000;
+    max = MOTION_BUFFER_SIZE;
 skip:
-    if (0) debug_log_stub(0, g_work_ram); /* SHC regalloc barrier */
-    s->motion_buffer = cur;
-    ALIGN(s->motion_buffer);
-    if (0) s->human.target = done; /* SHC regalloc barrier */
-    s->human_buffer = s->motion_buffer + max;
-    ALIGN(s->human_buffer);
-    s->texture_buffer = s->human_buffer + 0x1C0000;
-    ALIGN(s->texture_buffer);
-    s->work_buffer = s->texture_buffer + 0x1B0000;
-    ALIGN(s->work_buffer);
-    s->unk_398 = s->work_buffer;
-    s->unk_39C = s->work_buffer + 0xD0000;
-    s->unk_394 = s->work_buffer;
-    if (0) g->unk_324 = 5; /* SHC regalloc barrier */
-    s->unk_758 = 0;
-    s->skip_motion_load = 0;
+    if (0)
+        debug_log_stub(0, g_work_ram); /* SHC regalloc barrier */
+    state->motion_buffer = current;
+    ALIGN(state->motion_buffer);
+    if (0)
+        state->human.target = done; /* SHC regalloc barrier */
+    state->human_buffer = state->motion_buffer + max;
+    ALIGN(state->human_buffer);
+    state->texture_buffer = state->human_buffer + HUMAN_AREA_SIZE;
+    ALIGN(state->texture_buffer);
+    state->work_buffer = state->texture_buffer + TEXTURE_AREA_SIZE;
+    ALIGN(state->work_buffer);
+    state->unk_398 = state->work_buffer;
+    state->unk_39C = state->work_buffer + WORK_AREA_SIZE;
+    state->unk_394 = state->work_buffer;
+    if (0)
+        sys->unk_324 = 5; /* SHC regalloc barrier */
+    state->unk_758 = 0;
+    state->skip_motion_load = 0;
     ((FighterPos *)g_fighters)[0].unk_79EC = 0.0f;
     ((FighterPos *)g_fighters)[1].unk_79EC = 0.0f;
-    if (s->skip_motion_load == 0) {
-        cur = s->motion_buffer;
-        start = *(int *)&cur;
-        cur = archive_read_file(5, 61, 0, cur, 0, &s->motion);
-        size = *(int *)&cur - start;
-        if (dbg)
+    if (state->skip_motion_load == 0) {
+        current = state->motion_buffer;
+        start = *(int *)&current;
+        /* The motions. */
+        current = archive_read_file(5, 61, 0, current, 0, &state->motion);
+        size = *(int *)&current - start;
+        if (log_enabled)
             debug_log_stub(g_opening_motion_size_debug_fmt, size, max);
-        if (0) debug_log_stub(0); /* SHC regalloc barrier */
+        if (0)
+            debug_log_stub(0); /* SHC regalloc barrier */
         if (size > max) {
         }
-        if (0) debug_log_stub(0, size); /* SHC regalloc barrier */
-        s->motion.on = 1;
-        if (0) debug_log_stub(0, start); /* SHC regalloc barrier */
-        if (0) debug_log_stub(0, cur); /* SHC regalloc barrier */
+        if (0)
+            debug_log_stub(0, size); /* SHC regalloc barrier */
+        state->motion.on = 1;
+        if (0)
+            debug_log_stub(0, start); /* SHC regalloc barrier */
+        if (0)
+            debug_log_stub(0, current); /* SHC regalloc barrier */
     }
     opening_request_textures();
-    if (0) debug_print_stub(0); /* SHC regalloc barrier */
-    if (0) debug_print_stub(0); /* SHC regalloc barrier */
-    s->unk_39C = cur;
-    t = task_create(0, 1, opening_run_event_driver, g_opening_event_driver_task_name);
-    *(unsigned int *)&t->frames = *(unsigned int *)&t->param = 0;
-    s->event_driver = t;
-    g->stage_draw_flags = 0;
+    if (0)
+        debug_print_stub(0); /* SHC regalloc barrier */
+    if (0)
+        debug_print_stub(0); /* SHC regalloc barrier */
+    state->unk_39C = current;
+    driver = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_run_event_driver,
+                         g_opening_event_driver_task_name);
+    *(unsigned int *)&driver->frames = *(unsigned int *)&driver->param = 0;
+    state->event_driver = driver;
+    sys->stage_draw_flags = 0;
     kmSetAutoSortMode(0);
 }
 typedef struct {
@@ -449,32 +510,33 @@ extern void input_stop_vibration(int n);
 
 void opening_update_vibration_task(void)
 {
-    Task *t = g_task_current;
+    Task *task = g_task_current;
     ShakeWork *w = (ShakeWork *)g_task_current_work;
-    int n = g_menu_player->side;
+    int port = g_menu_player->side;
 
-    if (t->frames == 0)
-        input_start_vibration(n, w->power, w->freq);
-    t->frames++;
+    if (task->frames == 0)
+        input_start_vibration(port, w->power, w->freq);
+    task->frames++;
     w->time--;
     if (w->time == 0) {
-        input_stop_vibration(n);
-        task_destroy(t, 0);
+        input_stop_vibration(port);
+        task_destroy(task, SC_TASK_END);
     }
 }
 
-void opening_start_vibration(int time, int a, int b)
+void opening_start_vibration(int time, int power, int freq)
 {
-    Task *t;
+    Task *task;
     ShakeWork *w;
 
-    if (g_system_mode == 47) {
-        t = task_create(0, 1, opening_update_vibration_task, g_opening_vibration_task_name);
-        w = (ShakeWork *)(t + 1);
+    if (g_system_mode == SC_MODE_OPENING_THEATER) {
+        task = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_vibration_task,
+                           g_opening_vibration_task_name);
+        w = (ShakeWork *)(task + 1);
         w->time = time;
-        w->power = a;
-        w->freq = b;
-        t->frames = 0;
+        w->power = power;
+        w->freq = freq;
+        task->frames = 0;
     }
 }
 
@@ -494,65 +556,76 @@ typedef struct {
 
 void opening_bind_motion_pack(void)
 {
-    MotionPackState *p = (MotionPackState *)&g_opening_state;
-    int x = p->motion_buffer;
-    if (p->skip_motion_load != 1) {
-        p->motions = (int)archive_get_entry(x, 0);
-        p->camera_tracks = (int)archive_get_entry(x, 1);
-        p->unk_760 = 0x10000;
-        camera_set_opening_tracks(p->camera_tracks, p->unk_760);
+    MotionPackState *pack_state = (MotionPackState *)&g_opening_state;
+    int x = pack_state->motion_buffer;
+    if (pack_state->skip_motion_load != 1) {
+        pack_state->motions = (int)archive_get_entry(x, 0);
+        pack_state->camera_tracks = (int)archive_get_entry(x, 1);
+        pack_state->unk_760 = 0x10000;
+        camera_set_opening_tracks(pack_state->camera_tracks, pack_state->unk_760);
     }
 }
 
-typedef struct { int unk_00, character, costume, unk_0C; unsigned int buffer; } HumanRequest;
+typedef struct {
+    int unk_00, character, costume, unk_0C;
+    unsigned int buffer;
+} HumanRequest;
 typedef struct {
     int load_cur, load_target, load_count, load_on;
-    unsigned char pad_10[0x30]; HumanRequest sub;
-    unsigned char pad_54[0x328 - 0x54]; int next, unk_32c, unk_330;
-    unsigned char pad_334[0x380 - 0x334]; unsigned int human_buffer;
+    unsigned char pad_10[0x30];
+    HumanRequest sub;
+    unsigned char pad_54[0x328 - 0x54];
+    int next, unk_32c, unk_330;
+    unsigned char pad_334[0x380 - 0x334];
+    unsigned int human_buffer;
 } HumanRequestState;
-typedef struct { int unk_00, unk_04, human_count, character; unsigned char pad_10[0x330 - 0x10]; } SceneHumanDef;
+typedef struct {
+    int unk_00, unk_04, human_count, character;
+    unsigned char pad_10[0x330 - 0x10];
+} SceneHumanDef;
 extern int g_opening_scene_costumes[];
 extern char g_opening_human_memory_over_msg[];
 
 void opening_request_human(void)
 {
-    HumanRequestState *st;
-    SceneHumanDef *tbl;
+    HumanRequestState *request_state;
+    SceneHumanDef *human_def;
     HumanRequest *sub;
-    unsigned int cur;
+    unsigned int current;
     int start;
 
-    st = (HumanRequestState *)&g_opening_state;
-    tbl = &((SceneHumanDef *)g_opening_scene_table)[g_opening_scene_def_ids[g_opening_scene_order[st->next]]];
-    if (0) debug_print_stub(0, sub->character); /* SHC regalloc barrier */
-    sub = &st->sub;
-    cur = st->human_buffer;
-    start = *(int *)&cur;
-    st->load_cur = 0;
-    st->unk_330 = 0;
-    st->load_target = tbl->human_count;
-    if (tbl->human_count > 0) {
+    request_state = (HumanRequestState *)&g_opening_state;
+    human_def = &((SceneHumanDef *)g_opening_scene_table)
+                    [g_opening_scene_def_ids[g_opening_scene_order[request_state->next]]];
+    if (0)
+        debug_print_stub(0, sub->character); /* SHC regalloc barrier */
+    sub = &request_state->sub;
+    current = request_state->human_buffer;
+    start = *(int *)&current;
+    request_state->load_cur = 0;
+    request_state->unk_330 = 0;
+    request_state->load_target = human_def->human_count;
+    if (human_def->human_count > 0) {
         int id;
-        int sz;
-        cur = (cur + 31) & ~31;
-        sub->buffer = cur;
-        sub->character = tbl->character;
-        sub->costume = g_opening_scene_costumes[st->next];
-        if (sub->character == 19) {
-            sub->costume = 2;
+        int used;
+        current = (current + SC_ALIGN_32) & ~SC_ALIGN_32;
+        sub->buffer = current;
+        sub->character = human_def->character;
+        sub->costume = g_opening_scene_costumes[request_state->next];
+        if (sub->character == SC_CHAR_INFERNO) {
+            sub->costume = SC_COSTUME_EXTRA;
         }
-        id = sub->costume * 20 + sub->character - 1;
+        id = sub->costume * CHARACTERS_PER_COSTUME + sub->character - 1;
         if (sub->character >= 0) {
-            cur = archive_read_file(5, id, 0, cur, 0, st);
+            current = archive_read_file(5, id, 0, current, 0, request_state);
         }
-        sz = *(int *)&cur - start;
-        if (sz > 0x1c0000) {
+        used = *(int *)&current - start;
+        if (used > HUMAN_AREA_SIZE) {
             debug_print_stub(g_opening_human_memory_over_msg);
         }
-        st->load_count = 0;
-        if (tbl->human_count > 0) {
-            st->load_on = 1;
+        request_state->load_count = 0;
+        if (human_def->human_count > 0) {
+            request_state->load_on = 1;
         }
     }
 }
@@ -581,53 +654,59 @@ typedef struct {
     char pad_000[0x30];
     int texture_file;
     int texture_count;
-    struct { int unk_00, width, height, format; } textures[4];
+    struct {
+        int unk_00, width, height, format;
+    } textures[4];
     char pad_078[0x330 - 0x78];
 } SceneTextureDef;
 
-extern char g_opening_texture_load_request_msg[], g_opening_texture_size_debug_fmt[], g_opening_texture_memory_over_msg[], g_opening_texture_end_debug_fmt[];
+extern char g_opening_texture_load_request_msg[], g_opening_texture_size_debug_fmt[],
+    g_opening_texture_memory_over_msg[], g_opening_texture_end_debug_fmt[];
 
 void opening_request_textures(void)
 {
-    TextureRequestState *s = (TextureRequestState *)&g_opening_state;
-    TextureInfo *c = s->cam;
-    SceneTextureDef *d = &((SceneTextureDef *)g_opening_scene_table)[g_opening_scene_def_ids[g_opening_scene_order[s->next]]];
-    unsigned int cur = s->texture_buffer;
-    int start = *(int *)&cur;
-    int dbg = 0;
+    TextureRequestState *request_state = (TextureRequestState *)&g_opening_state;
+    TextureInfo *texture_info = request_state->cam;
+    SceneTextureDef *texture_def =
+        &((SceneTextureDef *)g_opening_scene_table)
+            [g_opening_scene_def_ids[g_opening_scene_order[request_state->next]]];
+    unsigned int current = request_state->texture_buffer;
+    int start = *(int *)&current;
+    int log_enabled = 0;
     int i;
     int size;
     int max;
 
-    if (dbg)
+    if (log_enabled)
         debug_log_stub(0);
-    s->load.cur = 0;
-    s->texture_count = d->texture_count;
-    if (d->texture_file != 0) {
-        s->load.target = 1;
+    request_state->load.cur = 0;
+    request_state->texture_count = texture_def->texture_count;
+    if (texture_def->texture_file != 0) {
+        request_state->load.target = 1;
         if (0) /* SHC regalloc barrier */
             debug_log_stub(0, start);
-        for (i = 0; i < d->texture_count; i++, c++) {
-            c->unk_00 = d->textures[i].unk_00;
-            c->width = d->textures[i].width;
-            c->height = d->textures[i].height;
-            c->format = d->textures[i].format;
+        for (i = 0; i < texture_def->texture_count; i++, texture_info++) {
+            texture_info->unk_00 = texture_def->textures[i].unk_00;
+            texture_info->width = texture_def->textures[i].width;
+            texture_info->height = texture_def->textures[i].height;
+            texture_info->format = texture_def->textures[i].format;
         }
-        cur = archive_read_file(5, d->texture_file, 0, cur, 0, &s->load);
-        if (dbg)
+        current =
+            archive_read_file(5, texture_def->texture_file, 0, current, 0, &request_state->load);
+        if (log_enabled)
             debug_log_stub(g_opening_texture_load_request_msg);
-        size = *(int *)&cur - start;
-        max = 0x1B0000;
+        size = *(int *)&current - start;
+        max = TEXTURE_AREA_SIZE;
         if (0) /* SHC regalloc barrier */
             debug_log_stub(0, size);
         if (size > max) {
             debug_print_stub(g_opening_texture_memory_over_msg);
             debug_print_stub(g_opening_texture_size_debug_fmt, size, max);
         }
-        s->load.count = 0;
-        if (dbg)
-            debug_log_stub(g_opening_texture_end_debug_fmt, s->unk_39C);
-        if (d->texture_count > 0)
-            s->load.on = 1;
+        request_state->load.count = 0;
+        if (log_enabled)
+            debug_log_stub(g_opening_texture_end_debug_fmt, request_state->unk_39C);
+        if (texture_def->texture_count > 0)
+            request_state->load.on = 1;
     }
 }

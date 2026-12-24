@@ -1,5 +1,12 @@
 /* @unit 8c031800-8c032640 -round=zero -speed */
+/* The main loop: runs the current mode, changes modes, and handles pause, soft reset and the
+   disc lid. */
 #include "game/game_state.h"
+#include "game/sc_ui_defs.h"
+
+#define RESET_TO_TITLE 1 /* where game_reset_scene() goes to */
+#define RESET_TO_START 2 /* the title or the character select, by the build */
+
 extern Fighter g_fighters[2];
 extern System g_system;
 extern int effect_set_pool_active(int n);
@@ -13,16 +20,24 @@ extern Model g_fighter_models[2];
 extern void game_exit_to_system(void);
 extern int gdFsGetDrvStat(void);
 extern GameState g_match;
-extern int g_pause_menu_handle, g_soft_reset_requested, g_reset_target, g_pause_menu_type, g_pause_release_pending;
-typedef struct { int state, pick, unk_08, unk_0C; } Choice;
+extern int g_pause_menu_handle, g_soft_reset_requested, g_reset_target, g_pause_menu_type,
+    g_pause_release_pending;
+typedef struct {
+    int state, pick, unk_08, unk_0C;
+} Choice;
 extern Choice g_menu_choice;
 extern int g_pause_menu_window_by_type[];
-typedef struct { int n; } Mode;
+typedef struct {
+    int n;
+} Mode;
 extern Mode g_match_scene;
 extern int g_practice_block_pad, g_system_mode, g_system_pause_player_bit;
-typedef struct { char bytes[56]; } MenuDef;
+typedef struct {
+    char bytes[56];
+} MenuDef;
 extern MenuDef g_pause_menu_windows[];
-extern char k_fmt_controller_removed_line1[], k_fmt_controller_removed_line2[], k_fmt_player_pause[];
+extern char k_fmt_controller_removed_line1[], k_fmt_controller_removed_line2[],
+    k_fmt_player_pause[];
 extern void screen_wipe_update(void);
 extern void hud_draw_start_prompt(void);
 extern void camera_update(void);
@@ -51,7 +66,9 @@ extern int menu_window_open(MenuDef *def, int a, int b, unsigned short *pad);
 extern void vibration_cancel(Fighter *f);
 extern void input_clear_fighter(Fighter *f);
 extern void text_printf_centered(float x, float y, char *fmt, ...);
-typedef struct { float x, y, w, h, z; } Box;
+typedef struct {
+    float x, y, w, h, z;
+} Box;
 extern void render_fill_box(Box *box, int color, int n);
 void mode_run_current(void);
 void game_begin_frame(void);
@@ -80,84 +97,87 @@ int game_update_frame(void)
     return 0;
 }
 
-void mode_change(unsigned int n)
+/* Changes to a new mode. Even modes are the set-up of the odd mode that follows them, so entering one means
+ * leaving a main mode, which is remembered. Each mode sets what it needs: the effects, whether the game can be
+ * paused, and what the game is doing in general (play_kind). */
+void mode_change(unsigned int mode)
 {
     System *sys = &g_system;
-    if (!(n & 1))
+    if (!(mode & 1))
         sys->previous_main_mode = sys->mode;
     sys->previous_mode = sys->mode;
-    sys->mode = n;
+    sys->mode = mode;
     sys->mode_time = -1;
     effect_set_pool_active(0);
     g_fighters[0].hud_text_x = 140.0f;
     g_fighters[1].hud_text_x = 500.0f;
-    switch (n) {
-    case 21:
-    case 23:
-    case 45:
+    switch (mode) {
+    case SC_MODE_DEMO:
+    case SC_MODE_ENBU:
+    case SC_MODE_ENBU_THEATER:
         effect_set_pool_active(1);
         break;
-    case 1:
+    case SC_MODE_GAME:
         effect_set_pool_active(1);
-    case 0:
-        sys->play_kind = 1;
+    case SC_MODE_GAME_INIT:
+        sys->play_kind = SC_PLAY_IN_GAME;
         break;
-    case 14:
-    case 15:
-        sys->play_kind = 3;
+    case SC_MODE_CHARACTER_SELECT_INIT:
+    case SC_MODE_CHARACTER_SELECT:
+        sys->play_kind = SC_PLAY_SELECT;
         sys->stage_on = 0;
         sys->pause_allowed = 0;
         g_fighters[0].hud_text_x = 160.0f;
         g_fighters[1].hud_text_x = 480.0f;
         break;
-    case 10:
-    case 11:
-    case 22:
-    case 30:
-    case 31:
-    case 32:
-    case 33:
-    case 36:
-    case 37:
-    case 42:
-    case 43:
-    case 44:
-    case 70:
-    case 71:
+    case SC_MODE_GAME_START_INIT:
+    case SC_MODE_GAME_START:
+    case SC_MODE_ENBU_INIT:
+    case SC_MODE_AUTOLOAD_INIT:
+    case SC_MODE_AUTOLOAD:
+    case SC_MODE_AUTOSAVE_INIT:
+    case SC_MODE_AUTOSAVE:
+    case SC_MODE_ENDING_INIT:
+    case SC_MODE_ENDING:
+    case SC_MODE_ENDING_THEATER_INIT:
+    case SC_MODE_ENDING_THEATER:
+    case SC_MODE_ENBU_THEATER_INIT:
+    case SC_MODE_OPENING_INIT:
+    case SC_MODE_OPENING:
         break;
-    case 48:
-    case 49:
-        sys->play_kind = 4;
+    case SC_MODE_OPTION_INIT:
+    case SC_MODE_OPTION:
+        sys->play_kind = SC_PLAY_OPTION;
         break;
-    case 46:
-    case 47:
+    case SC_MODE_OPENING_THEATER_INIT:
+    case SC_MODE_OPENING_THEATER:
         sys->pause_allowed = 0;
         break;
-    case 60:
-    case 61:
-    case 62:
-    case 63:
-        sys->play_kind = 3;
+    case SC_MODE_GALLERY_INIT:
+    case SC_MODE_GALLERY:
+    case SC_MODE_MISSION_INIT:
+    case SC_MODE_MISSION:
+        sys->play_kind = SC_PLAY_SELECT;
         break;
-    case 16:
-    case 17:
+    case SC_MODE_DATA_READ_INIT:
+    case SC_MODE_DATA_READ:
         sys->pause_allowed = 0;
-        g_camera_state.mode = 24;
+        g_camera_state.mode = SC_CAM_OFF;
         break;
-    case 38:
-    case 39:
+    case SC_MODE_RESULT_INIT:
+    case SC_MODE_RESULT:
         sys->pause_allowed = 0;
         break;
     default:
-        sys->play_kind = 0;
-        g_camera_state.mode = 24;
+        sys->play_kind = SC_PLAY_ATTRACT;
+        g_camera_state.mode = SC_CAM_OFF;
         break;
     }
 }
 
-void mode_set_return_mode(int n)
+void mode_set_return_mode(int mode)
 {
-    g_system_return_mode = n;
+    g_system_return_mode = mode;
 }
 
 void mode_run_current(void)
@@ -171,17 +191,17 @@ void mode_run_current(void)
 
 void game_begin_frame(void)
 {
-    Pose *p;
+    Pose *pose;
     int i;
     if (g_system.paused == 0) {
         int odd = g_system.frame & 1;
         for (i = 0; i < 2; i++) {
-            Fighter *f = &g_fighters[i];
-            f->last_root_matrix = f->root_matrix;
-            f->last_pose_matrices = f->pose_matrices;
+            Fighter *fighter = &g_fighters[i];
+            fighter->last_root_matrix = fighter->root_matrix;
+            fighter->last_pose_matrices = fighter->pose_matrices;
             model_flip_pose_buffers(i, odd);
-            f->root_matrix = &g_fighter_models[i].cur->root[1];
-            f->pose_matrices = (MtxPair *)g_fighter_models[i].cur;
+            fighter->root_matrix = &g_fighter_models[i].cur->root[1];
+            fighter->pose_matrices = (MtxPair *)g_fighter_models[i].cur;
         }
     }
     g_system.frame++;
@@ -198,9 +218,9 @@ void game_update_frame_tail(void)
     vmu_lcd_update();
 }
 
-void input_set_soft_reset_enabled(int n)
+void input_set_soft_reset_enabled(int enabled)
 {
-    g_system.soft_reset_enabled = n;
+    g_system.soft_reset_enabled = enabled;
 }
 
 void game_exit_if_requested(void)
@@ -211,17 +231,21 @@ void game_exit_if_requested(void)
 
 void game_check_disc_open(void)
 {
-    int n = gdFsGetDrvStat();
+    int drive_status = gdFsGetDrvStat();
     System *sys = &g_system;
-    if (n == 6)
+    if (drive_status == 6)
         sys->exit_requested = 1;
     if (sys->unk_01EC != 2 && sys->exit_requested)
         game_exit_to_system();
 }
-typedef struct { short button[4]; int pad_0008[2]; } PadWork;
+typedef struct {
+    short button[4];
+    int pad_0008[2];
+} PadWork;
 
 /* Watches the pads for a reset: A, B, X, Y and Start together. Says if it left the scene. */
-int input_check_soft_reset(int unused) {
+int input_check_soft_reset(int unused)
+{
     System *sys;
     int i;
     game_check_disc_open();
@@ -232,44 +256,50 @@ int input_check_soft_reset(int unused) {
                 unsigned short *pad = g_match.pad[i];
                 unsigned short on = pad[0];
                 unsigned short down = pad[1];
-                if (down & 0x8000)
-                    if ((on & 0x360) == 0x360)
+                if (down & SC_PAD_START)
+                    if ((on & SC_PAD_FACE) == SC_PAD_FACE)
                         g_soft_reset_requested = 1;
             }
-            if (0) i = 0; /* SHC regalloc barrier */
+            if (0)
+                i = 0; /* SHC regalloc barrier */
         } else if (sys->soft_reset_enabled) {
             if (g_soft_reset_requested != 0) {
                 g_soft_reset_requested = 0;
-                g_reset_target = 1;
-                mode_change(40);
+                g_reset_target = RESET_TO_TITLE;
+                mode_change(SC_MODE_RESET_INIT);
             }
             for (i = 0; i < 2; i++) {
                 unsigned short *pad = g_match.pad[i];
                 unsigned short on = pad[0];
                 unsigned short down = pad[1];
-                if (down & 0x8000) {
+                if (down & SC_PAD_START) {
                     switch (sys->build_type) {
                     default:
-                        if ((on & 0x360) == 0x360) {
+                        if ((on & SC_PAD_FACE) == SC_PAD_FACE) {
                             if (sys->play_kind) {
                                 int k;
-                                PadWork *p = (PadWork *)sys;
+                                PadWork *pad_work = (PadWork *)sys;
                                 k = 0;
                                 do {
-                                    p->button[3] = 0;
-                                    p->button[1] = 0;
-                                    p->button[0] = 0;
-                                    if (0) sys->exit_requested = 0x360; /* SHC regalloc barrier */
-                                    if (77) ; else sys->exit_requested = 0x360;
-                                    p++;
+                                    pad_work->button[3] = 0;
+                                    pad_work->button[1] = 0;
+                                    pad_work->button[0] = 0;
+                                    if (0)
+                                        sys->exit_requested = 0x360; /* SHC regalloc barrier */
+                                    if (77)
+                                        ;
+                                    else
+                                        sys->exit_requested = 0x360; /* SHC regalloc barrier */
+                                    pad_work++;
                                     k++;
                                 } while (k < 5);
-                                g_reset_target = 1;
+                                g_reset_target = RESET_TO_TITLE;
                                 sys->settings_changed = 0;
-                                mode_change(40);
+                                mode_change(SC_MODE_RESET_INIT);
                             } else {
                                 game_exit_to_system();
-                                if (0) sys->exit_requested = 0x360; /* SHC regalloc barrier */
+                                if (0)
+                                    sys->exit_requested = 0x360; /* SHC regalloc barrier */
                             }
                             return 1;
                         }
@@ -304,21 +334,21 @@ void game_reset_scene(int mode)
     g_system.active_stage_draw_flags = 0;
     for (i = 0; i < 2; i++)
         g_system.unk_0154[i] = 0;
-    kmSetPixelClipping(0, 0, 640, 480);
+    kmSetPixelClipping(0, 0, SC_SCREEN_WIDTH, SC_SCREEN_HEIGHT);
     switch (mode) {
-    case 1:
+    case RESET_TO_TITLE:
         menu_prepare_title();
-        mode_change(8);
+        mode_change(SC_MODE_TITLE_INIT);
         break;
-    case 2:
+    case RESET_TO_START:
         switch (g_system.build_type) {
         default:
-            mode_change(2);
+            mode_change(SC_MODE_SELECT_INIT);
             break;
         case 15:
         case 12:
             menu_prepare_title();
-            mode_change(8);
+            mode_change(SC_MODE_TITLE_INIT);
             break;
         }
         break;
@@ -333,58 +363,62 @@ void pause_menu_close(void)
 }
 
 /* Works out if the game is paused, and who paused it. */
-void pause_update(void) {
+void pause_update(void)
+{
     System *sys = &g_system;
-    GameState *gs = &g_match;
+    GameState *game = &g_match;
     int i;
     Fighter *two;
     int mode;
     Fighter *base;
     int order;
     int both = 0;
-    Fighter *f;
+    Fighter *fighter;
     Fighter *one;
     int allowed;
     int check = 0;
     int state;
     mode = sys->pause_allowed;
-    if ((gs->rule == 6) && g_practice_block_pad) {
-        unsigned short *pad = gs->pad[3];
+    if ((game->rule == SC_RULE_PRACTICE) && g_practice_block_pad) {
+        unsigned short *pad = game->pad[3];
         pad[1] = (pad[0] = (pad[3] = 0));
     }
+    /* Read the choice made in the open pause menu. */
     if (g_pause_menu_handle == -1)
         g_menu_choice.state = 0;
     else
-        g_menu_choice = menu_window_update(g_pause_menu_handle, 2100.0f);
-    if ((state = sys->mode) != 1 || g_match_scene.n == 1 || g_match_scene.n == 15)
+        g_menu_choice = menu_window_update(g_pause_menu_handle, SC_WINDOW_DEPTH_FRONT);
+    if ((state = sys->mode) != 1 || g_match_scene.n == SC_SCENE_FIGHT ||
+        g_match_scene.n == SC_SCENE_PROFILE)
         allowed = 1;
     else
         allowed = 0;
+    /* Which modes check for missing controllers and allow pausing. */
     switch (state) {
-    case 15:
+    case SC_MODE_CHARACTER_SELECT:
         check = 1;
         break;
-    case 44:
+    case SC_MODE_ENBU_THEATER_INIT:
         mode = 0;
         break;
-    case 45:
+    case SC_MODE_ENBU_THEATER:
         if (sys->exit_state == 0)
             check = 1;
         break;
-    case 61:
-    case 63:
+    case SC_MODE_GALLERY:
+    case SC_MODE_MISSION:
         check = 1;
         mode = -1;
         break;
-    case 1:
-        switch (gs->scene) {
-        case 15:
+    case SC_MODE_GAME:
+        switch (game->scene) {
+        case SC_SCENE_PROFILE:
             if (sys->exit_state == 0) {
                 mode = -1;
                 check = 1;
             }
             break;
-        case 1:
+        case SC_SCENE_FIGHT:
             check = 1;
             break;
         }
@@ -394,21 +428,25 @@ void pause_update(void) {
     base = g_fighters;
     if (mode) {
         order = g_pause_menu_window_by_type[sys->pause_menu_type];
-        f = base;
-        if (((mode == 1) && (gs->rule == 12)) && (sys->mode == 1))
+        fighter = base;
+        if (((mode == 1) && (game->rule == SC_RULE_BATTLE_THEATER)) && (sys->mode == SC_MODE_GAME))
             both = 1;
-        while (0) ; /* SHC regalloc barrier */
+        while (0)
+            ; /* SHC regalloc barrier */
         one = base++;
         two = base;
         i = 0;
+        /* Each player: look for a missing controller, then open or close the menu. */
         while (i < 2) {
             int bit = 1 << i;
-            unsigned short *pad = gs->pad[i];
+            unsigned short *pad = game->pad[i];
             int down = pad[1];
             int held;
-            while (0) ; /* SHC regalloc barrier */
-            if ((f->control_type == 0) || (both && (f == gs->menu_fighter))) {
-                if (check && (sys->fade_kind == 0)) {
+            while (0)
+                ; /* SHC regalloc barrier */
+            if ((fighter->control_type == SC_CONTROL_HUMAN) ||
+                (both && (fighter == game->menu_fighter))) {
+                if (check && (sys->fade_kind == SC_FADE_NONE)) {
                     int who;
                     if (sys->ports_swapped == 0)
                         who = i;
@@ -419,20 +457,26 @@ void pause_update(void) {
                 }
                 if (mode == -1)
                     break;
-                held = 0x8000 & down;
+                held = SC_PAD_START & down;
                 switch (g_menu_choice.state) {
-                case 0:
+                case SC_WINDOW_FREE:
                     sys->pause_menu_open = 0;
                     g_pause_menu_handle = -1;
                     if (held && allowed) {
-                        int n;
-                        while (0) ; /* SHC regalloc barrier */
-                        n = order;
-                        if (0) i = n; /* SHC regalloc barrier */
-                        if (77) ; else g_reset_target = i;
+                        int player;
+                        while (0)
+                            ; /* SHC regalloc barrier */
+                        player = order;
+                        if (0)
+                            i = player; /* SHC regalloc barrier */
+                        if (77)
+                            ;
+                        else
+                            g_reset_target = i; /* SHC regalloc barrier */
                         if (g_pause_menu_type)
-                            n = i + n;
-                        g_pause_menu_handle = menu_window_open(&g_pause_menu_windows[n], 0, -1, pad);
+                            player = i + player;
+                        g_pause_menu_handle =
+                            menu_window_open(&g_pause_menu_windows[player], 0, -1, pad);
                         g_menu_choice.state = 1;
                         vibration_cancel(one);
                         vibration_cancel(two);
@@ -440,108 +484,112 @@ void pause_update(void) {
                     if (g_pause_menu_handle != -1) {
                         sys->pause_player_bit = bit;
                         sys->pause_player = i;
-                        sys->pause_view = 0;
+                        sys->pause_view = SC_PAUSE_VIEW_STILL;
                     }
                     break;
-                case 2:
+                case SC_WINDOW_ACTIVE:
                     if (held && (g_system_pause_player_bit & bit))
                         menu_window_close(g_pause_menu_handle);
                 default:
-                    if ((gs->rule == 13) && (g_system_mode == 1)) {
+                    if ((game->rule == SC_RULE_CHARACTER_PROFILES) &&
+                        (g_system_mode == SC_MODE_GAME)) {
                         sys->pause_menu_open = 0;
-                    }
-                    else
-                    {
+                    } else {
                         sys->pause_menu_open = 1;
                         if (sys->pause_player != 2) {
-                            input_clear_fighter(f);
-                            f->gamepad_held[3] = 0;
-                            f->gamepad_held[1] = 0;
-                            f->gamepad_held[0] = 0;
+                            input_clear_fighter(fighter);
+                            fighter->gamepad_held[3] = 0;
+                            fighter->gamepad_held[1] = 0;
+                            fighter->gamepad_held[0] = 0;
                         }
                     }
                     break;
                 }
-            }
-            else if (sys->pause_player_bit == bit) {
+            } else if (sys->pause_player_bit == bit) {
                 menu_window_close(g_pause_menu_handle);
                 sys->pause_menu_open = 0;
             }
-            i++, f++;
+            i++, fighter++;
         }
     }
+    /* Decide whether the game stands still this frame. */
     sys->paused = 0;
     if (sys->missing_pads) {
         Box box;
         sys->paused = 1;
-        text_printf_centered(320.0f, 140.0f, k_fmt_controller_removed_line1, 5000.0f, 0xffe8e8e8);
-        text_printf_centered(320.0f, 156.0f, k_fmt_controller_removed_line2, 5000.0f, 0xffe8e8e8);
+        text_printf_centered(SC_SCREEN_CENTER_X, 140.0f, k_fmt_controller_removed_line1, 5000.0f,
+                             SC_COLOR_WHITE);
+        text_printf_centered(SC_SCREEN_CENTER_X, 156.0f, k_fmt_controller_removed_line2, 5000.0f,
+                             SC_COLOR_WHITE);
         box.x = 0.0f;
-        box.w = 640.0f;
+        box.w = SC_SCREEN_WIDTH_F;
         box.z = 4000.0f;
         box.y = 132.0f;
         box.h = 48.0f;
-        render_fill_box(&box, 0xa0000000, 2);
-    }
-    else if (sys->pause_delay > 0) {
+        render_fill_box(&box, 0xa0000000, SC_LIST_TRANSLUCENT);
+    } else if (sys->pause_delay > 0) {
         sys->paused = -1;
         sys->pause_delay--;
-    }
-    else
-    {
+    } else {
         if (sys->pause_menu_open) {
+            /* How the picture behaves behind the pause menu. */
             switch (sys->pause_view) {
-            case 0:
+            case SC_PAUSE_VIEW_STILL:
                 sys->paused = 1;
                 break;
-            case 1:
+            case SC_PAUSE_VIEW_HOLD:
                 if ((sys->unk_0042 & 0x3f60) == 0)
                     sys->paused = 1;
                 break;
-            case 2:
+            case SC_PAUSE_VIEW_SLOW:
                 sys->paused = sys->frame & 7;
                 break;
-            case 3:
+            case SC_PAUSE_VIEW_RUNNING:
                 sys->pause_time = 0;
                 sys->paused = 0;
                 goto done;
             }
             if (sys->unk_00F8 != -1) {
-                switch (gs->rule) {
-                case 6:
-                case 8:
+                switch (game->rule) {
+                case SC_RULE_PRACTICE:
+                case SC_RULE_MISSION:
                     break;
                 default:
-                    if ((sys->mode == 1) && (g_match_scene.n == 1)) {
+                    if ((sys->mode == SC_MODE_GAME) && (g_match_scene.n == SC_SCENE_FIGHT)) {
                         int slot = sys->pause_player;
                         if (slot < 2) {
                             Fighter *who = &g_fighters[slot];
                             int x;
-                            while (0) ; /* SHC regalloc barrier */
+                            while (0)
+                                ; /* SHC regalloc barrier */
                             if (who->on_right_side == 0)
                                 x = 120;
                             else
                                 x = 520;
-                            text_printf_centered((float) x, 140.0f, k_fmt_player_pause, 0xffe8e8e8, 2000.00013f, 0, who->player_number);
+                            text_printf_centered((float)x, 140.0f, k_fmt_player_pause,
+                                                 SC_COLOR_WHITE, 2000.00013f, 0,
+                                                 who->player_number);
                         }
                     }
                     break;
                 }
             }
-        }
-        else
-        {
-            if (0) gs->rule = -1; /* SHC regalloc barrier */
+        } else {
+            if (0)
+                game->rule = -1; /* SHC regalloc barrier */
             sys->pause_time = 0;
             sys->paused = 0;
         }
     done:
-        if (g_pause_release_pending && (gs->gamepad_pressed == 0)) {
-            if (0) ; /* SHC regalloc barrier */
+        /* A pending release also holds the game while no button is pressed. */
+        if (g_pause_release_pending && (game->gamepad_pressed == 0)) {
+            if (0)
+                ; /* SHC regalloc barrier */
             sys->paused = -1;
         }
     }
-    gs->paused = sys->paused;
+    /* Count paused frames and game frames separately. */
+    game->paused = sys->paused;
     if (sys->paused)
         sys->pause_time++;
     else

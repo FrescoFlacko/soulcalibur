@@ -1,5 +1,14 @@
 /* @unit 8c0cb8c0-8c0cbd60 -round=zero -speed */
+/* Starts and stops the vibration of a pad.  Also draws a sprite from part of a texture. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
+
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
+
 typedef struct {
     unsigned char unit;
     unsigned char flag;
@@ -50,14 +59,22 @@ void input_stop_vibration(int player)
 }
 void input_stop_all_vibration(void)
 {
-    if (pdVibMxIsReady(1)) pdVibMxStop(1);
-    if (pdVibMxIsReady(7)) pdVibMxStop(7);
-    if (pdVibMxIsReady(13)) pdVibMxStop(13);
-    if (pdVibMxIsReady(19)) pdVibMxStop(19);
-    if (pdVibMxIsReady(2)) pdVibMxStop(2);
-    if (pdVibMxIsReady(8)) pdVibMxStop(8);
-    if (pdVibMxIsReady(14)) pdVibMxStop(14);
-    if (pdVibMxIsReady(20)) pdVibMxStop(20);
+    if (pdVibMxIsReady(1))
+        pdVibMxStop(1);
+    if (pdVibMxIsReady(7))
+        pdVibMxStop(7);
+    if (pdVibMxIsReady(13))
+        pdVibMxStop(13);
+    if (pdVibMxIsReady(19))
+        pdVibMxStop(19);
+    if (pdVibMxIsReady(2))
+        pdVibMxStop(2);
+    if (pdVibMxIsReady(8))
+        pdVibMxStop(8);
+    if (pdVibMxIsReady(14))
+        pdVibMxStop(14);
+    if (pdVibMxIsReady(20))
+        pdVibMxStop(20);
 }
 typedef struct {
     int unk_00;
@@ -73,7 +90,10 @@ typedef struct {
     unsigned int color;
     unsigned int unk_1C;
 } Vertex;
-typedef struct { int list_address[2]; unsigned int address; } Writer;
+typedef struct {
+    int list_address[2];
+    unsigned int address;
+} Writer;
 extern Writer *g_vertex_buffer_desc;
 extern Texture g_texture_table[];
 extern char g_sprite_texture_width_error_msg[], g_sprite_texture_height_error_msg[];
@@ -87,136 +107,151 @@ typedef struct {
 } Picture;
 extern void wind_init_from_vector();
 extern void demo_gradient_bands_vertical();
-void render_draw_sprite_uv(Picture *q)
+
+/* Draws a sprite from a part of a texture. x, y, w and h are the place on the screen; u, v and uw, vh the first
+ * and last texture coordinate. An alpha of 255 goes into the punch-through list, anything less into the
+ * translucent one. */
+void render_draw_sprite_uv(Picture *picture)
 {
-    register float x = q->x;
-    register float y = q->y;
+    register float x = picture->x;
+    register float y = picture->y;
     unsigned int *head;
-    register float z = q->z;
-    float w = q->w;
-    register float h = q->h;
-    int us;
-    int id = q->tex;
-    register unsigned char alpha = q->alpha;
-    int tw = q->tw;
-    register float uu = q->u;
-    register int th = q->th;
+    register float z = picture->z;
+    float width = picture->w;
+    register float height = picture->h;
+    int width_code;
+    int id = picture->tex;
+    register unsigned char alpha = picture->alpha;
+    int texture_width = picture->tw;
+    register float left_u = picture->u;
+    register int texture_height = picture->th;
     Vertex *v;
     unsigned int *address;
-    register float vv = q->v;
-    register float uw = q->uw;
-    float vh = q->vh;
-    int vs;
-    Texture *tex = &g_texture_table[id];
-    float g2;
+    register float top_v = picture->v;
+    register float right_u = picture->uw;
+    float bottom_v = picture->vh;
+    int height_code;
+    Texture *texture = &g_texture_table[id];
+    float unused_y1;
     unsigned int page;
     int pad[1];
-    int u, y2, y3, y4;
-    float g;
-    switch (tw) {
+    int u, unused_y2, unused_y3, unused_y4;
+    float unused_y5;
+    /* The codes for the size of the texture; an unknown size counts as 64. */
+    switch (texture_width) {
     case 32:
-        us = 16;
+        width_code = 16;
         break;
     case 64:
         goto u64;
     case 128:
-        us = 32;
-        if (0) break; else ; /* SHC regalloc barrier */
+        width_code = 32;
+        if (0)
+            break;
+        else
+            ; /* SHC regalloc barrier */
         break;
     case 256:
-        us = 40;
+        width_code = 40;
         break;
     case 512:
-        us = 48;
+        width_code = 48;
         break;
     default:
         debug_print_stub(g_sprite_texture_width_error_msg);
     u64:
-    if (0) demo_gradient_bands_vertical(us); /* SHC regalloc barrier */
-    if (0) uw = uu; /* SHC regalloc barrier */
-        us = 24;
+        if (0)
+            demo_gradient_bands_vertical(width_code); /* SHC regalloc barrier */
+        if (0)
+            right_u = left_u; /* SHC regalloc barrier */
+        width_code = 24;
         break;
     }
-    if (0) demo_gradient_bands_vertical(us); /* SHC regalloc barrier */
-    switch (th) {
+    if (0)
+        demo_gradient_bands_vertical(width_code); /* SHC regalloc barrier */
+    switch (texture_height) {
     case 32:
-        vs = 2;
+        height_code = 2;
         break;
     case 64:
         goto v64;
     case 128:
-        vs = 4;
+        height_code = 4;
         break;
     case 256:
-        vs = 5;
+        height_code = 5;
         break;
     case 512:
-        vs = 6;
+        height_code = 6;
         break;
     default:
         debug_print_stub(g_sprite_texture_height_error_msg);
     v64:
-        vs = 3;
+        height_code = 3;
         break;
     }
-    if (alpha == 255) {
+    /* Write through the store queue at the end of the vertex buffer. */
+    if (alpha == SC_COLOR_MAX) {
         address = (unsigned int *)&g_vertex_buffer_desc->list_address[0];
-        *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-        head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
+        QACR0 = QACR1 = *address >> 24;
+        head = (unsigned int *)((*address & QUEUE_OFFSET) | STORE_QUEUE);
         head[0] = 0x8080000A;
-        head[1] = 0x88000000;
-        head[2] = us | vs | 0x20B1A0C0;
-        head[3] = ((tex->address >> 3) & 0x1FFFFF) | tex->format;
+        head[1] = SC_ISP_DEPTH_GREATER;
+        head[2] = width_code | height_code | 0x20B1A0C0;
+        head[3] = ((texture->address >> 3) & SC_TCW_ADDRESS) | texture->format;
     } else {
         address = &g_vertex_buffer_desc->address;
-        *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-        head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
+        QACR0 = QACR1 = *address >> 24;
+        head = (unsigned int *)((*address & QUEUE_OFFSET) | STORE_QUEUE);
         head[0] = 0x8280000A;
-        head[1] = 0x88000000;
-        head[2] = us | vs | 0x94B1A0C0;
-        head[3] = ((tex->address >> 3) & 0x1FFFFF) | tex->format;
+        head[1] = SC_ISP_DEPTH_GREATER;
+        head[2] = width_code | height_code | 0x94B1A0C0;
+        head[3] = ((texture->address >> 3) & SC_TCW_ADDRESS) | texture->format;
     }
     prefetch(head);
     head += 8;
     v = (Vertex *)head;
-    v[0].command = v[1].command = 0xE0000000;
+    v[0].command = v[1].command = SC_TA_VERTEX;
+    /* The four corners. */
     v->x = x;
     v->y = y;
     v->z = z;
-    v->u = uu;
-    v->v = vv;
+    v->u = left_u;
+    v->v = top_v;
     v->color = ((alpha << 24) | 0xFFFFFF);
     prefetch(v);
     v++;
-    v->x = x + w;
+    v->x = x + width;
     v->y = y;
     v->z = z;
-    v->u = uw;
-    v->v = vv;
+    v->u = right_u;
+    v->v = top_v;
     v->color = ((alpha << 24) | 0xFFFFFF);
     prefetch(v);
     v++;
     v->x = x;
-    v->y = y + h;
+    v->y = y + height;
     v->z = z;
-    v->u = uu;
-    v->v = vh;
+    v->u = left_u;
+    v->v = bottom_v;
     v->color = ((alpha << 24) | 0xFFFFFF);
     prefetch(v);
     v++;
-    v->x = x + w;
-    v->y = y + h;
+    v->x = x + width;
+    v->y = y + height;
     v->z = z;
-    v->u = uw;
-    v->v = vh;
+    v->u = right_u;
+    v->v = bottom_v;
     v->color = ((alpha << 24) | 0xFFFFFF);
-    v->command = 0xF0000000;
+    v->command = SC_TA_VERTEX_END;
     prefetch(v);
     v++;
-    page = 0xFC000000;
+    page = QUEUE_AREA;
     page &= *address;
-    page |= (unsigned int)v & 0x3FFFFFF;
+    page |= (unsigned int)v & QUEUE_OFFSET;
     *address = page;
-    if (0) wind_init_from_vector(pad); /* SHC regalloc barrier */
-    if (0) wind_init_from_vector(head); /* SHC regalloc barrier */
+    if (0)
+        wind_init_from_vector(pad); /* SHC regalloc barrier */
+    if (0)
+        wind_init_from_vector(head); /* SHC regalloc barrier */
 }

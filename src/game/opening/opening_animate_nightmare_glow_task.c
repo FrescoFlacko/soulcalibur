@@ -1,5 +1,7 @@
 /* @unit 8c0db380-8c0db460 -round=zero -speed */
+/* Opening: the turning, flickering glow behind Nightmare. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     char pad_00[8];
@@ -19,18 +21,18 @@ extern float math_floor(float x);
 void opening_animate_nightmare_glow_task(void)
 {
     GlowWork *w = (GlowWork *)g_task_current_work;
-    float a, b;
+    float bright, excess;
 
     w->rot_z += 0.888f;
     w->phase += rand_lfsr_unit() * 0.5f;
     w->phase -= math_floor(w->phase);
-    a = (math_sin_turns(w->phase) + 1.0f) * 48.0f + 192.0f;
-    if (a > 255.0f) {
-        b = a - 255.0f;
-        a = 255.0f;
+    bright = (math_sin_turns(w->phase) + 1.0f) * 48.0f + 192.0f;
+    if (bright > SC_COLOR_MAX_F) {
+        excess = bright - SC_COLOR_MAX_F;
+        bright = SC_COLOR_MAX_F;
     } else {
-        b = 0.0f;
+        excess = 0.0f;
     }
-    w->red = w->green = w->blue = (int)a;
-    w->offset_red = w->offset_green = w->offset_blue = (int)b;
+    w->red = w->green = w->blue = (int)bright;
+    w->offset_red = w->offset_green = w->offset_blue = (int)excess;
 }

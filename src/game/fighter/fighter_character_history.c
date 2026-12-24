@@ -1,39 +1,43 @@
 /* @unit 8c013d80-8c013e20 @fill NOP:00 -round=zero -speed */
+/* Remembers which characters a side has used lately, so that random picks do not repeat. */
 #include "game/battle.h"
 
 
-void fighter_push_character_history(Fighter *obj, int v)
+#define HISTORY_LENGTH 32
+#define HISTORY_MOVED 31
+
+void fighter_push_character_history(Fighter *obj, int character)
 {
     register int *p = obj->history;
     register int last = 0;
     register int i;
 
     if (obj->history[31]) {
-        register int *d = p;
-        register int *s = p + 1;
+        register int *to = p;
+        register int *from = p + 1;
 
-        for (i = 0; i < 31; i++, d++)
-            *d = *s++;
+        for (i = 0; i < HISTORY_MOVED; i++, to++)
+            *to = *from++;
         obj->history[31] = 0;
     }
-    for (i = 0; i < 32; i++) {
+    for (i = 0; i < HISTORY_LENGTH; i++) {
         if (*p == 0) {
-            if (last != v)
-                *p = v;
+            if (last != character)
+                *p = character;
             break;
         }
         last = *p++;
     }
 }
 
-int fighter_character_history_has(Fighter *obj, int v)
+int fighter_character_history_has(Fighter *obj, int character)
 {
     int i;
 
     int *p = obj->history;
 
-    for (i = 0; i < 32; i++, p++)
-        if (*p == v)
+    for (i = 0; i < HISTORY_LENGTH; i++, p++)
+        if (*p == character)
             return 1;
     return 0;
 }

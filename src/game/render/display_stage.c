@@ -1,5 +1,21 @@
 /* @unit 8c041740-8c0421c0 -round=zero -speed */
-typedef struct { char b[40]; } VertexBuffer;
+/* Sets up the display, and unpacks a stage with its textures and mipmaps. */
+#include "game/sc_ui_defs.h"
+
+#define TEXTURE_PCW 0x808c000e /* header of a textured model strip */
+#define TEXTURE_ISP 0x9b800000
+#define TEXTURE_UV16 0x400000 /* the strip has packed texture coordinates */
+#define TEXTURE_TSP 0xe07024ed
+#define POINT_AREA 0xa000 /* bytes for transformed points */
+#define RED5_MAX 31.0f
+#define GREEN6_MAX 63.0f
+#define VERTEX_BUFFER_SIZE 0x34000
+#define STAGE_VERSION 0x422
+#define STAGE_VERSION_EXTRA 0x1422 /* with a list of extra parts */
+
+typedef struct {
+    char b[40];
+} VertexBuffer;
 
 extern int g_vertex_buffer_desc;
 extern void kmStopDisplayFrameBuffer(void);
@@ -58,46 +74,48 @@ typedef struct {
 } View;
 typedef struct {
     char unk_00[130];
-    unsigned char shade, alpha;         /* 0x82 */
+    unsigned char shade, alpha; /* 0x82 */
     char unk_84[0x12C];
 } Skin;
-typedef struct { int strips, points, unk_08[6]; } StageGroup;
+typedef struct {
+    int strips, points, unk_08[6];
+} StageGroup;
 typedef struct Stage {
     int unk_00[3];
-    unsigned char wallCount, lights, parts, extras;     /* 0x0C */
-    int walls, unk_14, spots;           /* 0x10 */
-    unsigned short groups, version;     /* 0x1C */
-    StageGroup group[1];                /* 0x20 */
+    unsigned char wallCount, lights, parts, extras; /* 0x0C */
+    int walls, unk_14, spots; /* 0x10 */
+    unsigned short groups, version; /* 0x1C */
+    StageGroup group[1]; /* 0x20 */
     int unk_40[6];
-    float depth;                        /* 0x58 */
+    float depth; /* 0x58 */
 } Stage;
 typedef struct {
     View view;
-    struct Stage *stage;                /* 0x24 */
-    char *extra, *spots, *walls;        /* 0x28 */
+    struct Stage *stage; /* 0x24 */
+    char *extra, *spots, *walls; /* 0x28 */
     int models, unk_38;
-    short lights, wallCount, extras, unk_42;    /* 0x3C */
+    short lights, wallCount, extras, unk_42; /* 0x3C */
     short texture_count, textures, draw_mask, object_mode;
-    char *points, *lit;                 /* 0x4C */
+    char *points, *lit; /* 0x4C */
     char pad_054[0x180];
-    float base_matrix[16];                  /* 0x1D4 */
-    int blend;                          /* 0x214 */
+    float base_matrix[16]; /* 0x1D4 */
+    int blend; /* 0x214 */
     int pad_218[4];
-    int color, unk_22C, unk_230;        /* 0x228 */
-    Skin skins[2];                      /* 0x234 */
+    int color, unk_22C, unk_230; /* 0x228 */
+    Skin skins[2]; /* 0x234 */
     char pad_594[0x100];
-    Config config;                      /* 0x694 */
+    Config config; /* 0x694 */
     char pad_6F4[0x20];
-    VertexBuffer vb[2];                 /* 0x714 */
-    Tex tex[24];                        /* 0x764 */
-    Tex surface[8];                     /* 0xD64 */
-    Tex skin[2];                        /* 0xF64 */
-    Tex face[2];                        /* 0xFE4 */
-    int word[4];                        /* 0x1064 */
-    float u, v, depth;                  /* 0x1074 */
-    float matrix[16];                   /* 0x1080 */
+    VertexBuffer vb[2]; /* 0x714 */
+    Tex tex[24]; /* 0x764 */
+    Tex surface[8]; /* 0xD64 */
+    Tex skin[2]; /* 0xF64 */
+    Tex face[2]; /* 0xFE4 */
+    int word[4]; /* 0x1064 */
+    float u, v, depth; /* 0x1074 */
+    float matrix[16]; /* 0x1080 */
     int pad_10C0[3];
-    VertexBuffer picture[16];           /* 0x10CC */
+    VertexBuffer picture[16]; /* 0x10CC */
 } Display;
 extern Display g_render_state;
 
@@ -116,7 +134,7 @@ char *render_init_kamui(char *heap)
     g_render_state.config.vb = &g_vertex_buffer_desc;
     g_render_state.config.size2 = 0x135400;
     g_render_state.config.addr = (((int)heap + 31) & 0x0fffffe0) | 0xa0000000;
-    g_render_state.config.vertex_buffer_size = 0x34000;
+    g_render_state.config.vertex_buffer_size = VERTEX_BUFFER_SIZE;
     g_render_state.config.opaque_percent = 0.0f;
     g_render_state.config.opaque_modifier_percent = 35.0f;
     g_render_state.config.translucent_percent = 60.0f;
@@ -127,54 +145,55 @@ char *render_init_kamui(char *heap)
     return heap + 0xd0000;
 }
 
-void render_build_texture_params(Tex *t, int flag)
+void render_build_texture_params(Tex *texture, int flag)
 {
-    int w = t->width, u, h, v;
+    int w = texture->width, u, height, v;
 
     for (u = 0; w >>= 1; u++)
         ;
     u -= 3;
-    h = t->height;
-    for (v = 0; h >>= 1; v++)
+    height = texture->height;
+    for (v = 0; height >>= 1; v++)
         ;
     v -= 3;
-    t->pcw = 0x808c000e;
-    t->isp_tsp = 0x9b800000;
-    t->tsp = v << 3 | u | 0xe07024c0;
-    t->tcw = (unsigned int)t->address >> 3 & 0x1fffff;
+    texture->pcw = TEXTURE_PCW;
+    texture->isp_tsp = TEXTURE_ISP;
+    texture->tsp = v << 3 | u | 0xe07024c0;
+    texture->tcw = (unsigned int)texture->address >> 3 & SC_TCW_ADDRESS;
     if (flag & 1) {
-        t->pcw |= 1;
-        t->isp_tsp |= 0x400000;
+        texture->pcw |= 1;
+        texture->isp_tsp |= TEXTURE_UV16;
     }
-    if (t->flags == 5)
-        t->tcw |= 0x80000000;
+    if (texture->flags == 5)
+        texture->tcw |= 0x80000000;
 }
 
-void render_split_texture_sheet(Tex *t, Tex *src, int size, int flag)
+void render_split_texture_sheet(Tex *part, Tex *source, int size, int flag)
 {
     int bytes = size * size * 2;
-    int left = src->size, addr = src->address;
+    int left = source->size, addr = source->address;
 
     while (left > 0) {
-        t->kind = src->kind;
-        t->unk_04 = src->kind;
-        t->unk_08 = src->kind;
-        t->height = size;
-        t->width = size;
-        t->size = bytes;
-        t->flags = src->flags;
-        t->address = addr;
-        t->unk_20 = src->unk_20;
-        t->unk_24 = src->unk_24;
-        t->pcw = 0x808c000e;
-        t->isp_tsp = 0x9b800000;
-        t->tsp = 0xe07024ed;
-        t->tcw = ((unsigned int)t->address >> 3 & 0x1fffff) | (src->flags == 5 ? 0x80000000 : 0);
+        part->kind = source->kind;
+        part->unk_04 = source->kind;
+        part->unk_08 = source->kind;
+        part->height = size;
+        part->width = size;
+        part->size = bytes;
+        part->flags = source->flags;
+        part->address = addr;
+        part->unk_20 = source->unk_20;
+        part->unk_24 = source->unk_24;
+        part->pcw = TEXTURE_PCW;
+        part->isp_tsp = TEXTURE_ISP;
+        part->tsp = TEXTURE_TSP;
+        part->tcw = ((unsigned int)part->address >> 3 & SC_TCW_ADDRESS) |
+                    (source->flags == 5 ? 0x80000000 : 0);
         if (flag & 1) {
-            t->pcw |= 1;
-            t->isp_tsp |= 0x400000;
+            part->pcw |= 1;
+            part->isp_tsp |= TEXTURE_UV16;
         }
-        t = (Tex *)((char *)t + 64);
+        part = (Tex *)((char *)part + 64);
         addr += bytes;
         left -= bytes;
     }
@@ -183,8 +202,8 @@ void render_split_texture_sheet(Tex *t, Tex *src, int size, int flag)
 typedef struct {
     int body, weapon, shadow, body_node;
     char pad_0010[8];
-    Tex face[2];                        /* 0x0018 */
-    Tex skin[4];                        /* 0x0098 */
+    Tex face[2]; /* 0x0018 */
+    Tex skin[4]; /* 0x0098 */
     unsigned char body_draw_mode, body_shadow_mode, weapon_draw_mode, weapon_shadow_mode;
     char pad_019C[0x4440];
 } Model;
@@ -198,7 +217,7 @@ extern float tanf(float angle);
 extern int kmCreateTextureSurface(void *surface, int width, int height, int kind);
 
 /* Prepares the display and its pictures. Returns the memory left. */
-char *render_init_display(int n)
+char *render_init_display(int heap)
 {
     Display *draw = &g_render_state;
     View *view;
@@ -207,7 +226,7 @@ char *render_init_display(int n)
     float half;
     int error;
 
-    left = render_init_kamui((char *)n);
+    left = render_init_kamui((char *)heap);
     kmSetAutoSortMode(1);
     kmSetCheapShadowMode(160);
     kmAdjustDisplayCenter(0, 0);
@@ -216,115 +235,120 @@ char *render_init_display(int n)
     view->angle = 55.0f;
     view->view_scale = half / tanf(0.4799655f);
     view->effect_depth = 1.0f;
-    draw->view.width = 640.0f;
-    draw->view.height = 480.0f;
+    draw->view.width = SC_SCREEN_WIDTH_F;
+    draw->view.height = SC_SCREEN_HEIGHT_F;
     draw->view.x = half;
-    draw->view.y = 240.0f;
+    draw->view.y = SC_SCREEN_CENTER_Y;
     draw->object_mode = 0;
     draw->draw_mask = 0;
     draw->stage = 0;
-    draw->points = (char *)((int)left + 31 & ~31);
-    left += 0xa000;
-    draw->lit = (char *)((int)left + 31 & ~31);
-    left += 0xa000;
+    draw->points = (char *)((int)left + SC_ALIGN_32 & ~SC_ALIGN_32);
+    left += POINT_AREA;
+    draw->lit = (char *)((int)left + SC_ALIGN_32 & ~SC_ALIGN_32);
+    left += POINT_AREA;
     error = kmCreateTextureSurface(draw->surface, 1024, 1024, 0x103);
     if (error) {
         for (;;)
             render_debug_print_stub(k_msg_render_wl_sd_error);
     }
     render_split_texture_sheet(&draw->tex[2], draw->surface, 256, 1);
-    for (n = 0; n < 2; n++) {
-        error = kmCreateTextureSurface(&draw->tex[n], 256, 256, 0x203);
+    for (heap = 0; heap < 2; heap++) {
+        error = kmCreateTextureSurface(&draw->tex[heap], 256, 256, 0x203);
         if (error) {
             for (;;)
                 render_debug_print_stub(k_msg_render_rm_sd_error);
         }
-        render_build_texture_params(&draw->tex[n], 0);
-        draw->surface[n + 1] = draw->tex[n];
+        render_build_texture_params(&draw->tex[heap], 0);
+        draw->surface[heap + 1] = draw->tex[heap];
     }
-    if (0) draw->stage = 0; /* SHC regalloc barrier */
+    if (0)
+        draw->stage = 0; /* SHC regalloc barrier */
     model = g_fighter_models;
-    for (n = 0; n < 2; n++, model++) {
+    for (heap = 0; heap < 2; heap++, model++) {
         model->body_node = model->body = model->weapon = 0;
-        model->body_draw_mode = model->body_shadow_mode = model->weapon_draw_mode = model->weapon_shadow_mode = 0;
-        kmCreateTextureSurface(&draw->face[n], 512, 256, 0x903);
-        render_split_texture_sheet(model->face, &draw->face[n], 256, 0);
-        kmCreateTextureSurface(&draw->skin[n], 512, 512, 0x103);
-        render_split_texture_sheet(model->skin, &draw->skin[n], 256, 0);
+        model->body_draw_mode = model->body_shadow_mode = model->weapon_draw_mode =
+            model->weapon_shadow_mode = 0;
+        kmCreateTextureSurface(&draw->face[heap], 512, 256, SC_TEXTURE_YUV);
+        render_split_texture_sheet(model->face, &draw->face[heap], 256, 0);
+        kmCreateTextureSurface(&draw->skin[heap], 512, 512, 0x103);
+        render_split_texture_sheet(model->skin, &draw->skin[heap], 256, 0);
     }
-    kmCreateTextureSurface(&draw->surface[3], 512, 256, 0x903);
+    kmCreateTextureSurface(&draw->surface[3], 512, 256, SC_TEXTURE_YUV);
     render_split_texture_sheet(&draw->tex[18], &draw->surface[3], 256, 0);
     draw->texture_count = 19;
-    for (n = 0; n < 15; n++)
-        kmCreateTextureSurface(&draw->picture[n], 256, 256, 0x500);
+    for (heap = 0; heap < 15; heap++)
+        kmCreateTextureSurface(&draw->picture[heap], 256, 256, SC_TEXTURE_PALETTE_4BIT);
     kmCreateTextureSurface(&draw->picture[15], 128, 128, 256);
-    if (0) left++; /* SHC regalloc barrier */
+    if (0)
+        left++; /* SHC regalloc barrier */
     return left;
 }
 
 /* Averages each run of `run` pixels (5:6:5) into one. */
-void render_average_pixels_565(unsigned short *to, unsigned short *from, unsigned int count, unsigned int run)
+void render_average_pixels_565(unsigned short *to, unsigned short *from, unsigned int count,
+                               unsigned int run)
 {
-    float r, b, y, z;
+    float red, blue, y, green;
     float scale;
     int k;
     unsigned int i;
 
-    scale = 1.0f / (int) run;
+    scale = 1.0f / (int)run;
     i = 0;
     while (i < count) {
-        r = z = b = 0.0f;
+        red = green = blue = 0.0f;
         k = 0;
         while (k < run) {
-            int c = *from++;
+            int pixel = *from++;
 
-            r += 31 & (c >> 11);
-            z += (c >> 5) & 63;
-            b += c & 31;
+            red += 31 & (pixel >> 11);
+            green += (pixel >> 5) & 63;
+            blue += pixel & 31;
             if (0) /* SHC regalloc barrier */
                 *from = 31;
             k = k + 1;
         }
-        r = scale * r + 0.5f;
-        if (r > 31.0f)
-            r = 31.0f;
-        y = z * scale + 0.5f;
-        if (y > 63.0f)
-            y = 63.0f;
+        red = scale * red + 0.5f;
+        if (red > RED5_MAX)
+            red = RED5_MAX;
+        y = green * scale + 0.5f;
+        if (y > GREEN6_MAX)
+            y = GREEN6_MAX;
         if (0) { /* SHC regalloc barrier */
-            r = 0.5f;
-            *(float *) to = 63.0f;
+            red = 0.5f;
+            *(float *)to = GREEN6_MAX;
         }
-        z = 0.5f + scale * b;
-        if (z > 31.0f)
-            z = 31.0f;
-        *to++ = (int) z | ((int) r << 11 | (int) y << 5);
+        green = 0.5f + scale * blue;
+        if (green > RED5_MAX)
+            green = RED5_MAX;
+        *to++ = (int)green | ((int)red << 11 | (int)y << 5);
         i += 1;
         if (0) /* SHC regalloc barrier */
-            *(float *) to = 63.0f;
+            *(float *)to = GREEN6_MAX;
     }
 }
 
 /* Makes the smaller copies of a 256 by 256 picture. */
-void render_build_mipmaps(char *to, unsigned short *from) {
-    register int *p;
-    register int *q;
-    register int n;
+void render_build_mipmaps(char *to, unsigned short *from)
+{
+    register int *copy_to;
+    register int *copy_from;
+    register int copied;
     unsigned short *last;
     to -= 4;
-    q = (int *) from;
-    p = (int *) (to + 0xaab0);
-    for (n = 0; n < 0x8000; ++n)
-        *(p++) = *(q++);
-    render_average_pixels_565((unsigned short *) (to + 0x2ab0), from, 0x4000, 4);
-    render_average_pixels_565((unsigned short *) (to + 0xab0), from, 0x1000, 16);
-    render_average_pixels_565((unsigned short *) (to + 0x2b0), from, 0x400, 64);
-    render_average_pixels_565((unsigned short *) (to + 0xb0), from, 0x100, 0x100);
-    render_average_pixels_565((unsigned short *) (to + 48), from, 64, 0x400);
-    render_average_pixels_565((unsigned short *) (to + 16), from, 16, 0x1000);
-    render_average_pixels_565((unsigned short *) (to + 8), from, 4, 0x4000);
-    render_average_pixels_565(last = (unsigned short *) (to + 6), from, 1, 0x10000);
-    *((unsigned short *) (to + 4)) = *last;
+    copy_from = (int *)from;
+    copy_to = (int *)(to + 0xaab0);
+    for (copied = 0; copied < 0x8000; ++copied)
+        *(copy_to++) = *(copy_from++);
+    render_average_pixels_565((unsigned short *)(to + 0x2ab0), from, 0x4000, 4);
+    render_average_pixels_565((unsigned short *)(to + 0xab0), from, 0x1000, 16);
+    render_average_pixels_565((unsigned short *)(to + 0x2b0), from, 0x400, 64);
+    render_average_pixels_565((unsigned short *)(to + 0xb0), from, 0x100, 0x100);
+    render_average_pixels_565((unsigned short *)(to + 48), from, 64, 0x400);
+    render_average_pixels_565((unsigned short *)(to + 16), from, 16, 0x1000);
+    render_average_pixels_565((unsigned short *)(to + 8), from, 4, 0x4000);
+    render_average_pixels_565(last = (unsigned short *)(to + 6), from, 1, 0x10000);
+    *((unsigned short *)(to + 4)) = *last;
 }
 
 extern char k_fmt_ignore_stage_data_log[];
@@ -353,7 +377,7 @@ char *stage_unpack(char *heap, int *file)
     draw->models = 0;
     draw->extras = 0;
     draw->skins[0].shade = draw->skins[1].shade = 0;
-    draw->skins[0].alpha = draw->skins[1].alpha = 255;
+    draw->skins[0].alpha = draw->skins[1].alpha = SC_COLOR_MAX;
     draw->blend = 0x400;
     draw->word[0] = draw->tex[0].pcw & ~1;
     draw->word[1] = draw->tex[0].isp_tsp | 0x4000000;
@@ -369,7 +393,7 @@ char *stage_unpack(char *heap, int *file)
     draw->color = 0xffffff;
     draw->unk_22C = 0;
     draw->unk_230 = 0;
-    room = (char *)((int)heap + 31 & ~31);
+    room = (char *)((int)heap + SC_ALIGN_32 & ~SC_ALIGN_32);
     draw->textures = count = *file - 1;
     for (i = 0; i < count; i++) {
         from = (char *)file + *(int *)((i + 2) * 4 + (int)file);
@@ -395,10 +419,10 @@ char *stage_unpack(char *heap, int *file)
     if (draw->lights)
         draw->spots = (char *)stage + stage->spots;
     draw->depth = stage->depth;
-    if (stage->version == 0x422) {
+    if (stage->version == STAGE_VERSION) {
         if (draw->extras)
             draw->extra = (char *)&stage->group[stage->parts];
-    } else if (stage->version == 0x1422) {
+    } else if (stage->version == STAGE_VERSION_EXTRA) {
         if (draw->extras)
             draw->extra = (char *)&stage->group[stage->parts] + 128;
         heap = stage_drift_init(heap);

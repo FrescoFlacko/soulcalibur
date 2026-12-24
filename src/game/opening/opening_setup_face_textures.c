@@ -1,6 +1,7 @@
 /* @unit 8c0d7300-8c0d7c40 -round=zero -speed */
 /* Reset the matrices of a scene model and advance its matrix pool. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     char pad_00[0x0C];
@@ -29,64 +30,67 @@ extern void texture_free_all_pages(int *work);
 extern int *archive_get_entry(char *files, int id);
 extern int scroll_load_texture(int w, int h, int fmt, int n, char *pixels);
 
+/* Loads the six pictures for the scene with the faces, three wide and three tall ones, and the two models behind
+ * them. In the build for testing, the keys 1 to 7 choose other pictures. */
 void opening_setup_face_textures(void)
 {
-    SceneState *s;
+    SceneState *state;
     SceneCam *cam;
-    int *p;
-    int h, w, i, j, id, a;
-    SceneState *q;
+    int *shape_data;
+    int height, width, i, j, id, work_top;
+    SceneState *opening;
     char *files;
-    MtxF *mtx, *pool;
+    MtxF *matrices, *pool;
     Model *model;
-    char *pix;
-    unsigned short t;
+    char *pixels;
+    unsigned short texture;
 
     if (0) { /* SHC regalloc barrier */
-        *p = 0;
-        debug_print_stub(0, &cam, &s);
-        q->texture_total++;
+        *shape_data = 0;
+        debug_print_stub(0, &cam, &state);
+        opening->texture_total++;
     }
     for (;;) {
         break;
     }
-    s = &g_opening_state;
-    cam = s->cam;
-    files = s->archive;
+    state = &g_opening_state;
+    cam = state->cam;
+    files = state->archive;
     if (0) { /* SHC regalloc barrier */
         {
-            register int d;
-            d = *p;
-            p[2] = d;
+            register int unused_word;
+            unused_word = *shape_data;
+            shape_data[2] = unused_word;
         }
         {
-            int d;
-            d = i;
-            *p = d;
+            int unused_word;
+            unused_word = i;
+            *shape_data = unused_word;
         }
         {
-            int d;
-            d = *p;
-            *p = d;
+            int unused_word;
+            unused_word = *shape_data;
+            *shape_data = unused_word;
         }
         {
-            int d;
-            d = *p;
-            *p = d;
-            *p = d;
+            int unused_word;
+            unused_word = *shape_data;
+            *shape_data = unused_word;
+            *shape_data = unused_word;
         }
         {
-            int d;
-            d = i;
-            *p = d;
+            int unused_word;
+            unused_word = i;
+            *shape_data = unused_word;
         }
     }
     texture_free_all_pages(&g_system);
     g_scroll_plane = 150;
+    /* The pictures; the wide ones follow the 21 tall ones in the archive. */
     for (i = 0; i < 6; i++) {
         if (i < 3) {
-            w = 128;
-            h = 256;
+            width = 128;
+            height = 256;
             if (g_system_build_type.v == 5L) {
                 id = g_opening_face_characters[i] + 20;
                 if (g_keyboard_key_states[48] & 1)
@@ -108,15 +112,15 @@ void opening_setup_face_textures(void)
                     texture_free_all_pages(0);
                 id = g_opening_face_characters[i] + 21;
                 if (0) { /* SHC regalloc barrier */
-                    int d;
-                    d = i;
-                    *p = d;
-                    *p = d;
+                    int unused_word;
+                    unused_word = i;
+                    *shape_data = unused_word;
+                    *shape_data = unused_word;
                 }
             }
         } else {
-            w = 128;
-            h = 256;
+            width = 128;
+            height = 256;
             if (g_system_build_type.v == 5L) {
                 id = g_opening_face_characters[i];
                 if (g_keyboard_key_states[48] & 1)
@@ -139,61 +143,63 @@ void opening_setup_face_textures(void)
                     id = i;
             }
             if (0) { /* SHC regalloc barrier */
-                int d;
-                d = id;
-                *p = d;
-                *p = d;
-                *p = d;
-                *p = d;
-                *p = d;
-                *p = d;
-                *p = d;
-                *p = d;
+                int unused_word;
+                unused_word = id;
+                *shape_data = unused_word;
+                *shape_data = unused_word;
+                *shape_data = unused_word;
+                *shape_data = unused_word;
+                *shape_data = unused_word;
+                *shape_data = unused_word;
+                *shape_data = unused_word;
+                *shape_data = unused_word;
             }
         }
         if (0) /* SHC regalloc barrier */
-            s++;
-        pix = (char *)archive_get_entry(files, id);
-        cam->image_data = pix;
-        pix = cam->image_data;
-        pix += 544;
-        t = scroll_load_texture(w, h, 0x700, 1, pix);
-        s->tex[i] = t;
+            state++;
+        pixels = (char *)archive_get_entry(files, id);
+        cam->image_data = pixels;
+        pixels = cam->image_data;
+        pixels += 544;
+        texture = scroll_load_texture(width, height, SC_TEXTURE_PALETTE_8BIT, 1, pixels);
+        state->tex[i] = texture;
         cam++;
     }
     if (0) /* SHC regalloc barrier */
-        *p = 256;
+        *shape_data = 256;
+    /* The models, with all their matrices set to no movement. */
     for (i = 0; i < 2; i++) {
-        p = archive_get_entry(files, i + 42);
+        shape_data = archive_get_entry(files, i + 42);
         if (0) /* SHC regalloc barrier */
-            s++;
-        q = s;
-        a = q->work_top;
+            state++;
+        opening = state;
+        work_top = opening->work_top;
         if (0) { /* SHC regalloc barrier */
-            a++;
-            a++;
+            work_top++;
+            work_top++;
         }
         pool = g_opening_model_textures;
-        pool += q->texture_total;
+        pool += opening->texture_total;
         if (0) { /* SHC regalloc barrier */
-            a++;
-            if (files) ;
+            work_top++;
+            if (files)
+                ;
         }
-        a = model_unpack_shape(&q->model[i], a, p, pool);
-        q->work_top = a;
-        model = (Model *)q->model[i];
-        mtx = (MtxF *)model->mtx;
+        work_top = model_unpack_shape(&opening->model[i], work_top, shape_data, pool);
+        opening->work_top = work_top;
+        model = (Model *)opening->model[i];
+        matrices = (MtxF *)model->mtx;
         for (j = 0; j < model->matrix_count; j++) {
-            math_mtx_rot_zyx_bams(&mtx[j], 0, 0, 0);
-            mtx[j].m30 = mtx[j].m31 = mtx[j].m32 = 0.0f;
-            mtx[j].m03 = mtx[j].m13 = mtx[j].m23 = mtx[j].m33 = 1.0f;
+            math_mtx_rot_zyx_bams(&matrices[j], 0, 0, 0);
+            matrices[j].m30 = matrices[j].m31 = matrices[j].m32 = 0.0f;
+            matrices[j].m03 = matrices[j].m13 = matrices[j].m23 = matrices[j].m33 = 1.0f;
         }
         if (0) /* SHC regalloc barrier */
             g_opening_model_textures->m00 = 0.0f;
-        q = s;
-        q->unk_07BC = *p;
-        q->texture_counts[i] = 1;
-        q->nmtx[i] = model->matrix_count;
-        q->texture_total++;
+        opening = state;
+        opening->unk_07BC = *shape_data;
+        opening->texture_counts[i] = 1;
+        opening->nmtx[i] = model->matrix_count;
+        opening->texture_total++;
     }
 }

@@ -1,6 +1,6 @@
 /* Saved progress at 8C336820: rankings, per-character records, unlock flags and the arcade line-up. */
-#ifndef BAND6_SAVE_H
-#define BAND6_SAVE_H
+#ifndef GAME_SAVE_H
+#define GAME_SAVE_H
 
 #include "game/opening_setup.h"
 
@@ -38,12 +38,12 @@ typedef struct {
     int stages_unlocked;
     int items_unlocked;
     int exhibitions_seen;
-    unsigned char cast[0x20];    /* line-up in use: characters */
-    unsigned char cast_costumes[0x20];    /* and their costumes */
-    unsigned char saved_cast[0x20];    /* the saved line-up */
+    unsigned char cast[0x20]; /* line-up in use: characters */
+    unsigned char cast_costumes[0x20]; /* and their costumes */
+    unsigned char saved_cast[0x20]; /* the saved line-up */
     unsigned char saved_cast_costumes[0x20];
     char pad_6CC[0x70C - 0x6CC];
-    int cast_type;                    /* line-up: 0 default, 1 clear, 2 saved */
+    int cast_type; /* line-up: 0 default, 1 clear, 2 saved */
 } SaveState;
 
 typedef struct {
@@ -74,8 +74,8 @@ extern KeyMode g_option_item_opening_loop[];
 extern int g_opening_cast_type;
 extern int g_opening_default_cast[];
 extern int g_opening_cast_play_count;
-extern int g_ranking_character_order[];         /* the characters in ranking order */
-extern char g_character_initials[][4];       /* default ranking names */
+extern int g_ranking_character_order[]; /* the characters in ranking order */
+extern char g_character_initials[][4]; /* default ranking names */
 extern char *g_ranking_secret_initials[];
 extern char *g_ranking_secret_initials_result[];
 extern char *g_ranking_banned_initials[];

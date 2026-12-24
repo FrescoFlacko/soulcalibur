@@ -1,9 +1,13 @@
 /* @unit 8c223da0-8c223f40 @fill 00:0900:0900 @poolalign 32 @shc 5.1r08 */
 typedef union {
     unsigned long dwPacked;
-    struct { unsigned char bBlue, bGreen, bRed, bAlpha; } byte;
+    struct {
+        unsigned char bBlue, bGreen, bRed, bAlpha;
+    } byte;
 } KMPACKEDARGB;
-typedef struct { unsigned int dwPaletteData[1024]; } KMPALETTEDATA;
+typedef struct {
+    unsigned int dwPaletteData[1024];
+} KMPALETTEDATA;
 typedef struct {
     unsigned int pad0[28];
     float fFaceColorAlpha, fFaceColorRed, fFaceColorGreen, fFaceColorBlue;
@@ -11,7 +15,8 @@ typedef struct {
     unsigned int pad1, isp, tsp, tcw;
 } KMSTRIPCONTEXT;
 extern volatile unsigned int kmiDevicePaletteMode;
-extern volatile unsigned int kmiBackgroundISP, kmiBackgroundTSP, kmiBackgroundTexture, kmiBackgroundBaseColor, kmiBackgroundOffsetColor;
+extern volatile unsigned int kmiBackgroundISP, kmiBackgroundTSP, kmiBackgroundTexture,
+    kmiBackgroundBaseColor, kmiBackgroundOffsetColor;
 extern int kmiWriteRegister(int, int);
 
 int kmSetPaletteMode(unsigned int mode)
@@ -66,14 +71,13 @@ int kmSetBorderColor(KMPACKEDARGB color)
 
 int kmSetBackGroundRenderState(KMSTRIPCONTEXT *ctx)
 {
-    kmiBackgroundBaseColor = ((int)(ctx->fFaceColorAlpha * 255.0f) << 24)
-                  | ((int)(ctx->fFaceColorRed * 255.0f) << 16)
-                  | ((int)(ctx->fFaceColorGreen * 255.0f) << 8)
-                  | (int)(ctx->fFaceColorBlue * 255.0f);
-    kmiBackgroundOffsetColor = ((int)(ctx->fOffsetColorAlpha * 255.0f) << 24)
-                  | ((int)(ctx->fOffsetColorRed * 255.0f) << 16)
-                  | ((int)(ctx->fOffsetColorGreen * 255.0f) << 8)
-                  | (int)(ctx->fOffsetColorBlue * 255.0f);
+    kmiBackgroundBaseColor =
+        ((int)(ctx->fFaceColorAlpha * 255.0f) << 24) | ((int)(ctx->fFaceColorRed * 255.0f) << 16) |
+        ((int)(ctx->fFaceColorGreen * 255.0f) << 8) | (int)(ctx->fFaceColorBlue * 255.0f);
+    kmiBackgroundOffsetColor = ((int)(ctx->fOffsetColorAlpha * 255.0f) << 24) |
+                               ((int)(ctx->fOffsetColorRed * 255.0f) << 16) |
+                               ((int)(ctx->fOffsetColorGreen * 255.0f) << 8) |
+                               (int)(ctx->fOffsetColorBlue * 255.0f);
     kmiBackgroundISP = ctx->isp;
     kmiBackgroundTSP = ctx->tsp;
     kmiBackgroundTexture = ctx->tcw;

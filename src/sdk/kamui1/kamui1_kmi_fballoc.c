@@ -692,18 +692,26 @@ int kmiFBGarbageCollect(void)
 {
     int moved;
 
-    moved = kmi_fb_compact_bank(&kmi_fb_banks[0].free, &kmi_fb_banks[0].free_tail, &kmi_fb_banks[0].used,
-                         &kmi_fb_banks[0].used_tail);
+    moved = kmi_fb_compact_bank(&kmi_fb_banks[0].free, &kmi_fb_banks[0].free_tail,
+                                &kmi_fb_banks[0].used, &kmi_fb_banks[0].used_tail);
     if (moved == 0) {
-        moved = kmi_fb_compact_bank(&kmi_fb_banks[1].free, &kmi_fb_banks[1].free_tail, &kmi_fb_banks[1].used,
-                             &kmi_fb_banks[1].used_tail);
+        moved = kmi_fb_compact_bank(&kmi_fb_banks[1].free, &kmi_fb_banks[1].free_tail,
+                                    &kmi_fb_banks[1].used, &kmi_fb_banks[1].used_tail);
     }
     return moved;
 }
 
 /* the page a mipmap search ended on */
-enum { SEARCH_NONE, SEARCH_STEPS, SEARCH_MIPMAP };
-enum { VQ_NOWHERE, VQ_AT_START, VQ_AT_PAGE };
+enum {
+    SEARCH_NONE,
+    SEARCH_STEPS,
+    SEARCH_MIPMAP
+};
+enum {
+    VQ_NOWHERE,
+    VQ_AT_START,
+    VQ_AT_PAGE
+};
 
 /* where a mipmap fits in a block, with its 32x32 level on a page boundary; -1 for nowhere */
 int kmi_fb_place_mipmap(FbBlock *block, U32 size, KmSurface *surface)
@@ -821,8 +829,8 @@ int kmi_fb_check_range_free(short bank, int offset, int size)
     block = kmi_fb_banks[bank].free;
     if (block != 0) {
         do {
-            if (block->offset <= offset && block->offset + block->size > offset && block->offset <= end &&
-                block->offset + block->size >= end) {
+            if (block->offset <= offset && block->offset + block->size > offset &&
+                block->offset <= end && block->offset + block->size >= end) {
                 found = block;
                 block = 0;
             } else {
@@ -859,8 +867,8 @@ int kmi_fb_alloc_at(short bank, int offset, int size, KmSurface *surface, int pa
     block = kmi_fb_banks[bank].free;
     if (block != 0) {
         do {
-            if (block->offset <= offset && block->offset + block->size > offset && block->offset <= end &&
-                block->offset + block->size >= end) {
+            if (block->offset <= offset && block->offset + block->size > offset &&
+                block->offset <= end && block->offset + block->size >= end) {
                 found = block;
                 block = 0;
             } else {
@@ -1324,7 +1332,8 @@ int kmi_fb_free_block(short bank, FbBlock *block)
                 touching->size += block->size;
             }
             kmytex_FBFreeEntry(block);
-            kmytex_FBDeQueueEntry(&kmi_fb_banks[bank].free, &kmi_fb_banks[bank].free_tail, touching);
+            kmytex_FBDeQueueEntry(&kmi_fb_banks[bank].free, &kmi_fb_banks[bank].free_tail,
+                                  touching);
             block = touching;
             touching = 0;
             cursor = kmi_fb_banks[bank].free;
@@ -1624,8 +1633,8 @@ int kmi_fb_alloc_vq_page_at(short bank, int offset, int size, FbPage *page, int 
     block = kmi_fb_banks[bank].free;
     if (block != 0) {
         do {
-            if (block->offset <= offset && block->offset + block->size > offset && block->offset <= end &&
-                block->offset + block->size >= end) {
+            if (block->offset <= offset && block->offset + block->size > offset &&
+                block->offset <= end && block->offset + block->size >= end) {
                 found = block;
                 block = 0;
             } else {
@@ -1879,8 +1888,8 @@ FbBlock *kmi_fb_find_released_vq_pair(short bank, int size, FbPage *page)
     if (block != 0) {
         do {
             if (!(block->flags & BLOCK_LIVE) && (block->flags & BLOCK_PAIRED) &&
-                (block->flags & (BLOCK_VQ_PLACED0 | BLOCK_VQ_PLACED1)) &&
-                block->size >= size && block->size < smallest) {
+                (block->flags & (BLOCK_VQ_PLACED0 | BLOCK_VQ_PLACED1)) && block->size >= size &&
+                block->size < smallest) {
                 if (bank == 0) {
                     twin_offset = block->offset + g_kmi_fb_bank0_size;
                 } else {
@@ -1918,10 +1927,10 @@ int kmi_fb_find_common_free_offset(int size)
             if (block->size >= size) {
                 last = block->offset + block->size - size;
                 for (offset = block->offset; offset <= last; offset += 32) {
-                        error = kmi_fb_check_range_free(1, g_kmi_fb_bank0_size + offset, size);
-                        if (error == 0) {
-                            return offset;
-                        }
+                    error = kmi_fb_check_range_free(1, g_kmi_fb_bank0_size + offset, size);
+                    if (error == 0) {
+                        return offset;
+                    }
                 }
             }
             block = block->next;

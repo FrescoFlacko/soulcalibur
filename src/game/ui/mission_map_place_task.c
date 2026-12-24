@@ -1,4 +1,26 @@
 /* @unit 8c0576c0-8c057dc0 -round=zero -speed */
+/* Mission mode: one place on the map; also the "save" item of the menu. */
+#include "game/sc_ui_defs.h"
+
+#define LETTER_WIDTH 12
+#define WINDOW_MARGIN 16
+#define WINDOW_HEIGHT 34.0f
+#define WINDOW_COLOR 0xff004000
+#define WINDOW_DEPTH 400.0f
+#define SCREEN_LEFT 8.0f /* windows stay inside these */
+#define SCREEN_RIGHT 632.0f
+#define SCREEN_BOTTOM 416.0f
+#define WINDOW_BELOW 42 /* below the place, or above it if there is no room */
+#define WINDOW_ABOVE 58
+#define PULSE_ANGLE 0xf0000 /* the mark pulses 15 times in 360 frames */
+#define PULSE_FRAMES 360
+#define PULSE_SIZE 48.0f
+#define NEW_MARK_PULSE_MIN 136
+#define PLACE_PULSE_MIN 159
+#define SHADOW_COLOR 0xc0000000
+#define NEW_MARK_SHADE 0x60000000
+#define ICON_SIZE 32.0f
+
 typedef struct {
     short id;
     short unk_02;
@@ -6,8 +28,17 @@ typedef struct {
     char pad_08[0x18];
     char name[1][32];
 } Entry;
-typedef struct { short unk_00; short page; short x, y, z; } Spot;
-typedef struct { int unk_00; short count; char pad_06[0x2A]; Spot *spot[1]; } Tab;
+typedef struct {
+    short unk_00;
+    short page;
+    short x, y, z;
+} Spot;
+typedef struct {
+    int unk_00;
+    short count;
+    char pad_06[0x2A];
+    Spot *spot[1];
+} Tab;
 typedef struct {
     int state;
     int timer;
@@ -36,7 +67,10 @@ typedef struct {
     int flags;
     int hidden;
 } Window;
-typedef struct { int state; int unk_04; } Result;
+typedef struct {
+    int state;
+    int unk_04;
+} Result;
 typedef struct {
     Entry *entry;
     Window window;
@@ -49,20 +83,40 @@ typedef struct {
     short is_new;
     short hidden;
 } Marker;
-typedef struct { char pad_00[0x20]; float x, y, z; char pad_2C[0x14]; Marker marker; } Task;
-typedef struct { char pad_00[0xEC]; int lang; char pad_F0[0x24]; int tick; } System;
-typedef struct { char pad_000[0x398]; short x, y, z; } Flags;
-typedef struct { short page; short x, y, z; } Place;
-typedef struct { float x, y, w, h, z; } Box;
+typedef struct {
+    char pad_00[0x20];
+    float x, y, z;
+    char pad_2C[0x14];
+    Marker marker;
+} Task;
+typedef struct {
+    char pad_00[0xEC];
+    int lang;
+    char pad_F0[0x24];
+    int tick;
+} System;
+typedef struct {
+    char pad_000[0x398];
+    short x, y, z;
+} Flags;
+typedef struct {
+    short page;
+    short x, y, z;
+} Place;
+typedef struct {
+    float x, y, w, h, z;
+} Box;
 extern Menu g_mode_work;
 extern Task *g_task_current;
 extern Flags g_mission_save;
 extern System g_system;
-extern char k_fmt_mission_window_label[], k_fmt_mission_new_mark[], k_fmt_mission_new_mark_measure[];
+extern char k_fmt_mission_window_label[], k_fmt_mission_new_mark[],
+    k_fmt_mission_new_mark_measure[];
 extern void sound_play_se(int, int, int, int);
 extern int strlen(char *);
 extern int mission_is_place_open(Flags *f, int id);
-typedef void Draw(float x, float y, float z, float w, float h, int no, int pal, int flip, unsigned color, int mode);
+typedef void Draw(float x, float y, float z, float w, float h, int no, int pal, int flip,
+                  unsigned color, int mode);
 extern volatile Draw mission_draw_icon;
 extern int menu_window_open(Window *, int, int, int);
 extern void menu_window_close();
@@ -78,45 +132,50 @@ extern void render_gradient_box(Box *box, unsigned *colors, int mode, int flags)
 void mission_menu_select_save(void)
 {
     menu_window_close();
-    MENU.state = 9;
-    sound_play_se(3, 37, 0, 5);
+    MENU.state = SC_MISSION_STATE_SAVE;
+    sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_1P, 0, SC_SE_VOICE_DECIDE_1P);
 }
 
+/* One place on the mission map: opens the window with its name while the cursor is within its radius, tells the
+ * map that it is under the cursor, and draws its icon.
+ *
+ * The icon pulses while the place is under the cursor, is green while the place has a mission that was not
+ * cleared, and has a NEW mark if it has one that was never played. */
 void mission_map_place_task(void)
 {
     Task *task = g_task_current;
-    Marker *m = &task->marker;
-    float dx, dy, d, r;
+    Marker *marker = &task->marker;
+    float dx, dy, dist_sq, radius_sq;
     float x;
-    int no;
+    int cell;
     float w;
     float z;
-    unsigned v;
+    unsigned pulse;
     unsigned color;
     switch (MENU.state) {
-    case 4:
-    case 3:
+    case SC_MISSION_STATE_GOTO_SELECT:
+    case SC_MISSION_STATE_GOTO_GALLERY:
         goto update;
-    case 5:
-    case 6:
-    case 7:
-        if (m->handle >= 0) {
-            switch (m->res.state) {
-            case 2:
-            case 1:
-                menu_window_close(m->handle);
+    case SC_MISSION_STATE_SELECT:
+    case SC_MISSION_STATE_SCROLL_MAP:
+    case SC_MISSION_STATE_START_BATTLE:
+        if (marker->handle >= 0) {
+            switch (marker->res.state) {
+            case SC_WINDOW_ACTIVE:
+            case SC_WINDOW_OPENING:
+                menu_window_close(marker->handle);
                 break;
             default:
                 break;
             }
         }
         goto update;
-    case 9:
-        if (m->handle >= 0) {
-            switch (m->res.state) {
-            case 2:
-            case 1:
-                menu_window_close(m->handle);
+    case SC_MISSION_STATE_SAVE:
+        if (marker->handle >= 0) {
+            switch (marker->res.state) {
+            case SC_WINDOW_ACTIVE:
+            case SC_WINDOW_OPENING:
+                menu_window_close(marker->handle);
                 break;
             default:
                 break;
@@ -124,100 +183,115 @@ void mission_map_place_task(void)
         }
         break;
     }
+    /* Is the cursor on this place? */
     dx = MENU.x + MENU.scroll - task->x;
-    if (0) task++; /* SHC regalloc barrier */
+    if (0)
+        task++; /* SHC regalloc barrier */
     dy = MENU.y - task->y;
-    d = dx * dx + dy * dy;
-    r = task->z;
-    r = r * r;
-    if (m->handle < 0 && MENU.state != 9) {
-        if (0) r++; /* SHC regalloc barrier */
-        if (mission_is_place_open(&FLAGS, m->id) && d <= r) {
-            int n = strlen(m->entry->name[SYS.lang - 1]);
-            m->window.title = 0;
-            m->window.count = 0;
-            m->window.items = 0;
-            m->window.w = (n + 2) * 12 + 16;
-            m->window.h = 34.0f;
-            m->window.x = m->entry->x - m->window.w / 2.0f + -8.0f;
-            m->window.y = m->entry->y + 42;
-            m->window.opened = 0;
-            m->window.draw = 0;
-            m->window.color = 0xff004000;
-            m->window.hidden = 0;
-            m->window.flags = 0;
-            if (m->window.x < 8.0f)
-                m->window.x = 8.0f;
-            else if (m->window.x + m->window.w > 632.0f)
-                m->window.x = 632.0f - m->window.w;
-            if (m->window.y + m->window.h > 416.0f)
-                m->window.y = m->entry->y - 58;
-            if (m->hidden)
-                m->window.y = 512.0f;
-            m->handle = menu_window_open(&m->window, 0, -2, 0);
+    dist_sq = dx * dx + dy * dy;
+    radius_sq = task->z;
+    radius_sq = radius_sq * radius_sq;
+    if (marker->handle < 0 && MENU.state != SC_MISSION_STATE_SAVE) {
+        if (0)
+            radius_sq++; /* SHC regalloc barrier */
+        if (mission_is_place_open(&FLAGS, marker->id) && dist_sq <= radius_sq) {
+            /* Open the name window below the place, or above it near the bottom of the screen. */
+            int length = strlen(marker->entry->name[SYS.lang - 1]);
+            marker->window.title = 0;
+            marker->window.count = 0;
+            marker->window.items = 0;
+            marker->window.w = (length + 2) * LETTER_WIDTH + WINDOW_MARGIN;
+            marker->window.h = WINDOW_HEIGHT;
+            marker->window.x = marker->entry->x - marker->window.w / 2.0f + -8.0f;
+            marker->window.y = marker->entry->y + WINDOW_BELOW;
+            marker->window.opened = 0;
+            marker->window.draw = 0;
+            marker->window.color = WINDOW_COLOR;
+            marker->window.hidden = 0;
+            marker->window.flags = 0;
+            if (marker->window.x < SCREEN_LEFT)
+                marker->window.x = SCREEN_LEFT;
+            else if (marker->window.x + marker->window.w > SCREEN_RIGHT)
+                marker->window.x = SCREEN_RIGHT - marker->window.w;
+            if (marker->window.y + marker->window.h > SCREEN_BOTTOM)
+                marker->window.y = marker->entry->y - WINDOW_ABOVE;
+            if (marker->hidden)
+                marker->window.y = 512.0f;
+            marker->handle = menu_window_open(&marker->window, 0, -2, 0);
         }
     } else {
-        switch (m->res.state) {
-        case 2:
-        case 1:
-            if (d > r)
-                menu_window_close(m->handle);
+        switch (marker->res.state) {
+        case SC_WINDOW_ACTIVE:
+        case SC_WINDOW_OPENING:
+            if (dist_sq > radius_sq)
+                menu_window_close(marker->handle);
             break;
         default:
             break;
         }
     }
 update:
-    if (m->handle >= 0) {
-        m->res = menu_window_update(m->handle, 400.0f);
-        if (m->res.state == 0)
-            m->handle = -1;
+    if (marker->handle >= 0) {
+        /* Run the window and report the place. */
+        marker->res = menu_window_update(marker->handle, WINDOW_DEPTH);
+        if (marker->res.state == SC_WINDOW_FREE)
+            marker->handle = -1;
     }
-    if (m->handle >= 0) {
-        if (m->res.state == 2) {
-            text_printf(k_fmt_mission_window_label, m->window.x + 18.0f, m->window.y + 8.0f, 500.0f, 0xffe8e8e8, m->entry->name[SYS.lang - 1]);
-            MENU.hovered_place = m->id;
-            MENU.chosen_place = m->id;
-        } else if (m->res.state == 1 || MENU.state == 9) {
-            MENU.hovered_place = m->id;
-            MENU.chosen_place = m->id;
+    if (marker->handle >= 0) {
+        if (marker->res.state == SC_WINDOW_ACTIVE) {
+            text_printf(k_fmt_mission_window_label, marker->window.x + 18.0f,
+                        marker->window.y + 8.0f, 500.0f, SC_COLOR_WHITE,
+                        marker->entry->name[SYS.lang - 1]);
+            MENU.hovered_place = marker->id;
+            MENU.chosen_place = marker->id;
+        } else if (marker->res.state == SC_WINDOW_OPENING || MENU.state == SC_MISSION_STATE_SAVE) {
+            MENU.hovered_place = marker->id;
+            MENU.chosen_place = marker->id;
         }
-    } else if ((MENU.state == 9 || MENU.state == 0) && r > d) {
-        MENU.hovered_place = m->id;
-        MENU.chosen_place = m->id;
+    } else if ((MENU.state == SC_MISSION_STATE_SAVE || MENU.state == SC_MISSION_STATE_POPUP_WAIT) &&
+               radius_sq > dist_sq) {
+        MENU.hovered_place = marker->id;
+        MENU.chosen_place = marker->id;
     }
-    if (!mission_is_place_open(&FLAGS, m->id))
+    if (!mission_is_place_open(&FLAGS, marker->id))
         return;
-    if (m->hidden)
+    if (marker->hidden)
         return;
+    /* The icon and its shadow. */
     x = task->x - MENU.scroll;
-    if (!(x < 0.0f) && !(x > 640.0f)) {
-        no = 164;
+    if (!(x < 0.0f) && !(x > SC_SCREEN_WIDTH_F)) {
+        cell = 164;
         z = 200.0f;
-        if (MENU.hovered_place != m->id) {
-            if (m->dim)
+        if (MENU.hovered_place != marker->id) {
+            if (marker->dim)
                 color = 0xff3ae83a;
             else
-                color = 0xffe8e8e8;
-            mission_draw_icon(x + -2.0f, task->y + -3.0f, z, 32.0f, 32.0f, no, 35, 0, color, 0);
-            mission_draw_icon(x, task->y, 190.0f, 32.0f, 32.0f, no, 35, 0, 0xc0000000, 0);
+                color = SC_COLOR_WHITE;
+            mission_draw_icon(x + -2.0f, task->y + -3.0f, z, ICON_SIZE, ICON_SIZE, cell, 35, 0,
+                              color, SC_ICON_ALPHA);
+            mission_draw_icon(x, task->y, 190.0f, ICON_SIZE, ICON_SIZE, cell, 35, 0, SHADOW_COLOR,
+                              SC_ICON_ALPHA);
         } else {
-            v = math_sin_angle16(SYS.tick * 0xf0000 / 360) * 48.0f + 48.0f;
-            v += 159;
-            if (m->dim)
-                color = (v >> 2) << 16 | v << 8 | v >> 2;
+            pulse =
+                math_sin_angle16(SYS.tick * PULSE_ANGLE / PULSE_FRAMES) * PULSE_SIZE + PULSE_SIZE;
+            pulse += PLACE_PULSE_MIN;
+            if (marker->dim)
+                color = (pulse >> 2) << 16 | pulse << 8 | pulse >> 2;
             else
-                color = v << 16 | v << 8 | v;
-            color |= 0xff000000;
-            mission_draw_icon(x, task->y, z, 32.0f, 32.0f, no, 35, 0, color, 0);
+                color = pulse << 16 | pulse << 8 | pulse;
+            color |= SC_COLOR_OPAQUE;
+            mission_draw_icon(x, task->y, z, ICON_SIZE, ICON_SIZE, cell, 35, 0, color,
+                              SC_ICON_ALPHA);
         }
-        if (m->is_new) {
+        if (marker->is_new) {
+            /* The NEW mark on a dark band. */
             Box box;
-            unsigned c[4];
-            v = math_sin_angle16(SYS.tick * 0xf0000 / 360) * 48.0f + 48.0f;
-            color = 0xc0000000;
-            v = v + 136;
-            color |= v << 8;
+            unsigned colors[4];
+            pulse =
+                math_sin_angle16(SYS.tick * PULSE_ANGLE / PULSE_FRAMES) * PULSE_SIZE + PULSE_SIZE;
+            color = SHADOW_COLOR;
+            pulse = pulse + NEW_MARK_PULSE_MIN;
+            color |= pulse << 8;
             text_printf_centered(x, task->y + -32.0f, k_fmt_mission_new_mark, z, color);
             w = text_measure(k_fmt_mission_new_mark_measure, z, color);
             box.x = x - w / 2.0f;
@@ -225,17 +299,17 @@ update:
             box.w = w;
             box.h = 8.0f;
             box.z = 190.0f;
-            c[0] = c[1] = 0x60000000;
-            c[2] = c[3] = 0xff000000;
-            render_gradient_box(&box, c, 2, 0x94000000);
+            colors[0] = colors[1] = NEW_MARK_SHADE;
+            colors[2] = colors[3] = SC_COLOR_BLACK;
+            render_gradient_box(&box, colors, SC_LIST_TRANSLUCENT, SC_BLEND_ALPHA);
             box.x = x - w / 2.0f;
             box.y = task->y + -25.0f;
             box.w = w;
             box.h = 8.0f;
             box.z = 190.0f;
-            c[0] = c[1] = 0xff000000;
-            c[2] = c[3] = 0x60000000;
-            render_gradient_box(&box, c, 2, 0x94000000);
+            colors[0] = colors[1] = SC_COLOR_BLACK;
+            colors[2] = colors[3] = NEW_MARK_SHADE;
+            render_gradient_box(&box, colors, SC_LIST_TRANSLUCENT, SC_BLEND_ALPHA);
         }
     }
 }

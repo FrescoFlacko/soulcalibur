@@ -1,10 +1,19 @@
 /* @unit 8c035380-8c035620 -round=zero -speed */
+/* Loads the data every mode needs while the Namco logo shows. */
 #include "game/combat.h"
+#include "game/sc_gameplay_defs.h"
 
 extern System g_system;
 
-typedef struct { int offset; int size; } FilePart;
-typedef struct { int level; int step; int unk_8; } Fade;
+typedef struct {
+    int offset;
+    int size;
+} FilePart;
+typedef struct {
+    int level;
+    int step;
+    int unk_8;
+} Fade;
 extern Fade g_mode_work;
 extern int g_common_data_buffer;
 extern float mode_time_get_ramp(int time, int len);
@@ -47,43 +56,149 @@ static int part_size(FilePart *part)
     return size;
 }
 
-static int size_a(FilePart *p) { int n = (*&p)->size; if (n < 0) n = -n; return n; }
-static int size_b(FilePart *p) { FilePart **q = &p; int n = (*q)->size; if (n < 0) n = -n; return n; }
-static int size_c(FilePart *p) { int n; p = (FilePart *)p->size; n = (int)p; if (n < 0) n = -n; return n; }
-static int size_d(FilePart *p) { int n = p->size; p = 0; if (n < 0) n = -n; return n; }
-static int size_e(volatile FilePart * volatile p) { int n = p->size; if (n < 0) n = -n; return n; }
-static int size_f(int p) { int n = ((FilePart *)p)->size; if (n < 0) n = -n; return n; }
-static int size_g(FilePart *p) { int n = p->size; if (p->size < 0) n = -p->size; return n; }
-static int size_h(FilePart *p, int i) { int n; p += i; n = p->size; if (n < 0) n = -n; return n; }
+static int size_a(FilePart *p)
+{
+    int n = (*&p)->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int size_b(FilePart *p)
+{
+    FilePart **q = &p;
+    int n = (*q)->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int size_c(FilePart *p)
+{
+    int n;
+    p = (FilePart *)p->size;
+    n = (int)p;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int size_d(FilePart *p)
+{
+    int n = p->size;
+    p = 0;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int size_e(volatile FilePart *volatile p)
+{
+    int n = p->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int size_f(int p)
+{
+    int n = ((FilePart *)p)->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int size_g(FilePart *p)
+{
+    int n = p->size;
+    if (p->size < 0)
+        n = -p->size;
+    return n;
+}
+static int size_h(FilePart *p, int i)
+{
+    int n;
+    p += i;
+    n = p->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
 
-static int s1(FilePart * volatile p) { int n = p->size; if (n < 0) n = -n; return n; }
-static int s2(FilePart * volatile p) { FilePart *q = p; int n = q->size; if (n < 0) n = -n; return n; }
-static int s3(FilePart * volatile p) { return p->size < 0 ? -p->size : p->size; }
-static int s4(volatile FilePart *p) { int n = p->size; if (n < 0) n = -n; return n; }
-static int s5(FilePart * volatile p) { int n; n = p->size; if (n < 0) return -n; return n; }
-static int s6(FilePart *volatile p) { int n; n = p[1].size; if (n < 0) n = -n; return n; }
-static int s7(volatile FilePart * volatile p) { volatile FilePart *q = p; int n = q->size; if (n < 0) n = -n; return n; }
+static int s1(FilePart *volatile p)
+{
+    int n = p->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int s2(FilePart *volatile p)
+{
+    FilePart *file_part = p;
+    int n = file_part->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int s3(FilePart *volatile p)
+{
+    return p->size < 0 ? -p->size : p->size;
+}
+static int s4(volatile FilePart *p)
+{
+    int n = p->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int s5(FilePart *volatile p)
+{
+    int n;
+    n = p->size;
+    if (n < 0)
+        return -n;
+    return n;
+}
+static int s6(FilePart *volatile p)
+{
+    int n;
+    n = p[1].size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+static int s7(volatile FilePart *volatile p)
+{
+    volatile FilePart *file_part = p;
+    int n = file_part->size;
+    if (n < 0)
+        n = -n;
+    return n;
+}
+
+#define FULL_FADE 255
+#define FADE_IN_STEP (-4)
+#define LOGO_FADE_FRAMES 40
+#define LOGO_FRAMES 300
+#define LOGO_COLOR 0xffe80000
 
 int game_load_common_data_update(void)
 {
     Fade *fade = &g_mode_work;
     int buf = ALIGN32(g_common_data_buffer);
     FilePart *part = *(FilePart **)((char *)&g_system + 0x280);
-    int c = fade->level < 0 ? 0 : fade->level;
+    int grey = fade->level < 0 ? 0 : fade->level;
     int end;
 
-    c |= c << 24 | c << 16 | c << 8;
-    title_draw(1, c);
+    grey |= grey << 24 | grey << 16 | grey << 8;
+    title_draw(1, grey);
     fade->level += fade->step;
     if (fade->step > 0) {
-        if (fade->level > 255) {
-            fade->level = 255;
+        if (fade->level > FULL_FADE) {
+            fade->level = FULL_FADE;
             fade->step = 0;
         }
     } else if (fade->step == 0) {
         switch (*(int *)((char *)&g_system + 0x240)) {
-        case 1:
-            { FilePart *r = part + 1; end = size_e(r); end += buf; }
+        case 1: {
+            FilePart *file_part = part + 1;
+            end = size_e(file_part);
+            end += buf;
+        }
             part += 2;
             motion_setup_common_pack(buf, end);
             buf += ABS(part->size);
@@ -109,7 +224,7 @@ int game_load_common_data_update(void)
             archive_close(0);
             game_common_data_noop_stub();
             menu_copyright_noop_stub();
-            fade->step = -4;
+            fade->step = FADE_IN_STEP;
         }
     }
     return fade->level < 0 ? 1 : 0;
@@ -117,15 +232,15 @@ int game_load_common_data_update(void)
 
 void mode_namco_logo_start(void)
 {
-    fade_start(5, 40);
+    fade_start(SC_FADE_FROM_BLACK, LOGO_FADE_FRAMES);
 }
 
 int mode_namco_logo_update(void)
 {
-    float v0;
-    float x = mode_time_get_ramp(300, 40);
-    fade_set_level(6, x);
-    v0 = 1.0f;
-    title_draw_logo_sprite(320.0f, 240.0f, 1.0f, v0, 0xffe80000, 0);
+    float scale;
+    float x = mode_time_get_ramp(LOGO_FRAMES, LOGO_FADE_FRAMES);
+    fade_set_level(SC_FADE_TO_BLACK, x);
+    scale = 1.0f;
+    title_draw_logo_sprite(SC_VIEW_CENTER_X, SC_VIEW_CENTER_Y, 1.0f, scale, LOGO_COLOR, 0);
     return (x >= 1.0f) ? (1) : (0);
 }

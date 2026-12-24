@@ -7,7 +7,8 @@ int gd_subcode_crc16_update(int crc, const unsigned char *bytes, int count)
     const short *table = k_gd_subcode_crc_table;
     register const int mask = 0xff00;
     while (count-- > 0) {
-        crc = (((unsigned short)crc << 8) & mask) ^ table[(((unsigned short)crc >> 8) & 0xff) ^ *p++];
+        crc =
+            (((unsigned short)crc << 8) & mask) ^ table[(((unsigned short)crc >> 8) & 0xff) ^ *p++];
     }
     return crc;
 }
@@ -66,7 +67,8 @@ int gdDecSubcode(const signed char *input, int *output)
             return -5;
     }
     q = channels.q;
-    if (gd_subcode_crc16_verify((unsigned char *)q, ((unsigned char)q[10] << 8) | (unsigned char)q[11]) != 0)
+    if (gd_subcode_crc16_verify((unsigned char *)q,
+                                ((unsigned char)q[10] << 8) | (unsigned char)q[11]) != 0)
         return -3;
     output[0] = gd_subcode_bcd_decode(channels.q[1]);
     output[1] = gd_subcode_bcd_decode(channels.q[3]);

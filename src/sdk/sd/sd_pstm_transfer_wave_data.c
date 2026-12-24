@@ -124,7 +124,8 @@ typedef struct {
 } SD_PSTM_TRANS;
 
 extern SD_PSTM_TRANS sd_pstm_transfer_table[4][2];
-extern Sint32 sdMemBlkCreate(), sdMemBlkSetPrm(), sdSndMemGetBankStat(), sdSndMemReadUint32(), sdSndMemWriteUint32(), sdMemBlkTransfer(), sdMemBlkExecuteCallback();
+extern Sint32 sdMemBlkCreate(), sdMemBlkSetPrm(), sdSndMemGetBankStat(), sdSndMemReadUint32(),
+    sdSndMemWriteUint32(), sdMemBlkTransfer(), sdMemBlkExecuteCallback();
 void sd_pstm_transfer_end_callback();
 
 Sint32 sdPstmTransferWaveData(SD_HANDLE *handle, Sint8 ch, SD_MEMBLK *blk)
@@ -154,7 +155,8 @@ Sint32 sdPstmTransferWaveData(SD_HANDLE *handle, Sint8 ch, SD_MEMBLK *blk)
     sd_pstm_transfer_table[port][ch].busy = 1;
     sd_pstm_transfer_table[port][ch].src = blk;
     sd_pstm_transfer_table[port][ch].handle = handle;
-    sdMemBlkSetPrm(sd_pstm_transfer_table[port][ch].blk, blk->src, blk->size, sd_pstm_transfer_end_callback, &sd_pstm_transfer_table[port][ch]);
+    sdMemBlkSetPrm(sd_pstm_transfer_table[port][ch].blk, blk->src, blk->size,
+                   sd_pstm_transfer_end_callback, &sd_pstm_transfer_table[port][ch]);
     ofs = ps->pos[ch];
     len = blk->size;
     if (ps->use_ch <= ch)

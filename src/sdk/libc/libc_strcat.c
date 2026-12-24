@@ -5,7 +5,9 @@ char *strcat(char *dst, const char *src)
     unsigned char *p = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;
 
-    while (*p) ++p;
-    do {} while ((*p++ = *s++) != 0);
+    while (*p)
+        ++p;
+    do {
+    } while ((*p++ = *s++) != 0);
     return dst;
 }

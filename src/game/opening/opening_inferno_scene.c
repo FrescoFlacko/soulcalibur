@@ -1,5 +1,34 @@
 /* @unit 8c0d1f80-8c0d3b60 -round=zero -speed */
+/* Opening: the "evil" scene with its ring, and the Inferno scene. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
+
+#define RING_SECTORS 24
+#define RING_SPOKE_COLOR 0xA0FFFFFF
+#define RING_OFFSET_COLOR 0xA0000000
+#define RING_TSP 0x84B020DB
+#define RING_FADE_FRAMES 20
+#define RING_RADIUS_MAX 160.0f
+#define PIECE_COUNT 27 /* stones that rise around the evil sword */
+#define LARGE_PIECES 14
+#define EVIL_SCENE_WAIT 386
+#define EVIL_RISE_END 248
+#define EVIL_SCENE_END 355
+#define MODEL_COUNT 6
+#define INFERNO_SCENE_WAIT 701
+#define POSE_END 255 /* then the parts fly together */
+#define FLIGHT_END 378
+#define LIGHT_START 396
+#define SCENE_FADE 578
+#define LIGHT_LAST_FRAME 199
+#define LIGHT_RISE_FRAMES 45
+#define SCENE_BRIGHTNESS 1.1f
+
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
 
 typedef struct {
     unsigned int color;
@@ -36,7 +65,10 @@ typedef struct {
     unsigned int offset_color;
 } Vertex;
 
-typedef struct { int unk_00[2]; unsigned int address; } Writer;
+typedef struct {
+    int unk_00[2];
+    unsigned int address;
+} Writer;
 
 extern Writer *g_vertex_buffer_desc;
 extern Texture g_texture_table[];
@@ -100,203 +132,214 @@ void opening_update_evil_scene(void);
 
 void opening_reset_evil_ring(void)
 {
-    SceneState *s = &g_opening_state;
-    EvilRing *stage = (EvilRing *)s->work_top;
-    EvilRing *p = stage;
+    SceneState *scene = &g_opening_state;
+    EvilRing *stage = (EvilRing *)scene->work_top;
+    EvilRing *ring = stage;
 
-    p->pos_x = 0.0f;
-    p->pos_y = 66.2f;
-    p->pos_z = 0.0f;
-    p->rot_x = -0.25f;
-    p->rot_z = 0.0f;
-    p->rot_y = 0.0f;
-    p->scroll = 0.0f;
-    p->outer_radius = 0.1f;
-    p->inner_radius = 0.11f;
-    p->outer_growth = 1.004f;
-    p->inner_growth = 1.004f;
-    p->alpha = 128;
-    p->frame = 0;
+    ring->pos_x = 0.0f;
+    ring->pos_y = 66.2f;
+    ring->pos_z = 0.0f;
+    ring->rot_x = -0.25f;
+    ring->rot_z = 0.0f;
+    ring->rot_y = 0.0f;
+    ring->scroll = 0.0f;
+    ring->outer_radius = 0.1f;
+    ring->inner_radius = 0.11f;
+    ring->outer_growth = 1.004f;
+    ring->inner_growth = 1.004f;
+    ring->alpha = 128;
+    ring->frame = 0;
 }
 
+/* Moves and draws the ring of dark light in the "evil" scene: a flat ring of 24 segments that grows faster and
+ * faster, brightens for 20 frames and then fades. When it is wider than 160 units, it starts again from the
+ * middle. */
 void opening_draw_evil_ring(void)
 {
-    Mtx *m;
-    SceneState *s = &g_opening_state;
-    float step = 1.0f / 24.0f;
-    EvilRing *p = (EvilRing *)s->work_top;
-    float sn, cs;
+    Mtx *world;
+    SceneState *state = &g_opening_state;
+    float step = 1.0f / RING_SECTORS;
+    EvilRing *ring = (EvilRing *)state->work_top;
+    float sine, cosine;
     float outer;
-    float ts, tc;
+    float tilt_sine, tilt_cosine;
     unsigned int j;
-    Mtx mtx;
+    Mtx view_world;
     float inner;
-    int n = 0;
-    float u = 0.0f;
+    int corner = 0;
+    float texture_u = 0.0f;
     int i;
-    float a;
-    Texture *tex;
+    float turn;
+    Texture *texture;
     register unsigned int page;
     float scroll;
     unsigned int *address;
-    RingVertex *q;
+    RingVertex *point;
     unsigned int *head;
-    Vertex *v;
+    Vertex *vertex;
 
-    outer = p->outer_radius;
-    inner = p->inner_radius;
-    p->outer_growth += 0.0005f;
-    p->inner_growth += 0.0003f;
-    p->outer_radius *= p->outer_growth;
-    p->inner_radius *= p->inner_growth;
-    if (p->outer_radius > 160.0f)
+    outer = ring->outer_radius;
+    inner = ring->inner_radius;
+    ring->outer_growth += 0.0005f;
+    ring->inner_growth += 0.0003f;
+    ring->outer_radius *= ring->outer_growth;
+    ring->inner_radius *= ring->inner_growth;
+    if (ring->outer_radius > RING_RADIUS_MAX)
         opening_reset_evil_ring();
-    if ((unsigned int)p->frame < 20) {
-        p->alpha += 8;
-        p->alpha = MIN(p->alpha, 255);
+    if ((unsigned int)ring->frame < RING_FADE_FRAMES) {
+        ring->alpha += 8;
+        ring->alpha = MIN(ring->alpha, 255);
     } else {
-        p->alpha -= 2;
-        p->alpha = MAX(p->alpha, 0);
+        ring->alpha -= 2;
+        ring->alpha = MAX(ring->alpha, 0);
     }
-    p->frame++;
+    ring->frame++;
     if (0) /* SHC regalloc barrier */
         opening_reset_evil_ring();
-    fsca(910, &ts, &tc);
-    for (i = 0; i < 25; i++) {
-        if (i < 24)
-            a = i * step;
+    fsca(910, &tilt_sine, &tilt_cosine);
+    /* The points: an outer and an inner one for every 24th of a turn, and the first two again. */
+    for (i = 0; i < RING_SECTORS + 1; i++) {
+        if (i < RING_SECTORS)
+            turn = i * step;
         else
-            a = (i - 24) * step;
-        fsca((int)(a * 65536.0f), &sn, &cs);
-        p->v[n].pos.x = outer * cs;
-        p->v[n].pos.y = outer * sn;
-        p->v[n].pos.z = 0.0f;
-        p->v[n].pos.w = 1.0f;
-        p->v[n].u = u;
-        p->v[n].v = 1.0f;
-        p->v[n].color = 0xA0FFFFFF;
-        p->v[n].offset = 0xA0000000;
-        n++;
-        p->v[n].pos.x = inner * cs;
-        p->v[n].pos.y = inner * sn;
-        p->v[n].pos.z = inner * ts;
-        p->v[n].pos.w = 1.0f;
-        p->v[n].u = u;
-        p->v[n].v = 0.0f;
-        p->v[n].color = 0xA0FFFFFF;
-        p->v[n].offset = 0xA0000000;
-        n++;
-        u += 1.0f;
+            turn = (i - RING_SECTORS) * step;
+        fsca((int)(turn * SC_ANGLE_UNITS), &sine, &cosine);
+        ring->v[corner].pos.x = outer * cosine;
+        ring->v[corner].pos.y = outer * sine;
+        ring->v[corner].pos.z = 0.0f;
+        ring->v[corner].pos.w = 1.0f;
+        ring->v[corner].u = texture_u;
+        ring->v[corner].v = 1.0f;
+        ring->v[corner].color = RING_SPOKE_COLOR;
+        ring->v[corner].offset = RING_OFFSET_COLOR;
+        corner++;
+        ring->v[corner].pos.x = inner * cosine;
+        ring->v[corner].pos.y = inner * sine;
+        ring->v[corner].pos.z = inner * tilt_sine;
+        ring->v[corner].pos.w = 1.0f;
+        ring->v[corner].u = texture_u;
+        ring->v[corner].v = 0.0f;
+        ring->v[corner].color = RING_SPOKE_COLOR;
+        ring->v[corner].offset = RING_OFFSET_COLOR;
+        corner++;
+        texture_u += 1.0f;
     }
     if (0) /* SHC regalloc barrier */
-        p->v[n].offset = 0x84B020DB;
-    q = p->v;
-    m = &p->m;
+        ring->v[corner].offset = RING_TSP;
+    point = ring->v;
+    world = &ring->m;
     if (0) /* SHC regalloc barrier */
-        v->y = page;
-    math_mtx_rot_zyx(m, p->rot_x, p->rot_y, p->rot_z);
-    m->m30 = p->pos_x;
-    m->m31 = p->pos_y;
-    m->m32 = p->pos_z;
+        vertex->y = page;
+    /* Project them. */
+    math_mtx_rot_zyx(world, ring->rot_x, ring->rot_y, ring->rot_z);
+    world->m30 = ring->pos_x;
+    world->m31 = ring->pos_y;
+    world->m32 = ring->pos_z;
     if (0) /* SHC regalloc barrier */
-        n = 0x1FFFFF;
+        corner = 0x1FFFFF;
     if (0) /* SHC regalloc barrier */
-        p->v[n].u = u;
-    math_mtx_mul(&mtx, &g_view_matrix, m);
-    ld_ext(&mtx);
+        ring->v[corner].u = texture_u;
+    math_mtx_mul(&view_world, &g_view_matrix, world);
+    ld_ext(&view_world);
     for (i = 0; i < 50; i += 2) {
-        render_project_to_screen(&q->pos, &q->out);
-        q++;
-        render_project_to_screen(&q->pos, &q->out);
-        q++;
+        render_project_to_screen(&point->pos, &point->out);
+        point++;
+        render_project_to_screen(&point->pos, &point->out);
+        point++;
     }
-    q = p->v;
-    tex = &g_texture_table[s->tex[0]];
-    p->scroll += 0.08f;
-    scroll = p->scroll;
+    point = ring->v;
+    /* The texture runs round the ring. */
+    texture = &g_texture_table[state->tex[0]];
+    ring->scroll += 0.08f;
+    scroll = ring->scroll;
     if (scroll > 2.0f)
         scroll -= 2.0f;
     if (0) /* SHC regalloc barrier */
-        v->color = i;
+        vertex->color = i;
     if (scroll < 0.0f)
         scroll += 2.0f;
     if (0) /* SHC regalloc barrier */
-        v->offset_color = q->offset;
+        vertex->offset_color = point->offset;
     address = &g_vertex_buffer_desc->address;
-    *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-    head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
+    /* Write through the store queue at the end of the vertex buffer. */
+    QACR0 = QACR1 = *address >> 24;
+    head = (unsigned int *)((*address & QUEUE_OFFSET) | STORE_QUEUE);
     head[0] = 0x8280000E;
-    head[1] = 0x88000000;
-    head[2] = 0x84B020DB;
-    head[3] = ((tex->address >> 3) & 0x1FFFFF) | tex->format;
+    head[1] = SC_ISP_DEPTH_GREATER;
+    head[2] = RING_TSP;
+    head[3] = ((texture->address >> 3) & SC_TCW_ADDRESS) | texture->format;
     prefetch(head);
     head += 8;
-    v = (Vertex *)head;
-    v[0].command = v[1].command = 0xE0000000;
-    for (j = 0; j < n; j++) {
+    vertex = (Vertex *)head;
+    vertex[0].command = vertex[1].command = SC_TA_VERTEX;
+    for (j = 0; j < corner; j++) {
         if (0) /* SHC regalloc barrier */
             j += j + j + j + j;
-        if (j == n - 1)
-            v->command = 0xF0000000;
-        v->x = q->out.x;
-        v->y = q->out.y;
-        v->z = q->out.z;
-        v->u = q->u + scroll;
-        v->v = q->v;
-        v->color = q->color;
-        v->offset_color = q->offset;
-        prefetch(v);
-        v++;
-        q++;
+        if (j == corner - 1)
+            vertex->command = SC_TA_VERTEX_END;
+        vertex->x = point->out.x;
+        vertex->y = point->out.y;
+        vertex->z = point->out.z;
+        vertex->u = point->u + scroll;
+        vertex->v = point->v;
+        vertex->color = point->color;
+        vertex->offset_color = point->offset;
+        prefetch(vertex);
+        vertex++;
+        point++;
     }
-    page = 0xFC000000;
+    page = QUEUE_AREA;
     page &= *address;
-    page |= (unsigned int)v & 0x3FFFFFF;
+    page |= (unsigned int)vertex & QUEUE_OFFSET;
     *address = page;
 }
 
+/* Starts the "evil" scene, which runs for 386 frames, and gives the 27 pieces of its model random heights and
+ * speeds. */
 void opening_init_evil_scene(void)
 {
     SceneState *s = &g_opening_state;
-    Fighter *p = &g_fighters[SEL.fighter];
-    Task *t;
-    StageWork *w;
+    Fighter *fighter = &g_fighters[SEL.fighter];
+    Task *task;
+    StageWork *work;
     Leaf *leaf;
     int i;
 
-    p->px = 0.0f;
-    p->py = 0.0f;
-    p->pz = 0.0f;
-    p->rx = 0.0f;
-    p->ry = 0.0f;
-    p->rz = 0.0f;
+    fighter->px = 0.0f;
+    fighter->py = 0.0f;
+    fighter->pz = 0.0f;
+    fighter->rx = 0.0f;
+    fighter->ry = 0.0f;
+    fighter->rz = 0.0f;
     camera_start_track(58);
-    t = task_create(0, 1, opening_update_evil_scene, g_opening_evil_scene_task_name);
-    w = (StageWork *)(t + 1);
-    t->wait = 386;
-    t->state = 2;
-    t->param = s->cur;
-    t->frames = 0;
-    w->fighter = SEL.fighter;
-    w->sel = s->cur;
+    task = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_evil_scene,
+                       g_opening_evil_scene_task_name);
+    work = (StageWork *)(task + 1);
+    task->wait = EVIL_SCENE_WAIT;
+    task->state = SC_TASK_RUNS_FOR_TIME;
+    task->param = s->cur;
+    task->frames = 0;
+    work->fighter = SEL.fighter;
+    work->sel = s->cur;
     SEL.frame = 0;
-    opening_claim_scene_side(w->sel);
+    opening_claim_scene_side(work->sel);
     if (0) /* SHC regalloc barrier */
         s++;
-    w->ang.x = 0.0f;
-    w->ang.y = 0.0f;
-    w->ang.z = 0.0f;
-    w->pos.x = 0.0f;
-    w->pos.y = 0.0f;
-    w->pos.z = 0.0f;
-    w->scale.x = 1.0f;
-    w->scale.y = 1.0f;
-    w->scale.z = 1.0f;
-    w->unk_14 = w->unk_18 = w->unk_1C = 0.0f;
-    fade_start(1, 10);
+    work->ang.x = 0.0f;
+    work->ang.y = 0.0f;
+    work->ang.z = 0.0f;
+    work->pos.x = 0.0f;
+    work->pos.y = 0.0f;
+    work->pos.z = 0.0f;
+    work->scale.x = 1.0f;
+    work->scale.y = 1.0f;
+    work->scale.z = 1.0f;
+    work->unk_14 = work->unk_18 = work->unk_1C = 0.0f;
+    fade_start(SC_FADE_CLAMP_FROM_BLACK, 10);
     opening_reset_evil_ring();
     s->unk_0920 = 1.0f;
-    for (i = 0; i < 27; i++) {
+    /* The pieces; the later half rises faster. */
+    for (i = 0; i < PIECE_COUNT; i++) {
         g_evil_scene_pieces[i].pos.y = 0.0f;
         g_evil_scene_pieces[i].pos.x = 0.0f;
         g_evil_scene_pieces[i].pos.z = 0.0f;
@@ -310,47 +353,51 @@ void opening_init_evil_scene(void)
         g_evil_scene_pieces[i].grow.y = rand_lfsr_unit() * 0.005f + 0.005f;
         g_evil_scene_pieces[i].grow.z = 0.0f;
     }
-    for (i = 0; i < 14; i++) {
+    for (i = 0; i < LARGE_PIECES; i++) {
         g_evil_scene_pieces[i].vel.y = rand_lfsr_unit() * 0.25f;
         g_evil_scene_pieces[i].vel.x = 0.0f;
         g_evil_scene_pieces[i].vel.z = 0.0f;
     }
-    for (i = 14; i < 27; i++) {
+    for (i = LARGE_PIECES; i < PIECE_COUNT; i++) {
         g_evil_scene_pieces[i].vel.y = rand_lfsr_unit() * 0.45f + 0.05f;
         g_evil_scene_pieces[i].vel.x = 0.0f;
         g_evil_scene_pieces[i].vel.z = 0.0f;
     }
 }
 
+/* Runs the "evil" scene: a column grows out of the ground until frame 248, with pieces that rise round it, and
+ * from frame 190 the ring spreads. It ends in white. */
 void opening_update_evil_scene(void)
 {
-    SceneState *s = &g_opening_state;
-    Task *t = g_task_current;
-    StageWork *w = (StageWork *)g_task_current_work;
-    int sel = w->sel;
-    int frame = s->slot[sel].frame;
-    Fighter *p = &g_fighters[w->fighter];
-    Task *n;
-    SceneCamera *v;
+    SceneState *state = &g_opening_state;
+    Task *task = g_task_current;
+    StageWork *work = (StageWork *)g_task_current_work;
+    int sel = work->sel;
+    int frame = state->slot[sel].frame;
+    Fighter *fighter = &g_fighters[work->fighter];
+    Task *child;
+    SceneCamera *view;
     SceneModel *model;
     Vec3 *ang;
-    Vec3 *pos;
+    Vec3 *position;
     Vec3 *scale;
-    Mtx *m;
+    Mtx *matrix;
     Leaf *leaf;
-    Leaf *q;
+    Leaf *piece;
     Leaf *end;
     int i;
 
     if (frame == 0) {
         g_evil_scene_rise_speed = 0.01f;
-        n = task_create(0, 1, opening_spawn_clouds_task, g_opening_cloud_spawner_task_name);
-        n->frames = 0;
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_spawn_clouds_task,
+                            g_opening_cloud_spawner_task_name);
+        child->frames = 0;
     }
     opening_draw_evil_background(frame);
-    scale = &w->scale;
-    if (frame < 248) {
-        s->unk_0920 += g_evil_scene_rise_speed;
+    /* The column gets taller and thinner. */
+    scale = &work->scale;
+    if (frame < EVIL_RISE_END) {
+        state->unk_0920 += g_evil_scene_rise_speed;
         g_evil_scene_rise_speed += 0.00048f;
         scale->x -= 0.002f;
         scale->z -= 0.002f;
@@ -360,102 +407,105 @@ void opening_update_evil_scene(void)
     }
     if (frame == 2)
         opening_start_vibration(242, -2, 30);
-    if (frame == 248)
+    if (frame == EVIL_RISE_END)
         opening_start_vibration(130, 7, 30);
     if (frame == 25)
         midi_play_event(11);
     if (frame > 10) {
-        v = &g_render_state;
-        ang = &w->ang;
-        pos = &w->pos;
-        scale = &w->scale;
-        model = s->model[1];
-        m = model->mtx;
+        view = &g_render_state;
+        ang = &work->ang;
+        position = &work->pos;
+        scale = &work->scale;
+        model = state->model[1];
+        matrix = model->mtx;
         if (0) /* SHC regalloc barrier */
-            p = t;
-        math_mtx_rot_zyx(m, ang->x, ang->y, ang->z);
-        m->m30 = pos->x;
-        m->m31 = pos->y;
-        m->m32 = pos->z;
-        m->m03 = scale->x;
-        m->m13 = s->unk_0920;
-        m->m23 = scale->z;
-        m->m33 = 1.0f;
+            fighter = task;
+        math_mtx_rot_zyx(matrix, ang->x, ang->y, ang->z);
+        matrix->m30 = position->x;
+        matrix->m31 = position->y;
+        matrix->m32 = position->z;
+        matrix->m03 = scale->x;
+        matrix->m13 = state->unk_0920;
+        matrix->m23 = scale->z;
+        matrix->m33 = 1.0f;
+        /* The pieces, one matrix each. */
         leaf = g_evil_scene_pieces;
-        m = model->mtx + 2;
-        for (q = leaf + 2; q < leaf + 27; q++, m++) {
-            math_mtx_rot_zyx(m, 0.0f, 0.0f, 0.0f);
-            m->m30 = pos->x;
-            m->m31 = q->pos.y;
-            m->m32 = pos->z;
-            m->m03 = 1.0f;
-            m->m13 = q->scale.y;
-            m->m23 = 1.0f;
-            m->m33 = 1.0f;
-            q->scale.y += q->grow.y;
-            q->pos.y += q->vel.y;
-            q->step.y += 0.002f;
+        matrix = model->mtx + 2;
+        for (piece = leaf + 2; piece < leaf + PIECE_COUNT; piece++, matrix++) {
+            math_mtx_rot_zyx(matrix, 0.0f, 0.0f, 0.0f);
+            matrix->m30 = position->x;
+            matrix->m31 = piece->pos.y;
+            matrix->m32 = position->z;
+            matrix->m03 = 1.0f;
+            matrix->m13 = piece->scale.y;
+            matrix->m23 = 1.0f;
+            matrix->m33 = 1.0f;
+            piece->scale.y += piece->grow.y;
+            piece->pos.y += piece->vel.y;
+            piece->step.y += 0.002f;
         }
-        model_draw_shape(model, &v->view[1]);
-        model = s->model[0];
-        m = model->mtx;
-        for (i = 0; i < 2; m++, i++) {
-            math_mtx_rot_zyx(m, 0.0f, 0.0f, 0.0f);
-            m->m30 = m->m31 = m->m32 = 0.0f;
-            m->m03 = 1.0f;
-            m->m13 = 1.0f;
-            m->m23 = 1.0f;
-            m->m33 = 1.0f;
+        model_draw_shape(model, &view->view[1]);
+        /* The ground. */
+        model = state->model[0];
+        matrix = model->mtx;
+        for (i = 0; i < 2; matrix++, i++) {
+            math_mtx_rot_zyx(matrix, 0.0f, 0.0f, 0.0f);
+            matrix->m30 = matrix->m31 = matrix->m32 = 0.0f;
+            matrix->m03 = 1.0f;
+            matrix->m13 = 1.0f;
+            matrix->m23 = 1.0f;
+            matrix->m33 = 1.0f;
         }
-        model_draw_shape(model, &v->view[1]);
+        model_draw_shape(model, &view->view[1]);
     }
     if (frame > 190)
         opening_draw_evil_ring();
-    if (t->param != s->cur)
-        task_destroy(t, 1);
-    if (s->stop_requested) {
-        s->stop_requested = 0;
-        task_destroy(t, 1);
+    /* The movie went on to another scene, or was stopped. */
+    if (task->param != state->cur)
+        task_destroy(task, SC_TASK_END_TREE);
+    if (state->stop_requested) {
+        state->stop_requested = 0;
+        task_destroy(task, SC_TASK_END_TREE);
     }
-    if (frame > 1 && frame < 355) {
-        p->character = 1;
-        g_camera_state.mode = 22;
-        camera_play_track(p, (float)frame + 1.0f);
+    if (frame > 1 && frame < EVIL_SCENE_END) {
+        fighter->character = SC_CHAR_MITSURUGI;
+        g_camera_state.mode = SC_CAM_WIDE_LIMIT;
+        camera_play_track(fighter, (float)frame + 1.0f);
     }
     if (0) /* SHC regalloc barrier */
-        g_camera_state.mode = 7;
-    t->frames++;
-    s->slot[sel].frame++;
+        g_camera_state.mode = SC_CAM_FOLLOW_2P;
+    task->frames++;
+    state->slot[sel].frame++;
     if (frame == 351)
-        fade_start(8, 30);
+        fade_start(SC_FADE_TO_WHITE, 30);
 }
 
-void opening_set_inferno_model_pose(int n)
+void opening_set_inferno_model_pose(int pose)
 {
-    Panel *p;
+    Panel *panel;
     int i;
 
-    if (n < 0 || n > 1)
+    if (pose < 0 || pose > 1)
         return;
-    for (i = 0; i < 6; i++) {
-        g_inferno_scene_models[i].cur.x = g_opening_inferno_model_positions[i][n].x / 10.0f;
-        g_inferno_scene_models[i].cur.y = g_opening_inferno_model_positions[i][n].y / 10.0f;
-        g_inferno_scene_models[i].cur.z = g_opening_inferno_model_positions[i][n].z / 10.0f;
+    for (i = 0; i < MODEL_COUNT; i++) {
+        g_inferno_scene_models[i].cur.x = g_opening_inferno_model_positions[i][pose].x / 10.0f;
+        g_inferno_scene_models[i].cur.y = g_opening_inferno_model_positions[i][pose].y / 10.0f;
+        g_inferno_scene_models[i].cur.z = g_opening_inferno_model_positions[i][pose].z / 10.0f;
     }
-    for (i = 0; i < 6; i++) {
-        g_inferno_scene_models[i].rot.x = g_opening_inferno_model_angles[i][n].x / 360.0f;
-        g_inferno_scene_models[i].rot.y = g_opening_inferno_model_angles[i][n].y / 360.0f;
-        g_inferno_scene_models[i].rot.z = g_opening_inferno_model_angles[i][n].z / 360.0f;
+    for (i = 0; i < MODEL_COUNT; i++) {
+        g_inferno_scene_models[i].rot.x = g_opening_inferno_model_angles[i][pose].x / 360.0f;
+        g_inferno_scene_models[i].rot.y = g_opening_inferno_model_angles[i][pose].y / 360.0f;
+        g_inferno_scene_models[i].rot.z = g_opening_inferno_model_angles[i][pose].z / 360.0f;
     }
 }
 
 void opening_reset_inferno_first_model(void)
 {
-    Panel *s = g_inferno_scene_models;
+    Panel *panel = g_inferno_scene_models;
 
-    s->cur.x = s->start.x;
-    s->cur.y = s->start.y;
-    s->cur.z = s->start.z;
+    panel->cur.x = panel->start.x;
+    panel->cur.y = panel->start.y;
+    panel->cur.z = panel->start.z;
 }
 
 typedef struct {
@@ -481,7 +531,9 @@ typedef struct {
     int unk_04;
     int sel;
     char pad_0C[0x24 - 0x0C];
-    struct { int a[6]; } unk_24;
+    struct {
+        int a[6];
+    } unk_24;
 } RunWork;
 
 extern char g_opening_fire_scene_task_name[];
@@ -491,169 +543,174 @@ extern int archive_get_entry(int file, int index);
 extern void effect_load_boss_textures(Fighter *p, int a, char *b);
 extern void effect_pool_init(void);
 
+/* Draws a black square of half a metre on the ground at x, z. */
 void opening_draw_ground_quad(float x, float z)
 {
     register unsigned int page;
-    Vec4 *p;
-    GroundQuad *w;
+    Vec4 *corner;
+    GroundQuad *quad;
     GroundQuad work;
-    Mtx mtx;
+    Mtx view_world;
     Vec4 out[4];
     unsigned int i;
-    unsigned int col;
-    float h;
+    unsigned int color;
+    float half;
     unsigned int *head;
     unsigned int *address;
-    Mtx *m;
-    Vertex *v;
+    Mtx *world;
+    Vertex *vertex;
 
-    w = &work;
-    m = &w->m;
-    h = 0.25f;
-    w->v[0].x = -0.25f;
-    w->v[0].y = 0.0f;
-    w->v[0].z = -0.25f;
-    w->v[0].w = 1.0f;
-    w->v[1].x = h;
-    w->v[1].y = 0.0f;
-    w->v[1].z = -0.25f;
-    w->v[1].w = 1.0f;
-    w->v[2].x = -0.25f;
-    w->v[2].y = 0.0f;
-    w->v[2].z = h;
-    w->v[2].w = 1.0f;
-    w->v[3].x = h;
-    w->v[3].y = 0.0f;
-    w->v[3].z = h;
-    w->v[3].w = 1.0f;
-    w->y = 0.0f;
-    w->x = x;
-    w->z = z;
-    w->rot_z = 0.0f;
-    w->rot_y = 0.0f;
-    w->rot_x = 0.0f;
-    math_mtx_rot_zyx(m, 0.0f, 0.0f, 0.0f);
-    m->m30 = w->x;
-    m->m31 = w->y;
-    m->m32 = w->z;
-    math_mtx_mul(&mtx, &g_view_matrix, m);
-    ld_ext(&mtx);
+    quad = &work;
+    world = &quad->m;
+    half = 0.25f;
+    /* The square, moved to its place and projected. */
+    quad->v[0].x = -0.25f;
+    quad->v[0].y = 0.0f;
+    quad->v[0].z = -0.25f;
+    quad->v[0].w = 1.0f;
+    quad->v[1].x = half;
+    quad->v[1].y = 0.0f;
+    quad->v[1].z = -0.25f;
+    quad->v[1].w = 1.0f;
+    quad->v[2].x = -0.25f;
+    quad->v[2].y = 0.0f;
+    quad->v[2].z = half;
+    quad->v[2].w = 1.0f;
+    quad->v[3].x = half;
+    quad->v[3].y = 0.0f;
+    quad->v[3].z = half;
+    quad->v[3].w = 1.0f;
+    quad->y = 0.0f;
+    quad->x = x;
+    quad->z = z;
+    quad->rot_z = 0.0f;
+    quad->rot_y = 0.0f;
+    quad->rot_x = 0.0f;
+    math_mtx_rot_zyx(world, 0.0f, 0.0f, 0.0f);
+    world->m30 = quad->x;
+    world->m31 = quad->y;
+    world->m32 = quad->z;
+    math_mtx_mul(&view_world, &g_view_matrix, world);
+    ld_ext(&view_world);
     if (0) /* SHC regalloc barrier */
         stage_light_set(0);
     for (i = 0; i < 4; i++)
-        render_project_to_screen(&w->v[i], &out[i]);
+        render_project_to_screen(&quad->v[i], &out[i]);
     if (0) /* SHC regalloc barrier */
         stage_light_set(0);
     address = (unsigned int *)g_vertex_buffer_desc;
-    *(unsigned int *)0xFF000038 = *(unsigned int *)0xFF00003C = *address >> 24;
-    head = (unsigned int *)((*address & 0x3FFFFFF) | 0xE0000000);
-    head[0] = 0x80880002;
+    /* Write through the store queue at the end of the vertex buffer. */
+    QACR0 = QACR1 = *address >> 24;
+    head = (unsigned int *)((*address & QUEUE_OFFSET) | STORE_QUEUE);
+    head[0] = SC_PCW_COLOR_STRIP;
     head[1] = 0x88800000;
     head[2] = 0x209000C0;
     head[3] = 0;
     prefetch(head);
     head += 8;
-    v = (Vertex *)head;
-    v[0].command = v[1].command = 0xE0000000;
-    p = &out[0];
-    v->x = p->x;
-    v->y = p->y;
-    v->z = p->z;
-    col = 0xFF000000;
+    vertex = (Vertex *)head;
+    vertex[0].command = vertex[1].command = SC_TA_VERTEX;
+    corner = &out[0];
+    vertex->x = corner->x;
+    vertex->y = corner->y;
+    vertex->z = corner->z;
+    color = SC_COLOR_BLACK;
     if (0) /* SHC regalloc barrier */
-        col++;
-    v->color = col;
-    prefetch(v);
-    p = &out[1];
-    v++;
-    v->x = p->x;
-    v->y = p->y;
-    v->z = p->z;
-    v->color = col;
-    prefetch(v);
-    p = &out[2];
-    v++;
-    v->x = p->x;
-    v->y = p->y;
-    v->z = p->z;
-    v->color = col;
-    prefetch(v);
-    v++;
-    v->command = 0xF0000000;
-    p = &out[3];
-    v->x = p->x;
-    v->y = p->y;
-    v->z = p->z;
-    v->color = col;
-    prefetch(v);
-    v++;
-    col <<= 2;
-    page = col & *address;
-    page |= (unsigned int)v & 0x3FFFFFF;
+        color++;
+    vertex->color = color;
+    prefetch(vertex);
+    corner = &out[1];
+    vertex++;
+    vertex->x = corner->x;
+    vertex->y = corner->y;
+    vertex->z = corner->z;
+    vertex->color = color;
+    prefetch(vertex);
+    corner = &out[2];
+    vertex++;
+    vertex->x = corner->x;
+    vertex->y = corner->y;
+    vertex->z = corner->z;
+    vertex->color = color;
+    prefetch(vertex);
+    vertex++;
+    vertex->command = SC_TA_VERTEX_END;
+    corner = &out[3];
+    vertex->x = corner->x;
+    vertex->y = corner->y;
+    vertex->z = corner->z;
+    vertex->color = color;
+    prefetch(vertex);
+    vertex++;
+    color <<= 2;
+    page = color & *address;
+    page |= (unsigned int)vertex & QUEUE_OFFSET;
     *address = page;
 }
 
-void opening_update_inferno_light(int n)
+void opening_update_inferno_light(int frame)
 {
-    StageLightKeys *s;
+    StageLightKeys *keys;
 
-    if (n > 199)
-        n = 199;
-    s = &g_opening_inferno_light;
-    if (n < 45) {
-        s->key0_saturation += 22;
-        s->key0_hue -= 11;
-        s->key10_value += 82;
+    if (frame > LIGHT_LAST_FRAME)
+        frame = LIGHT_LAST_FRAME;
+    keys = &g_opening_inferno_light;
+    if (frame < LIGHT_RISE_FRAMES) {
+        keys->key0_saturation += 22;
+        keys->key0_hue -= 11;
+        keys->key10_value += 82;
     }
-    if (n > 45)
-        s->key10_value += 41;
-    stage_light_set(s);
+    if (frame > LIGHT_RISE_FRAMES)
+        keys->key10_value += 41;
+    stage_light_set(keys);
     stage_light_update(g_stage_light_sets);
 }
 
 void opening_reset_inferno_light(void)
 {
-    StageLightKeys *s = &g_opening_inferno_light;
+    StageLightKeys *keys = &g_opening_inferno_light;
 
-    s->key0_hue = 967;
-    s->key0_saturation = 3584;
-    s->key1_hue = 114;
-    s->key1_saturation = 3584;
-    s->key10_value = 0;
+    keys->key0_hue = 967;
+    keys->key0_saturation = 3584;
+    keys->key1_hue = 114;
+    keys->key1_saturation = 3584;
+    keys->key10_value = 0;
 }
 
 void opening_init_inferno_scene(void)
 {
-    SceneState *s = &g_opening_state;
-    SceneArc *a = &s->human_files;
-    int side = s->slot[s->cur].fighter;
-    Fighter *p = &g_fighters[side];
-    Task *t;
+    SceneState *scene = &g_opening_state;
+    SceneArc *arc = &scene->human_files;
+    int side = scene->slot[scene->cur].fighter;
+    Fighter *fighter = &g_fighters[side];
+    Task *task;
     RunWork *w;
     int i;
 
-    p->px = p->py = p->pz = 0.0f;
-    p->rx = p->ry = p->rz = 0.0f;
+    fighter->px = fighter->py = fighter->pz = 0.0f;
+    fighter->rx = fighter->ry = fighter->rz = 0.0f;
     camera_reset();
     camera_start_track(59);
-    t = task_create(0, 1, opening_update_inferno_scene, g_opening_fire_scene_task_name);
-    w = (RunWork *)(t + 1);
-    t->wait = 701;
-    t->state = 2;
-    t->param = s->cur;
-    t->frames = 0;
-    w->fighter = s->slot[s->cur].fighter;
-    w->sel = s->cur;
-    s->slot[s->cur].frame = 0;
+    task = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_inferno_scene,
+                       g_opening_fire_scene_task_name);
+    w = (RunWork *)(task + 1);
+    task->wait = INFERNO_SCENE_WAIT;
+    task->state = SC_TASK_RUNS_FOR_TIME;
+    task->param = scene->cur;
+    task->frames = 0;
+    w->fighter = scene->slot[scene->cur].fighter;
+    w->sel = scene->cur;
+    scene->slot[scene->cur].frame = 0;
     opening_claim_scene_side(w->sel);
-    for (i = 0; i < 6 * sizeof(int); i += sizeof(int))
+    for (i = 0; i < MODEL_COUNT * sizeof(int); i += sizeof(int))
         *(int *)((char *)&w->unk_24 + i) = 0;
-    fade_start(0, 0);
-    g_effect_pool = s->image_buffers[side];
-    p->character = 19;
-    p->active = 1;
-    p->costume = 2;
-    effect_load_boss_textures(p, archive_get_entry((int)a->archive, 5), s->image_buffers[1 - side]);
+    fade_start(SC_FADE_NONE, 0);
+    g_effect_pool = scene->image_buffers[side];
+    fighter->character = SC_CHAR_INFERNO;
+    fighter->active = 1;
+    fighter->costume = SC_COSTUME_EXTRA;
+    effect_load_boss_textures(fighter, archive_get_entry((int)arc->archive, 5),
+                              scene->image_buffers[1 - side]);
     effect_pool_init();
     opening_reset_inferno_light();
     wind_clear();
@@ -688,29 +745,32 @@ extern void title_logo_glow_start(float a, float b, float c, float d, float e, f
 extern int title_aurora_create(Texture *tex, int a, int b);
 extern void title_light_streaks_start(Vec3 *pos, int count, float size);
 
+/* Runs the last scene. Until frame 254 Inferno moves in a light that swells and fades, with an aurora and streaks;
+ * from 255 six models appear one after the other, each with a sound; from 378 the title logo stands before a glow
+ * until the picture goes black. */
 void opening_update_inferno_scene(void)
 {
-    SceneState *s = &g_opening_state;
-    Task *t = g_task_current;
-    StageWork *w = (StageWork *)g_task_current_work;
-    int frame = ((SceneSlot *)((char *)s + 1180))[w->sel].frame;
-    int sel = w->sel;
-    Fighter *p = &g_fighters[w->fighter];
+    SceneState *state = &g_opening_state;
+    Task *task = g_task_current;
+    StageWork *work = (StageWork *)g_task_current_work;
+    int frame = ((SceneSlot *)((char *)state + 1180))[work->sel].frame;
+    int sel = work->sel;
+    Fighter *fighter = &g_fighters[work->fighter];
     float top = 1.6f;
     CameraState *cam = &g_camera_state;
-    Task *n;
-    SceneCamera *v;
+    Task *child;
+    SceneCamera *view;
     SceneModel *model;
-    Mtx *m;
-    float f;
+    Mtx *matrix;
+    float time;
     int i;
     unsigned int j;
-    Vec3 *pos;
+    Vec3 *position;
     Vec3 *rot;
     System *sys;
 
     if (frame == 391) {
-        cam->mode = 22;
+        cam->mode = SC_CAM_WIDE_LIMIT;
         cam->distance = top;
         cam->pitch = 0.0f;
         cam->yaw = 0.0f;
@@ -718,43 +778,46 @@ void opening_update_inferno_scene(void)
         cam->target_x = 0.0f;
         cam->target_y = 0.0f;
         cam->target_z = 0.0f;
-        n = task_create(0, 1, opening_spawn_light_rays_task, g_opening_light_ray_spawner_task_name);
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_spawn_light_rays_task,
+                            g_opening_light_ray_spawner_task_name);
         if (0) { /* SHC regalloc barrier */
-            t->frames = 0;
+            task->frames = 0;
             return;
         }
-        n->param = 0;
-        n->frames = 0;
+        child->param = 0;
+        child->frames = 0;
     } else if (0) /* SHC regalloc barrier */
-        task_destroy(t, 0);
-    if (f = frame, frame >= 255 && frame < 378) {
-        v = &g_render_state;
-        if (frame == 255)
-            t->frames = 0;
-        if (frame == 255)
+        task_destroy(task, SC_TASK_END);
+    /* The six models. */
+    if (time = frame, frame >= POSE_END && frame < FLIGHT_END) {
+        view = &g_render_state;
+        if (frame == POSE_END)
+            task->frames = 0;
+        if (frame == POSE_END)
             opening_set_inferno_model_pose(0);
         else
             opening_set_inferno_model_pose(1);
-        for (i = 0; i < 6; i++) {
+        for (i = 0; i < MODEL_COUNT; i++) {
             if (g_opening_inferno_cue_frames[i] < frame) {
-                model = s->model[i + 1];
-                pos = &g_inferno_scene_models[i].cur;
+                model = state->model[i + 1];
+                position = &g_inferno_scene_models[i].cur;
                 rot = &g_inferno_scene_models[i].rot;
-                m = model->mtx;
-                for (j = 0; j < s->nmtx[i + 1]; j++, m++) {
-                    math_mtx_rot_zyx(m, rot->x, rot->y, rot->z);
-                    m->m30 = pos->x;
-                    m->m31 = pos->y;
-                    m->m32 = pos->z;
-                    m->m03 = m->m13 = m->m23 = 1.0f;
-                    m->m33 = 1.0f;
+                matrix = model->mtx;
+                for (j = 0; j < state->nmtx[i + 1]; j++, matrix++) {
+                    math_mtx_rot_zyx(matrix, rot->x, rot->y, rot->z);
+                    matrix->m30 = position->x;
+                    matrix->m31 = position->y;
+                    matrix->m32 = position->z;
+                    matrix->m03 = matrix->m13 = matrix->m23 = 1.0f;
+                    matrix->m33 = 1.0f;
                 }
-                model_draw_shape(model, &v->view[1]);
+                model_draw_shape(model, &view->view[1]);
             }
         }
         camera_start_track(80);
-        camera_play_track(p, f - 255.0f);
+        camera_play_track(fighter, time - (float)POSE_END);
     }
+    /* Sound and vibration when each one appears. */
     if (g_opening_inferno_cue_frames[0] == frame)
         midi_play_event(13);
     if (g_opening_inferno_cue_frames[1] == frame)
@@ -775,8 +838,9 @@ void opening_update_inferno_scene(void)
         opening_start_vibration(30, -6, 9);
     if (frame == 258)
         midi_play_event(9);
-    if (frame == 378) {
-        cam->mode = 22;
+    /* The title logo. */
+    if (frame == FLIGHT_END) {
+        cam->mode = SC_CAM_WIDE_LIMIT;
         cam->distance = 0.2f;
         cam->pitch = 0.0f;
         cam->yaw = 0.0f;
@@ -788,71 +852,78 @@ void opening_update_inferno_scene(void)
         midi_play_event(10);
         opening_update_inferno_light(0);
     }
-    if (frame == 379)
-        fade_start(7, 22);
-    if (frame == 379)
+    if (frame == FLIGHT_END + 1)
+        fade_start(SC_FADE_FROM_WHITE, 22);
+    if (frame == FLIGHT_END + 1)
         title_logo_glow_start(0.0f, 0.0f, -4.5f, 4.0f, 10.0f, 140.0f);
-    if (frame >= 379) {
-        v = &g_render_state;
-        model = s->model[0];
-        if (0) ; /* SHC regalloc barrier */
-        m = model->mtx;
-        for (j = 0; j < s->nmtx[0]; j++, m++) {
-            math_mtx_rot_zyx(m, 0.185f, 0.01f, 0.0f);
-            m->m30 = m->m31 = m->m32 = 0.0f;
-            m->m03 = m->m13 = m->m23 = 1.0f;
-            m->m33 = 1.0f;
+    if (frame >= FLIGHT_END + 1) {
+        view = &g_render_state;
+        model = state->model[0];
+        if (0)
+            ; /* SHC regalloc barrier */
+        matrix = model->mtx;
+        for (j = 0; j < state->nmtx[0]; j++, matrix++) {
+            math_mtx_rot_zyx(matrix, 0.185f, 0.01f, 0.0f);
+            matrix->m30 = matrix->m31 = matrix->m32 = 0.0f;
+            matrix->m03 = matrix->m13 = matrix->m23 = 1.0f;
+            matrix->m33 = 1.0f;
         }
-        model_draw_shape(model, &v->view[1]);
+        model_draw_shape(model, &view->view[1]);
         if (cam->distance < top)
             cam->distance += 0.1f;
         else
             cam->distance = top;
-        if (frame >= 396)
-            opening_update_inferno_light(frame - 396);
+        if (frame >= LIGHT_START)
+            opening_update_inferno_light(frame - LIGHT_START);
     }
     if (frame == 383)
         opening_start_vibration(88, 4, 16);
-    if (frame == 578)
-        fade_start(6, 48);
-    if (t->param != s->cur)
-        task_destroy(t, 1);
-    if (s->stop_requested) {
-        s->stop_requested = 0;
-        task_destroy(t, 1);
+    if (frame == SCENE_FADE)
+        fade_start(SC_FADE_TO_BLACK, 48);
+    /* The movie went on to another scene, or was stopped. */
+    if (task->param != state->cur)
+        task_destroy(task, SC_TASK_END_TREE);
+    if (state->stop_requested) {
+        state->stop_requested = 0;
+        task_destroy(task, SC_TASK_END_TREE);
     }
-    t->frames++;
+    task->frames++;
     sys = &g_system;
-    if (frame > 0 && frame < 255) {
+    /* Inferno; the two later pairs of brightness settings replace the first ones. */
+    if (frame > 0 && frame < POSE_END) {
         sys->effects_on = 1;
-        opening_pose_fighter(p, (char *)45, 2, frame + 1, 1);
+        opening_pose_fighter(fighter, (char *)45, 2, frame + 1, 1);
         if (0) /* SHC regalloc barrier */
-            sys->scene_brightness = 1.1f;
+            sys->scene_brightness = SCENE_BRIGHTNESS;
         if (frame >= 1 && frame <= 24)
-            sys->scene_brightness = math_sin_turns(f / 96.0f) * 1.1f;
+            sys->scene_brightness = math_sin_turns(time / 96.0f) * SCENE_BRIGHTNESS;
         if (frame > 24)
-            sys->scene_brightness = math_sin_turns((f - 24.0f) / 920.0f + 0.25f) * 1.1f;
-        if (frame >= 1 && f <= 60.0f)
-            sys->scene_brightness = math_sin_turns(f / 240.0f) * 1.1f;
-        if (f > 60.0f)
-            sys->scene_brightness = math_sin_turns((f - 60.0f) / 776.0f + 0.25f) * 1.1f;
+            sys->scene_brightness =
+                math_sin_turns((time - 24.0f) / 920.0f + 0.25f) * SCENE_BRIGHTNESS;
+        if (frame >= 1 && time <= 60.0f)
+            sys->scene_brightness = math_sin_turns(time / 240.0f) * SCENE_BRIGHTNESS;
+        if (time > 60.0f)
+            sys->scene_brightness =
+                math_sin_turns((time - 60.0f) / 776.0f + 0.25f) * SCENE_BRIGHTNESS;
         sys->light_level = 1.0f;
         if (frame == 5)
-            s->work_top = title_aurora_create(&g_texture_table[s->tex[1]], s->work_top, 251);
+            state->work_top =
+                title_aurora_create(&g_texture_table[state->tex[1]], state->work_top, 251);
         if (frame == 20) {
-            title_light_streaks_start(&g_fighter_model_bones[p->side].pose->bone4_pos, 50, 180.0f);
+            title_light_streaks_start(&g_fighter_model_bones[fighter->side].pose->bone4_pos, 50,
+                                      180.0f);
             if (0) /* SHC regalloc barrier */
                 debug_log_stub(0);
             if (0) /* SHC regalloc barrier */
-                f = 0.01f;
+                time = 0.01f;
         }
-        p->active = 1;
-        cam->mode = 22;
+        fighter->active = 1;
+        cam->mode = SC_CAM_WIDE_LIMIT;
         cam->max_distance = 3000.0f;
-        camera_play_track(p, (float)(unsigned int)t->frames + 1.0f);
+        camera_play_track(fighter, (float)(unsigned int)task->frames + 1.0f);
     } else {
         sys->effects_on = 0;
-        p->active = 0;
+        fighter->active = 0;
     }
-    s->slot[sel].frame++;
+    state->slot[sel].frame++;
 }

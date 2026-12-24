@@ -15,7 +15,8 @@ extern void fighter_ringout_reset(GameObject *obj);
 void fighter_reset_move_queue(GameObject *obj)
 {
     obj->start_frame = obj->order_count = obj->motion_status = obj->next_move_delay = 0;
-    obj->next_move = obj->next_move_on_counter = obj->next_move_on_hit = obj->next_move_on_guard = -1;
+    obj->next_move = obj->next_move_on_counter = obj->next_move_on_hit = obj->next_move_on_guard =
+        -1;
     obj->pose_blend = 0.0f;
     pose_clear_limb_goals(obj);
     weapon_set_visible_parts(obj, -1);

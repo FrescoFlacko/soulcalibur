@@ -1,6 +1,8 @@
 # SoulCalibur (USA, Dreamcast)
 
-A clean-room, byte-matching decompilation of *SoulCalibur* for the Sega Dreamcast (`T-1401N`, V1.000, 1999-07-30).
+A byte-matching decompilation of *SoulCalibur* for the Sega Dreamcast (`T-1401N`, V1.000, 1999-07-30): C code that the original compiler turns back into the original program.
+
+**New to the code? Start with [ENGINE.md](ENGINE.md)**, a guide to how the game is put together, and then see [Reading the code](#reading-the-code).
 
 **99.21% of all can-be-C functions (`3,774 / 3,804`) and 98.40% of all can-be-C bytes (`1,119,120 / 1,137,338 B`) rebuild `1ST_READ.BIN` byte for byte with Hitachi SHC 5.1r04 — including 99.01% of game functions (`2,404 / 2,428`) and 99.56% of SDK functions (`1,370 / 1,376`).**
 
@@ -28,7 +30,7 @@ Every byte of `1ST_READ.BIN`, by build input:
 | From your disc: data (`.rodata`, `.data`, tables, assets) | 2,507,336 | 68.14% |
 | **`1ST_READ.BIN`** (`0x8C010000`) | **3,679,460** | **100.00%** |
 
-- **100% named & organized:** **`3,928 / 3,928` (`100.00%`)** functions named (`0` `FUN_8c*`), **`0`** `data_8c*` globals in `src/`, all 927 C files organized into 13 game subsystems (`src/game/`) and 10 Katana SDK modules (`src/sdk/`), and all 22 shared game headers in `include/game/`.
+- **100% named & organized:** **`3,928 / 3,928` (`100.00%`)** functions named (`0` `FUN_8c*`), **`0`** `data_8c*` globals in `src/`, all 927 C files organized into 13 game subsystems (`src/game/`) and 10 Katana SDK modules (`src/sdk/`), and all 24 shared game headers in `include/game/`.
 - **Shift-relocatable & runtime verified:** `make shift` shifts `47,520` pointer words cleanly at `+0x20` and `+0x40` with `0` bad deltas ([docs/shift-relocatability.md](docs/shift-relocatability.md)); rebuilt disc verified across boot, menus, and full multi-round combat in Flycast v2.7 HLE ([docs/runtime-verification.md](docs/runtime-verification.md)).
 - **Modern open-source Dreamcast port:** All **927** C units compile and link cleanly with `sh-elf-gcc 16.2.0` + `binutils 2.47` + [SH4ZAM](https://github.com/gyrovorbis/sh4zam) (zero Hitachi tools), verified pixel-identical to retail across opening (`4,185/4,185` states, `20/20` frames) and seeded gameplay (`4,645/4,645` states, `32/32` frames) ([docs/dc-gcc-port.md](docs/dc-gcc-port.md)).
 - **No game code, data, or SDK files are included.** Supply your own USA disc (`1ST_READ.BIN` + `IP.BIN` / `.gdi`); `.gitignore` keeps all disc-derived pieces out of git.
@@ -88,13 +90,29 @@ make dc-check                                    # disc-free compile & link chec
 
 See [docs/dc-gcc-port.md](docs/dc-gcc-port.md) for packing, relocation, and verification details.
 
+## Reading the code
+
+- **Names for numbers** that several files share are in two headers. `include/game/sc_gameplay_defs.h` has everything
+  about the match: modes, rules, scenes, characters, stages, cameras, throws and hits. `include/game/sc_ui_defs.h`
+  includes it and adds the buttons, menus, windows, rankings, sounds and polygon lists. A few graphics and screen
+  values have a name in both; `sc_ui_defs.h` says which.
+- **Numbers that only one file needs** (sizes, speeds, colours, timings) are `#define`s in that `.c` file, at the top or
+  just above the function that uses them. Two files can use the same local name for different values.
+- **Long functions** start with a comment that says what they do, and have a short comment at each main step.
+- **`/* SHC regalloc barrier */`** marks lines that are not game logic (mostly `if (0) ...`). They produce no code: they
+  only steer the register choices of the original SHC 5.1 compiler, so that the output matches byte for byte. Skip
+  them when reading, and keep them when editing. The macros `SHC_KEEP` and `KEEP` are the same thing, as are locals
+  that are used only in such lines.
+- **`unk_...`** is a field whose meaning is not known; the number is its offset. Many files declare only the part of a
+  structure that they need, so the same structure (`Fighter` above all) appears in several shorter versions.
+
 ## Layout
 
 | Path | Description |
 |---|---|
 | `src/game/` | 588 game C units organized across 13 subsystems (`camera`, `combat`, `debug`, `effect`, `fighter`, `mode`, `opening`, `render`, `sound`, `stage`, `system`, `ui`, `weapon`) |
 | `src/sdk/` | 339 Katana SDK & C runtime C units across 10 modules (`bu`, `fm`, `gdfs`, `kamui1`, `kd`, `libc`, `ninja`, `pd`, `sd`, `shinobi`) |
-| `include/` | Platform headers (`machine.h`, `game_object.h`) and 22 shared game headers (`include/game/`) |
+| `include/` | Platform headers (`machine.h`, `game_object.h`) and 24 shared game headers (`include/game/`); `sc_gameplay_defs.h` and `sc_ui_defs.h` name the numbers |
 | `functions.txt`, `symbols.txt` | Complete 3,928-function inventory and 7,142-symbol map covering the full binary |
 | `regions.txt`, `sdk.txt`, `boundaries.txt` | Memory map, SDK ranges, and hand-verified function boundaries |
 | `tools/` | Build pipeline, splitter, shift-relocatability verifier, disc patcher, and matching gates |

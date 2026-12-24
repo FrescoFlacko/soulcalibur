@@ -1,5 +1,11 @@
 /* @unit 8c0e5fa0-8c0e6660 -round=zero -speed */
+/* Character select: the moving mesh in the background, lit by three lights. */
 #include "game/raw_access.h"
+#include "game/sc_ui_defs.h"
+
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
 
 typedef struct {
     float x, y, z, w;
@@ -36,19 +42,21 @@ typedef struct {
 extern SelectScene g_mode_work;
 extern void math_mtx_rot_zyx_inverse(float (*)[4], float, float, float);
 
+/* Turns, moves and projects the 40 by 40 vertices of the background mesh, and gives each a grey level from its
+ * distance and from the three lights. A vertex behind the camera goes to infinity. */
 void select_transform_background_mesh(Mesh *mesh)
 {
     Vec4 in;
-    float p[4];
-    Color c;
-    unsigned int inf;
-    float *pinf;
-    MeshVertex *v = mesh->v;
+    float view[4];
+    Color grey;
+    unsigned int infinity_bits;
+    float *infinity;
+    MeshVertex *vertex = mesh->v;
     int i;
     unsigned int j;
 
-    inf = 0x7F800000;
-    pinf = (float *)&inf;
+    infinity_bits = 0x7F800000;
+    infinity = (float *)&infinity_bits;
 
     math_mtx_rot_zyx_inverse(mesh->m, mesh->rx, mesh->ry, mesh->rz);
     mesh->m[3][0] = mesh->tx;
@@ -56,43 +64,43 @@ void select_transform_background_mesh(Mesh *mesh)
     mesh->m[3][2] = mesh->tz;
     ld_ext(mesh->m);
     in.w = 1.0f;
-    for (i = 0; i < 1600; i++, v++) {
-        ftrv((float *)v, p);
-        if (p[2] > 0.0f) {
-            float s, l;
+    for (i = 0; i < 1600; i++, vertex++) {
+        ftrv((float *)vertex, view);
+        if (view[2] > 0.0f) {
+            float scale, light;
 
-            v->sz = 1.0f / p[2];
-            s = v->sz * 756.0f;
-            v->sx = s * p[0] + 320.0f;
-            v->sy = s * p[1] + 240.0f;
-            l = (p[2] + -300.0f) / 800.0f;
+            vertex->sz = 1.0f / view[2];
+            scale = vertex->sz * 756.0f;
+            vertex->sx = scale * view[0] + 320.0f;
+            vertex->sy = scale * view[1] + 240.0f;
+            light = (view[2] + -300.0f) / 800.0f;
             for (j = 0; j < 3; j++) {
-                Light *t = &g_mode_work.lights[j];
-                float dx, dy, dz, d;
-                int k;
+                Light *lamp = &g_mode_work.lights[j];
+                float dx, dy, dz, dist_sq;
+                int level;
 
-                dx = (p[0] - t->x) * t->dx;
-                dy = (p[1] - t->y) * t->dy;
-                dz = (p[2] - t->z) * t->dz;
-                d = dx * dx + dy * dy + dz * dz;
-                l += t->power * 10000.0f / d;
-                if (l > 1.0f) {
-                    l = 1.0f;
+                dx = (view[0] - lamp->x) * lamp->dx;
+                dy = (view[1] - lamp->y) * lamp->dy;
+                dz = (view[2] - lamp->z) * lamp->dz;
+                dist_sq = dx * dx + dy * dy + dz * dz;
+                light += lamp->power * 10000.0f / dist_sq;
+                if (light > 1.0f) {
+                    light = 1.0f;
                 }
-                if (l < 0.0f) {
-                    l = 0.0f;
+                if (light < 0.0f) {
+                    light = 0.0f;
                 }
-                c.color = -1;
-                k = l * 255.0f;
-                c.c[2] = k;
-                c.c[1] = k;
-                c.c[0] = k;
-                v->color = c.color;
+                grey.color = -1;
+                level = light * SC_COLOR_MAX_F;
+                grey.c[2] = level;
+                grey.c[1] = level;
+                grey.c[0] = level;
+                vertex->color = grey.color;
             }
         } else {
-            v->sz = *pinf;
-            v->sx = *pinf;
-            v->sy = *pinf;
+            vertex->sz = *infinity;
+            vertex->sx = *infinity;
+            vertex->sy = *infinity;
         }
     }
 }
@@ -136,69 +144,78 @@ extern unsigned int *g_vertex_buffer_desc;
 extern int g_select_background_texture_id;
 extern Tex g_texture_table[];
 
-#define VTX(q, p) \
-    q->x = p->sx; q->y = p->sy; q->z = p->sz; \
-    q->u = p->u + t; q->v = p->v + t; q->color = p->color; prefetch(q)
+#define VTX(q, p)        \
+    q->x = p->sx;        \
+    q->y = p->sy;        \
+    q->z = p->sz;        \
+    q->u = p->u + t;     \
+    q->v = p->v + t;     \
+    q->color = p->color; \
+    prefetch(q)
 
-void select_draw_background_mesh(MeshVertex *m, float t)
+/* Draws the background mesh as 39 textured strips of 80 vertices, each between two rows of the mesh. t is not
+ * used. */
+void select_draw_background_mesh(MeshVertex *mesh, float t)
 {
-    TaVertex *q;
-    unsigned int *pos;
+    TaVertex *vertex;
+    unsigned int *write_place;
     int pad[1];
-    TaVertex **pq = &q;
-    unsigned int **pp = &pos;
+    TaVertex **vertex_link = &vertex;
+    unsigned int **place_link = &write_place;
     register unsigned int x;
-    TaVertex *l, *h;
+    TaVertex *last, *queue;
     MeshVertex *end;
-    MeshVertex *a, *b;
-    MeshVertex *n, *v;
-    Tex *tex;
+    MeshVertex *upper, *lower;
+    MeshVertex *next_row, *row;
+    Tex *texture;
     int i, k;
 
-    tex = &g_texture_table[g_select_background_texture_id];
-    pos = g_vertex_buffer_desc;
-    QACR0 = QACR1 = *pos >> 24;
-    h = (TaVertex *)((*pos & 0x3FFFFFF) | 0xE0000000);
-    ((TaHeader *)h)->word[0] = 0x808C000A;
-    ((TaHeader *)h)->word[1] = 0xCB800000;
-    ((TaHeader *)h)->word[2] = 0x2000206D;
-    ((TaHeader *)h)->word[3] = ((tex->address >> 3) & 0x1FFFFF) | tex->format | 0x6600000;
-    prefetch((void *)h);
-    h++;
-    q = h;
-    v = n = m;
-    n = n;                              /* dead statement: settles register order */
-    end = m + 1560;
-    n += 40;
+    texture = &g_texture_table[g_select_background_texture_id];
+    write_place = g_vertex_buffer_desc;
+    QACR0 = QACR1 = *write_place >> 24;
+    queue = (TaVertex *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+    /* The polygon header, written through the store queue. */
+    ((TaHeader *)queue)->word[0] = 0x808C000A;
+    ((TaHeader *)queue)->word[1] = 0xCB800000;
+    ((TaHeader *)queue)->word[2] = 0x2000206D;
+    ((TaHeader *)queue)->word[3] =
+        ((texture->address >> 3) & SC_TCW_ADDRESS) | texture->format | 0x6600000;
+    prefetch((void *)queue);
+    queue++;
+    vertex = queue;
+    row = next_row = mesh;
+    next_row = next_row; /* SHC regalloc barrier */
+    end = mesh + 1560;
+    next_row += 40;
     /* k is never read: the assignments to it only settle register order */
     k = end->color > 1600 ? 1 : 0;
-    k = v->color > 0xE0000000 ? 1 : 0;
-    for (; v < end; n += 40, v += 40) {
-        k = v->color;
-        a = v;
-        b = n;
-        q->cmd = (q + 1)->cmd = 0xE0000000;
-        k = v->color;
+    k = row->color > 0xE0000000 ? 1 : 0;
+    for (; row < end; next_row += 40, row += 40) {
+        k = row->color;
+        upper = row;
+        lower = next_row;
+        vertex->cmd = (vertex + 1)->cmd = SC_TA_VERTEX;
+        k = row->color;
         k = end->color;
         k = end->color;
-        k = n->color;
-        k = n->color;
-        for (i = 0; i < 39; i++, a++, b++) {
-            VTX(q, a);
-            q++;
-            VTX(q, b);
-            q++;
+        k = next_row->color;
+        k = next_row->color;
+        for (i = 0; i < 39; i++, upper++, lower++) {
+            VTX(vertex, upper);
+            vertex++;
+            VTX(vertex, lower);
+            vertex++;
         }
-        VTX(q, a);
-        q++;
-        l = q;
-        q->cmd = 0xF0000000;
-        VTX(l, b);
-        k = a->color;
-        q++;
+        VTX(vertex, upper);
+        vertex++;
+        last = vertex;
+        vertex->cmd = SC_TA_VERTEX_END;
+        VTX(last, lower);
+        k = upper->color;
+        vertex++;
     }
     k = end->color > 1600 ? 1 : 0;
-    k = v->color > 0xE0000000 ? 1 : 0;
-    x = 0xFC000000;
-    *pos = (x &= *pos) | ((unsigned int)q & 0x3FFFFFF);
+    k = row->color > 0xE0000000 ? 1 : 0;
+    x = QUEUE_AREA;
+    *write_place = (x &= *write_place) | ((unsigned int)vertex & QUEUE_OFFSET);
 }

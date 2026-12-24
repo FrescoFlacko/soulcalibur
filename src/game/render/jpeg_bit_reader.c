@@ -1,4 +1,5 @@
 /* @unit 8c0ee500-8c0ee620 @fill nop:00 -round=zero -speed */
+/* Reads bits, bytes and words from JPEG data. */
 #include "game/raw_access.h"
 
 typedef struct {
@@ -9,75 +10,75 @@ typedef struct {
     int started;
 } BitReader;
 
-extern unsigned char g_jpeg_bit_masks[];       /* 1 << n */
+extern unsigned char g_jpeg_bit_masks[]; /* 1 << n */
 
-void jpeg_init_bit_reader(BitReader *r, char *p, int size)
+void jpeg_init_bit_reader(BitReader *reader, char *data, int size)
 {
-    r->start = p;
-    r->p = (unsigned char *)p;
-    r->bit = 7;
-    r->size = size;
-    r->started = 1;
+    reader->start = data;
+    reader->p = (unsigned char *)data;
+    reader->bit = 7;
+    reader->size = size;
+    reader->started = 1;
 }
 
-int jpeg_read_bits(BitReader *r, int n)
+int jpeg_read_bits(BitReader *reader, int count)
 {
     unsigned int v = 0;
-    int bit = r->bit;
-    unsigned char c;
+    int bit = reader->bit;
+    unsigned char byte;
 
-    while (n != 0) {
+    while (count != 0) {
         if (bit < 0) {
             bit = 7;
-            r->p++;
-            if (r->started == 0) {
-                r->p++;
-                r->started = 1;
+            reader->p++;
+            if (reader->started == 0) {
+                reader->p++;
+                reader->started = 1;
             }
-            c = *r->p;
-            if (c == 0xFF) {
-                c = r->p[1];
-                if (c != 0) {
-                    r->bit = bit;
-                    return -c;
+            byte = *reader->p;
+            if (byte == 0xFF) {
+                byte = reader->p[1];
+                if (byte != 0) {
+                    reader->bit = bit;
+                    return -byte;
                 }
-                r->started = 0;
+                reader->started = 0;
             }
         }
         v <<= 1;
-        v |= ((*r->p & g_jpeg_bit_masks[bit]) ? 1 : 0);
+        v |= ((*reader->p & g_jpeg_bit_masks[bit]) ? 1 : 0);
         bit--;
-        n--;
+        count--;
     }
-    r->bit = bit;
+    reader->bit = bit;
     return v;
 }
 
-int jpeg_read_byte(BitReader *r)
+int jpeg_read_byte(BitReader *reader)
 {
-    char c;
+    char byte;
 
-    if (r->bit != 7) {
-        r->p++;
-        r->bit = 7;
+    if (reader->bit != 7) {
+        reader->p++;
+        reader->bit = 7;
     }
-    c = *(char *)r->p;
-    r->p++;
-    r->started = 1;
-    return c;
+    byte = *(char *)reader->p;
+    reader->p++;
+    reader->started = 1;
+    return byte;
 }
 
-int jpeg_read_word(BitReader *r)
+int jpeg_read_word(BitReader *reader)
 {
     int v;
 
-    if (r->bit != 7) {
-        r->p++;
-        r->bit = 7;
+    if (reader->bit != 7) {
+        reader->p++;
+        reader->bit = 7;
     }
-    v = *r->p;
-    r->p++;
-    v = v << 8 | *r->p;
-    r->p++;
+    v = *reader->p;
+    reader->p++;
+    v = v << 8 | *reader->p;
+    reader->p++;
     return v;
 }

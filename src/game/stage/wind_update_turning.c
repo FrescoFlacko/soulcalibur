@@ -1,7 +1,15 @@
 /* @unit 8c060160-8c0605a0 @fill NOP -round=zero -speed */
-typedef struct { float x, y, z, w; } Vec3;
-typedef struct { int yaw, pitch, yawTime, pitchTime; } Sign;
-typedef struct { int a, b, c; } Turn;
+/* Wind that slowly turns. */
+#include "game/sc_gameplay_defs.h"
+typedef struct {
+    float x, y, z, w;
+} Vec3;
+typedef struct {
+    int yaw, pitch, yawTime, pitchTime;
+} Sign;
+typedef struct {
+    int a, b, c;
+} Turn;
 typedef struct {
     int unk_00[2];
     float reach;
@@ -15,7 +23,10 @@ typedef struct {
     int unk_60;
     Turn phase;
 } Scatter;
-typedef struct { char unk_000[716]; float x, y, z; } World;
+typedef struct {
+    char unk_000[716];
+    float wind_x, wind_y, wind_z;
+} World;
 extern Scatter g_wind_state;
 extern World g_match;
 extern int rand_lfsr(void), syTmrGenGetCount(void);
@@ -24,92 +35,124 @@ extern float math_floor(float);
 extern void wind_vector_from_angles(Vec3 *v, int r, float yaw, float pitch);
 #define K 0.000244140625f
 
-/* Shakes the camera: picks a random direction and strength and adds them to its position. */
+#define WIND_SCALE 0.00081f
+#define WIND_BASE_STRENGTH 987
+#define TIMER_BIT 256
+#define TIMER_BIT_SHIFT 8
+#define FIXED_SHIFT 12
+#define QUARTER_TURN_12 1024
+#define THREE_QUARTER_TURN_12 3072
+#define HALF_TURN_12 2048
+#define YAW_LIMIT (-63.0f)
+#define PHASE_STEP_LEAST 3
+#define PHASE_Y_LEAST 67
+#define PHASE_Z_LEAST 31
+#define PHASE_X_LEAST 19
+#define WAIT_LEAST 99
+#define WIND_X_STEP_SCALE 0.00081f
+#define WIND_Y_STEP_SCALE 0.00081f
+#define WIND_Z_STEP_SCALE 0.00081f
+
+/* Blows wind that slowly turns: yaw and pitch wander at random, small ripples are added on each axis,
+   and after a random wait a stronger breath rises and falls. */
 void wind_update_turning(void)
 {
-    Turn *e, *c;
+    Turn *gust, *turn;
     float x, yaw, pitch;
-    int s1, s0, s2;
-    Vec3 v;
-    int t, n;
-    int m0, m1, m2;
-    int d;
+    int phase_y, phase_x, phase_z;
+    Vec3 direction;
+    int gust_phase, four;
+    int wave_x, wave_y, wave_z;
+    int strength;
     int mask;
-    Scatter *h = &g_wind_state, *g;
-    Turn *b;
-    Sign *a;
-    Vec3 *o;
-    o = &v;
-    g = h; if (0) g = h + 1; /* SHC regalloc barrier */
-    a = &h->sign;
-    b = &h->phase;
-    yaw = (float)(rand_lfsr() & 3);
-    if (a->yaw) yaw = -yaw;
-    g->yaw = g->yaw + (yaw * K);
-    if (0) g->yaw = 0.0f; /* SHC regalloc barrier */
-    if (g->yaw > -9.0f / 4096.0f) g->yaw = (float)(-(rand_lfsr() & 7) - 9) * K;
-    else if (g->yaw < -63.0f) g->yaw = (float)((rand_lfsr() & 7) - 63) * K;
-    a->yawTime -= (float)(rand_lfsr() & 3) * K;
-    if (a->yawTime <= 0) {
-        a->yaw = (int)((float)((unsigned)(syTmrGenGetCount() & 256) >> 8) * K);
-        a->yawTime = (int)((float)(rand_lfsr() & 63) * K);
+    Scatter *state = &g_wind_state, *wind;
+    Turn *phase;
+    Sign *sign;
+    Vec3 *vector;
+    vector = &direction;
+    wind = state;
+    if (0)
+        wind = state + 1; /* SHC regalloc barrier */
+    sign = &state->sign;
+    phase = &state->phase;
+    yaw = (float)(rand_lfsr() & SC_ROLL_4);
+    if (sign->yaw)
+        yaw = -yaw;
+    wind->yaw = wind->yaw + (yaw * K);
+    if (0)
+        wind->yaw = 0.0f; /* SHC regalloc barrier */
+    if (wind->yaw > -9.0f / SC_FIXED_ONE)
+        wind->yaw = (float)(-(rand_lfsr() & SC_ROLL_8) - 9) * K;
+    else if (wind->yaw < YAW_LIMIT)
+        wind->yaw = (float)((rand_lfsr() & SC_ROLL_8) - 63) * K;
+    sign->yawTime -= (float)(rand_lfsr() & SC_ROLL_4) * K;
+    if (sign->yawTime <= 0) {
+        sign->yaw =
+            (int)((float)((unsigned)(syTmrGenGetCount() & TIMER_BIT) >> TIMER_BIT_SHIFT) * K);
+        sign->yawTime = (int)((float)(rand_lfsr() & SC_ROLL_64) * K);
     }
     pitch = (float)(rand_lfsr() & 5);
-    if (a->pitch) pitch = -pitch;
-    x = g->pitch + pitch * K;
+    if (sign->pitch)
+        pitch = -pitch;
+    x = wind->pitch + pitch * K;
     x = x - math_floor(x);
-    g->pitch = x;
-    a->pitchTime = a->pitchTime - (rand_lfsr() & 3);
-    if (a->pitchTime <= 0) {
-        a->pitch = (unsigned)(syTmrGenGetCount() & 256) >> 8;
-        a->pitchTime = rand_lfsr() & 63;
+    wind->pitch = x;
+    sign->pitchTime = sign->pitchTime - (rand_lfsr() & SC_ROLL_4);
+    if (sign->pitchTime <= 0) {
+        sign->pitch = (unsigned)(syTmrGenGetCount() & TIMER_BIT) >> TIMER_BIT_SHIFT;
+        sign->pitchTime = rand_lfsr() & SC_ROLL_64;
     }
-    d = (int)g->reach * ((math_sin12_fixed(b->b) + math_sin12_fixed(b->c)) / 2) >> (((syTmrGenGetCount() & 768) != 0) + 13);
-    if (rand_lfsr() & 3) {
-        b->b += (rand_lfsr() & 63) + 7;
-        b->c += (syTmrGenGetCount() & 511) + 9;
+    strength = (int)wind->reach * ((math_sin12_fixed(phase->b) + math_sin12_fixed(phase->c)) / 2) >>
+               (((syTmrGenGetCount() & 768) != 0) + 13);
+    if (rand_lfsr() & SC_ROLL_4) {
+        phase->b += (rand_lfsr() & SC_ROLL_64) + 7;
+        phase->c += (syTmrGenGetCount() & SC_ROLL_512) + 9;
     } else {
-        b->b += (syTmrGenGetCount() & 255) + 11;
-        b->c += (rand_lfsr() & 127) + 3;
+        phase->b += (syTmrGenGetCount() & SC_ROLL_256) + 11;
+        phase->c += (rand_lfsr() & SC_ROLL_128) + PHASE_STEP_LEAST;
     }
-    wind_vector_from_angles(o, d + 987, yaw, pitch),
-    mask = 4095,
-    c = &g->turn;
+    wind_vector_from_angles(vector, strength + WIND_BASE_STRENGTH, yaw, pitch), mask = 4095,
+                                                                                turn = &wind->turn;
     if (syTmrGenGetCount() & 112) {
-        s0 = c->a = ((int)((char *)c->a + 1) + (syTmrGenGetCount() & 475)) & mask;
-        s1 = c->b = (c->b + (rand_lfsr() & 255) + 67) & mask;
-        s2 = c->c = (c->c + (rand_lfsr() & 511) + 31) & mask;
+        phase_x = turn->a = ((int)((char *)turn->a + 1) + (syTmrGenGetCount() & 475)) & mask;
+        phase_y = turn->b = (turn->b + (rand_lfsr() & SC_ROLL_256) + PHASE_Y_LEAST) & mask;
+        phase_z = turn->c = (turn->c + (rand_lfsr() & SC_ROLL_512) + PHASE_Z_LEAST) & mask;
     } else {
-        s0 = c->a = (c->a + (rand_lfsr() & 987) + 19) & mask;
-        s1 = c->b = ((int)((char *)c->b + 7) + (syTmrGenGetCount() & 987)) & mask;
-        s2 = c->c = (c->c + (rand_lfsr() & 255)) & mask;
+        phase_x = turn->a = (turn->a + (rand_lfsr() & 987) + PHASE_X_LEAST) & mask;
+        phase_y = turn->b = ((int)((char *)turn->b + 7) + (syTmrGenGetCount() & 987)) & mask;
+        phase_z = turn->c = (turn->c + (rand_lfsr() & SC_ROLL_256)) & mask;
     }
-    n = 4;
-    if (0) s1 = m0; /* SHC regalloc barrier */
-    m0 = math_sin12_fixed(s0) / n;
-    m1 = math_sin12_fixed(s1) / n,
-    m2 = math_sin12_fixed(s2) / n;
-    m0 = m0 * d;
-    m1 = m1 * d;
-    if (0) m0++; /* SHC regalloc barrier */
-    g_match.x = (o->x + (float)(m0 >> 12)) * 0.00081f;
-    m2 = m2 * d;
-    g_match.y = (o->y + (float)(m1 >> 12)) * 0.00081f;
-    g_match.z = (o->z + (float)(m2 >> 12)) * 0.00081f;
-    if ((e = &g->phase, g->wait) <= 0) {
-        yaw = g->yaw;
-        pitch = g->pitch;
-        t = e->a;
-        if (t < 1024) t += 3072; else t += 1024;
-        d = (int)g->reach * (math_sin12_fixed(t) + 4096) >> 12;
-        e->a += rand_lfsr() & 53;
-        if (e->a > 2048) g->wait = (rand_lfsr() + 99) & 511;
-        wind_vector_from_angles(o, d, yaw, pitch);
-        g_match.x += o->x * 0.00081f;
-        g_match.y += o->y * 0.00081f;
-        g_match.z += o->z * 0.00081f;
+    four = 4;
+    if (0)
+        phase_y = wave_x; /* SHC regalloc barrier */
+    wave_x = math_sin12_fixed(phase_x) / four;
+    wave_y = math_sin12_fixed(phase_y) / four, wave_z = math_sin12_fixed(phase_z) / four;
+    wave_x = wave_x * strength;
+    wave_y = wave_y * strength;
+    if (0)
+        wave_x++; /* SHC regalloc barrier */
+    g_match.wind_x = (vector->x + (float)(wave_x >> FIXED_SHIFT)) * WIND_SCALE;
+    wave_z = wave_z * strength;
+    g_match.wind_y = (vector->y + (float)(wave_y >> FIXED_SHIFT)) * WIND_SCALE;
+    g_match.wind_z = (vector->z + (float)(wave_z >> FIXED_SHIFT)) * WIND_SCALE;
+    if ((gust = &wind->phase, wind->wait) <= 0) {
+        yaw = wind->yaw;
+        pitch = wind->pitch;
+        gust_phase = gust->a;
+        if (gust_phase < QUARTER_TURN_12)
+            gust_phase += THREE_QUARTER_TURN_12;
+        else
+            gust_phase += QUARTER_TURN_12;
+        strength = (int)wind->reach * (math_sin12_fixed(gust_phase) + 4096) >> FIXED_SHIFT;
+        gust->a += rand_lfsr() & 53;
+        if (gust->a > HALF_TURN_12)
+            wind->wait = (rand_lfsr() + WAIT_LEAST) & 511;
+        wind_vector_from_angles(vector, strength, yaw, pitch);
+        g_match.wind_x += vector->x * WIND_X_STEP_SCALE;
+        g_match.wind_y += vector->y * WIND_Y_STEP_SCALE;
+        g_match.wind_z += vector->z * WIND_Z_STEP_SCALE;
     } else {
-        e->a = 0;
-        g->wait -= rand_lfsr() & 3;
+        gust->a = 0;
+        wind->wait -= rand_lfsr() & SC_ROLL_4;
     }
 }

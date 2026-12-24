@@ -1,6 +1,7 @@
 /* @unit 8c0d6d40-8c0d7300 -round=zero -speed */
 /* Load the textures and models of a scene. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     char pad_00[0x0C];
@@ -49,148 +50,157 @@ extern int strncmp(const char *a, const char *b, int n);
 extern int strlen(const char *s);
 void opening_create_scene_model(int *p, int i, int k);
 
+/* Sets up the textures and models of the current scene from its archive. The last entry of the archive holds the
+ * name of the scene, which has to agree with the one that is wanted.
+ *
+ * cam->format tells what an entry is: 0xFEFF a model, 0xFEFE a texture that also sets a flag, otherwise the
+ * texture format; the size of the header depends on that. */
 void opening_setup_scene_textures(void)
 {
-    SceneState *s = &g_opening_state;
-    TextureInfo *cam = (TextureInfo *)s->cam;
-    char *arc = s->archive;
-    int n = 0;
-    int m = 0;
+    SceneState *state = &g_opening_state;
+    TextureInfo *cam = (TextureInfo *)state->cam;
+    char *arc = state->archive;
+    int texture_index = 0;
+    int model_index = 0;
     int diff;
-    int len;
+    int length;
     unsigned short id;
     int i;
     int j;
     char *data;
-    int a;
-    char *p;
+    int work_top;
+    char *entry;
     Model *model;
     MtxF *pool;
-    MtxF *mtx;
+    MtxF *matrices;
 
     texture_free_all_pages();
     g_scroll_plane = 0;
     if (0) /* SHC regalloc barrier */
         debug_log_stub(0);
     diff = 0;
-    if (strncmp(g_opening_scene_names[g_opening_scene_order[s->cur]], g_opening_dummy_texture_name, 5) != 0) {
-        len = strlen(g_opening_scene_names[g_opening_scene_order[s->cur]]);
-        p = archive_get_entry(arc, s->texture_entry_count);
-        for (i = 0; i < len; i++) {
+    /* Is it the right archive? */
+    if (strncmp(g_opening_scene_names[g_opening_scene_order[state->cur]],
+                g_opening_dummy_texture_name, 5) != 0) {
+        length = strlen(g_opening_scene_names[g_opening_scene_order[state->cur]]);
+        entry = archive_get_entry(arc, state->texture_entry_count);
+        for (i = 0; i < length; i++) {
             if (0) /* SHC regalloc barrier */
-                s->load_error = g_opening_scene_order[s->cur];
-            if (p[i] != g_opening_scene_names[g_opening_scene_order[s->cur]][i])
+                state->load_error = g_opening_scene_order[state->cur];
+            if (entry[i] != g_opening_scene_names[g_opening_scene_order[state->cur]][i])
                 diff = 1;
         }
-        len = (int)archive_get_entry(arc, s->texture_entry_count);
+        length = (int)archive_get_entry(arc, state->texture_entry_count);
         if (0) /* SHC regalloc barrier */
             debug_log_stub(0, arc);
         if (diff) {
             if (0) /* SHC regalloc barrier */
-                debug_log_stub(0, len);
-            s->load_error = 1;
+                debug_log_stub(0, length);
+            state->load_error = 1;
             return;
         }
     }
-    s->unk_0774 = 0;
-    for (i = 0; i < s->texture_entry_count; i++, cam++) {
-        p = archive_get_entry(arc, i);
+    state->unk_0774 = 0;
+    for (i = 0; i < state->texture_entry_count; i++, cam++) {
+        entry = archive_get_entry(arc, i);
         switch (cam->format) {
-        case 259:
-            cam->pixels = p + 32;
+        case SC_TEXTURE_TWIDDLED_YUV:
+            cam->pixels = entry + 32;
             data = cam->pixels;
             id = scroll_load_texture(cam->width, cam->height, cam->format, 1, data);
-            s->tex[n] = id;
+            state->tex[texture_index] = id;
             if (0) { /* SHC regalloc barrier */
-                debug_log_stub(0, p);
+                debug_log_stub(0, entry);
                 break;
             }
-            n++;
+            texture_index++;
             break;
-        case 1792:
-            cam->pixels = p;
+        case SC_TEXTURE_PALETTE_8BIT:
+            cam->pixels = entry;
             if (0) /* SHC regalloc barrier */
-                s->load_error = 1280;
-            data = p;
+                state->load_error = 1280;
+            data = entry;
             data += 544;
             id = scroll_load_texture(cam->width, cam->height, cam->format, 1, data);
-            s->tex[n] = id;
-            n++;
+            state->tex[texture_index] = id;
+            texture_index++;
             break;
-        case 1280:
-            cam->pixels = p;
-            data = p + 64;
+        case SC_TEXTURE_PALETTE_4BIT:
+            cam->pixels = entry;
+            data = entry + 64;
             if (0) /* SHC regalloc barrier */
-                n++;
+                texture_index++;
             id = scroll_load_texture(cam->width, cam->height, cam->format, 1, data);
-            s->tex[n] = id;
+            state->tex[texture_index] = id;
             if (0) { /* SHC regalloc barrier */
-                debug_log_stub(0, p);
+                debug_log_stub(0, entry);
                 break;
             }
-            n++;
+            texture_index++;
             break;
-        case 256:
-            if (0) ; /* SHC regalloc barrier */
-            texture_clear_transparent_pixels(p);
+        case SC_TEXTURE_TWIDDLED_1555:
+            if (0)
+                ; /* SHC regalloc barrier */
+            texture_clear_transparent_pixels(entry);
             if (0) /* SHC regalloc barrier */
-                s->texture_counts[m] = 1.0f;
+                state->texture_counts[model_index] = 1.0f;
             if (0) /* SHC regalloc barrier */
                 cam->format = 64;
-            cam->pixels = p + 32;
+            cam->pixels = entry + 32;
             data = cam->pixels;
             id = scroll_load_texture(cam->width, cam->height, cam->format, 1, data);
-            s->tex[n] = id;
+            state->tex[texture_index] = id;
             if (0) { /* SHC regalloc barrier */
-                debug_log_stub(0, p);
+                debug_log_stub(0, entry);
                 break;
             }
-            n++;
+            texture_index++;
             break;
-        case 258:
-            cam->pixels = p + 32;
+        case SC_TEXTURE_TWIDDLED_4444:
+            cam->pixels = entry + 32;
             data = cam->pixels;
             id = scroll_load_texture(cam->width, cam->height, cam->format, 1, data);
-            s->tex[n] = id;
+            state->tex[texture_index] = id;
             if (0) { /* SHC regalloc barrier */
-                debug_log_stub(0, p);
+                debug_log_stub(0, entry);
                 break;
             }
-            n++;
+            texture_index++;
             break;
         case 0xFEFE:
-            cam->pixels = p + 32;
+            cam->pixels = entry + 32;
             data = cam->pixels;
-            cam->format = 259;
-            s->unk_0774 = 1;
+            cam->format = SC_TEXTURE_TWIDDLED_YUV;
+            state->unk_0774 = 1;
             id = scroll_load_texture(cam->width, cam->height, cam->format, 1, data);
-            s->tex[n] = id;
+            state->tex[texture_index] = id;
             if (0) { /* SHC regalloc barrier */
-                debug_print_stub(0, p);
+                debug_print_stub(0, entry);
                 break;
             }
-            n++;
+            texture_index++;
             break;
+        /* A model, with all its matrices set to no movement. */
         case 0xFEFF:
-            a = s->work_top;
+            work_top = state->work_top;
             pool = g_opening_model_textures;
-            pool += s->texture_total;
-            a = model_unpack_shape(&s->model[m], a, (int *)p, pool);
-            s->work_top = a;
-            model = (Model *)s->model[m];
-            mtx = (MtxF *)model->mtx;
+            pool += state->texture_total;
+            work_top = model_unpack_shape(&state->model[model_index], work_top, (int *)entry, pool);
+            state->work_top = work_top;
+            model = (Model *)state->model[model_index];
+            matrices = (MtxF *)model->mtx;
             for (j = 0; j < model->matrix_count; j++) {
-                math_mtx_rot_zyx_bams(&mtx[j], 0, 0, 0);
-                mtx[j].m30 = mtx[j].m31 = mtx[j].m32 = 0.0f;
-                mtx[j].m03 = mtx[j].m13 = mtx[j].m23 = mtx[j].m33 = 1.0f;
+                math_mtx_rot_zyx_bams(&matrices[j], 0, 0, 0);
+                matrices[j].m30 = matrices[j].m31 = matrices[j].m32 = 0.0f;
+                matrices[j].m03 = matrices[j].m13 = matrices[j].m23 = matrices[j].m33 = 1.0f;
             }
-            s->unk_07BC = *(int *)p;
-            s->texture_counts[m] = cam->unk_00;
-            s->nmtx[m] = model->matrix_count;
-            s->texture_total += cam->unk_00;
-            m++;
+            state->unk_07BC = *(int *)entry;
+            state->texture_counts[model_index] = cam->unk_00;
+            state->nmtx[model_index] = model->matrix_count;
+            state->texture_total += cam->unk_00;
+            model_index++;
             if (0) /* SHC regalloc barrier */
-                n = n + n + n;
+                texture_index = texture_index + texture_index + texture_index;
             break;
         default:
             debug_print_stub(g_opening_unknown_texture_debug_fmt, i);
@@ -201,41 +211,41 @@ void opening_setup_scene_textures(void)
 
 void opening_load_model_task(void)
 {
-    SceneState *s = &g_opening_state;
-    Task *t = g_task_current;
+    SceneState *scene = &g_opening_state;
+    Task *task = g_task_current;
     LoadWork *w = (LoadWork *)g_task_current_work;
-    char *arc = s->archive;
-    char *p;
+    char *arc = scene->archive;
+    char *shape_data;
 
-    p = archive_get_entry(arc, w->index + w->base);
-    opening_create_scene_model((int *)p, w->index, w->base);
+    shape_data = archive_get_entry(arc, w->index + w->base);
+    opening_create_scene_model((int *)shape_data, w->index, w->base);
     w->index++;
     if (w->index >= w->count)
-        task_destroy(t, 0);
+        task_destroy(task, SC_TASK_END);
 }
 
-void opening_create_scene_model(int *p, int i, int k)
+void opening_create_scene_model(int *shape_data, int i, int k)
 {
-    int a = g_opening_state.work_top;
+    int work_top = g_opening_state.work_top;
     CamInfo *cam = (CamInfo *)&g_opening_state.cam[i + k];
     MtxF *pool = g_opening_model_textures;
     Model *model;
-    MtxF *mtx;
-    int *q;
+    MtxF *matrices;
+    int *header;
     int j;
 
     pool += g_opening_state.texture_total;
-    a = model_unpack_shape(&g_opening_state.model[i], a, p, pool);
-    g_opening_state.work_top = a;
+    work_top = model_unpack_shape(&g_opening_state.model[i], work_top, shape_data, pool);
+    g_opening_state.work_top = work_top;
     model = (Model *)g_opening_state.model[i];
-    mtx = (MtxF *)model->mtx;
+    matrices = (MtxF *)model->mtx;
     for (j = 0; j < model->matrix_count; j++) {
-        math_mtx_rot_zyx_bams(&mtx[j], 0, 0, 0);
-        mtx[j].m30 = mtx[j].m31 = mtx[j].m32 = 0.0f;
-        mtx[j].m03 = mtx[j].m13 = mtx[j].m23 = mtx[j].m33 = 1.0f;
+        math_mtx_rot_zyx_bams(&matrices[j], 0, 0, 0);
+        matrices[j].m30 = matrices[j].m31 = matrices[j].m32 = 0.0f;
+        matrices[j].m03 = matrices[j].m13 = matrices[j].m23 = matrices[j].m33 = 1.0f;
     }
-    q = p;
-    g_opening_state.unk_07BC = *q;
+    header = shape_data;
+    g_opening_state.unk_07BC = *header;
     g_opening_state.texture_counts[i] = cam->unk_00;
     g_opening_state.texture_total = g_opening_state.texture_total + cam->unk_00;
 }

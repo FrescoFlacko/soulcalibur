@@ -1,4 +1,5 @@
 /* @unit 8c02d8a0-8c02d900 -round=zero -speed */
+/* Clears a fighter's draw flags and skin overrides. */
 #include "game/fighter.h"
 
 extern System g_system;

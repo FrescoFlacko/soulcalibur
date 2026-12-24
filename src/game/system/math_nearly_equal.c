@@ -1,4 +1,5 @@
 /* @unit 8c0cc960-8c0cca20 -round=zero -speed */
+/* Comparisons with a tolerance, and a product kept between a least and a greatest size. */
 #include "game/raw_access.h"
 
 int math_nearly_equal(float x, float y)
@@ -15,17 +16,17 @@ int math_within_half(float x, float y)
     return 0;
 }
 
-float math_scale_clamp_step(float x, float y, float lo, float hi)
+float math_scale_clamp_step(float x, float y, float upper, float lower)
 {
     x *= y;
     if (x < 0.0f) {
-        y = -lo;
+        y = -upper;
         x = y > x ? y : x;
-        y = -hi;
+        y = -lower;
         x = x > y ? y : x;
     } else {
-        x = x > lo ? lo : x;
-        x = hi > x ? hi : x;
+        x = x > upper ? upper : x;
+        x = lower > x ? lower : x;
     }
     return x;
 }

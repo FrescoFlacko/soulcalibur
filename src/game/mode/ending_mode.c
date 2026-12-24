@@ -1,7 +1,18 @@
 /* @unit 8c050840-8c051e40 @fill NOP:00 -round=zero -speed */
-typedef struct { float x, y, z, w; } Vec4;
-typedef struct { char unk_00[16]; unsigned short data[1]; } Img;
-typedef struct { short count, unk_02, len[4]; int pic[4]; int text[1][18]; } Pics;
+/* The ending: epilogue pictures and text, then the staff roll. */
+#include "game/sc_gameplay_defs.h"
+typedef struct {
+    float x, y, z, w;
+} Vec4;
+typedef struct {
+    char unk_00[16];
+    unsigned short data[1];
+} Img;
+typedef struct {
+    short count, unk_02, len[4];
+    int pic[4];
+    int text[1][18];
+} Pics;
 typedef struct {
     int mode, time;
     int *lines;
@@ -28,13 +39,41 @@ typedef struct {
     int unk_30;
     int uv0, uv1, uv2;
 } Sprite;
-typedef struct { char pad_00[8]; unsigned format; char pad_0C[16]; unsigned addr; char pad_20[32]; } Tex;
-typedef struct { float x, y, w, h, z; } Box;
-typedef struct { unsigned short held, pressed, c, d; } Pad;
-typedef struct { char unk_00[12]; Pad *pad; } Pads;
-typedef struct { char unk_00[176]; int mode; char unk_B4[12]; int from; char unk_C4[40]; int lang; } Game;
-typedef struct { char unk_0000[23600]; int disc; char unk_5C34[7238]; unsigned short pressed; } Main;
-typedef struct { char unk_00[3]; char shadow; } Font;
+typedef struct {
+    char pad_00[8];
+    unsigned format;
+    char pad_0C[16];
+    unsigned addr;
+    char pad_20[32];
+} Tex;
+typedef struct {
+    float x, y, w, h, z;
+} Box;
+typedef struct {
+    unsigned short held, pressed, c, d;
+} Pad;
+typedef struct {
+    char unk_00[12];
+    Pad *pad;
+} Pads;
+typedef struct {
+    char unk_00[176];
+    int mode;
+    char unk_B4[12];
+    int previous_main_mode;
+    char unk_C4[40];
+    int language;
+} Game;
+typedef struct {
+    char unk_0000[23600];
+    int character;
+    char unk_5C34[7238];
+    unsigned short gamepad_pressed;
+} Main;
+typedef struct {
+    char unk_00[3];
+    char shadow;
+} Font;
 
 #define prefetch(p) _builtin_prefetch(p)
 #define QACR0 (*(unsigned *)0xff000038)
@@ -45,12 +84,16 @@ extern Game g_system;
 extern int g_system_mode;
 extern int g_ending_length;
 extern unsigned *g_vertex_buffer_desc;
-typedef struct { char unk_00[48]; Tex tex[1]; } TexTable;
+typedef struct {
+    char unk_00[48];
+    Tex tex[1];
+} TexTable;
 extern TexTable g_scroll_plane;
 extern Pad *g_match_pads;
 extern int g_work_ram;
 extern Main *g_main_player;
-extern char k_fmt_epilogue_text_current[], k_fmt_epilogue_text_next[], k_fmt_staff_roll_text_setup[];
+extern char k_fmt_epilogue_text_current[], k_fmt_epilogue_text_next[],
+    k_fmt_staff_roll_text_setup[];
 extern Font g_text_state;
 extern int (*g_ending_phase_table[])(void);
 
@@ -72,7 +115,8 @@ extern void text_set_color(unsigned);
 extern void text_set_proportional(int);
 extern void text_set_depth(float);
 extern void text_set_scale_xy(float, float);
-extern void title_draw_logo_sprite(float x, float y, float z, unsigned color, unsigned blend, float size);
+extern void title_draw_logo_sprite(float x, float y, float z, unsigned color, unsigned blend,
+                                   float size);
 extern float text_measure(char *fmt, ...);
 extern float text_get_centered_x(float x, char *fmt, ...);
 extern void text_printf_centered(float x, float y, char *fmt, ...);
@@ -82,519 +126,746 @@ extern void render_line_gradient(Vec4 *a, Vec4 *b, unsigned, unsigned, int, int)
 extern int text_printf(char *fmt, ...);
 extern void mission_request_data_load(void);
 
+/* The texture of the logo is cut into two halves of 128 by 64; pictures into tiles of 64 by 64. */
+#define FILTER_BILINEAR 0x2000
+#define LOGO_CENTER_X 100.0f
+#define LOGO_WIDTH 128.0f
+#define LOGO_HALF_HEIGHT 64.0f
+#define PVR_SPRITE_STRIPS 0xa2840009
+#define PVR_SPRITE_ISP 0x82400000
+#define PVR_LOGO_TSP 0x949180e4
+#define PVR_PICTURE_TSP 0x949180db
+#define PVR_PICTURE_FORMAT 0x18000000
+#define PVR_SPRITE_VERTEX 0xf0000000
+#define SQ_AREA_SHIFT 24
+#define SPRITE_HALF_BYTES 32
+#define UV_1_0 0x3f800000
+#define UV_1_1 0x3f803f80
+
+#define SQ_AREA 0xe0000000
+
 /* Draws the logo as two strips, scaled about its centre. */
 void ending_draw_logo(float x, float y, float z, int tex, unsigned color, float scale)
 {
     float w;
-    float h;
+    float height;
     int i;
-    unsigned *sq;
+    unsigned *queue;
     Header *p;
     unsigned filter;
-    Sprite *s;
+    Sprite *sprite;
 
-    if (0) s->x0 = x; /* SHC regalloc barrier */
-    if (scale == 1.0f) filter = 0;
-    else filter = 0x2000;
-    x = x - scale * 100.0f;
+    if (0)
+        sprite->x0 = x; /* SHC regalloc barrier */
+    if (scale == 1.0f)
+        filter = 0;
+    else
+        filter = FILTER_BILINEAR;
+    x = x - scale * LOGO_CENTER_X;
     y = y - scale * 32.0f;
-    if (0) p->color = color; /* SHC regalloc barrier */
-    w = scale * 128.0f;
-    h = scale * 64.0f;
-    sq = g_vertex_buffer_desc + 2;
-    QACR0 = QACR1 = *sq >> 24;
-    p = (Header *)((*sq & 0x3ffffff) | 0xe0000000);
+    if (0)
+        p->color = color; /* SHC regalloc barrier */
+    w = scale * LOGO_WIDTH;
+    height = scale * LOGO_HALF_HEIGHT;
+    queue = g_vertex_buffer_desc + 2;
+    QACR0 = QACR1 = *queue >> SQ_AREA_SHIFT;
+    p = (Header *)((*queue & SC_SQ_ADDRESS_MASK) | SQ_AREA);
     for (i = 0; i < 2; i++) {
-        p->pcw = 0xa2840009;
-        p->isp = 0x82400000;
-        p->tsp = filter | 0x949180e4;
-        p->tcw = g_scroll_plane.tex[tex].addr >> 3 & 0x1fffff;
+        p->pcw = PVR_SPRITE_STRIPS;
+        p->isp = PVR_SPRITE_ISP;
+        p->tsp = filter | PVR_LOGO_TSP;
+        p->tcw = g_scroll_plane.tex[tex].addr >> 3 & SC_PVR_TEXTURE_ADDRESS;
         p->color = color;
         p->offset = 0;
         prefetch(p);
-        s = (Sprite *)++p;
-        s->pcw = 0xf0000000;
-        s->z0 = s->z1 = s->z2 = z;
-        s->x0 = x + (float)i * w;
-        s->y0 = y;
-        s->x1 = x + (float)i * w + w;
-        s->y1 = y;
-        s->x2 = x + (float)i * w + w;
-        s->y2 = y + h;
-        s->x3 = x + (float)i * w;
-        s->y3 = y + h;
-        s->uv0 = render_pack_uv16(0.0f, (float)i * 64.0f / 128.0f);
-        s->uv1 = render_pack_uv16(1.0f, (float)i * 64.0f / 128.0f);
-        s->uv2 = render_pack_uv16(1.0f, (float)(i + 1) * 64.0f / 128.0f);
-        prefetch(s);
-        prefetch((char *)s + 32);
-        p = (Header *)++s;
+        sprite = (Sprite *)++p;
+        sprite->pcw = PVR_SPRITE_VERTEX;
+        sprite->z0 = sprite->z1 = sprite->z2 = z;
+        sprite->x0 = x + (float)i * w;
+        sprite->y0 = y;
+        sprite->x1 = x + (float)i * w + w;
+        sprite->y1 = y;
+        sprite->x2 = x + (float)i * w + w;
+        sprite->y2 = y + height;
+        sprite->x3 = x + (float)i * w;
+        sprite->y3 = y + height;
+        sprite->uv0 = render_pack_uv16(0.0f, (float)i * LOGO_HALF_HEIGHT / LOGO_WIDTH);
+        sprite->uv1 = render_pack_uv16(1.0f, (float)i * LOGO_HALF_HEIGHT / LOGO_WIDTH);
+        sprite->uv2 = render_pack_uv16(1.0f, (float)(i + 1) * LOGO_HALF_HEIGHT / LOGO_WIDTH);
+        prefetch(sprite);
+        prefetch((char *)sprite + SPRITE_HALF_BYTES);
+        p = (Header *)++sprite;
     }
     {
-        register unsigned end = 0xfc000000;
-        *sq = (*sq & end) | ((unsigned)s & 0x3ffffff);
+        register unsigned end = SC_SQ_KEEP_MASK;
+        *queue = (*queue & end) | ((unsigned)sprite & SC_SQ_ADDRESS_MASK);
     }
-    if (0) file_queue_abort(&s, &sq); /* SHC regalloc barrier */
-    if (0) s->x0 = z;
-    if (0) s->pcw = 0xf0000000;
+    if (0)
+        file_queue_abort(&sprite, &queue); /* SHC regalloc barrier */
+    if (0)
+        sprite->x0 = z; /* SHC regalloc barrier */
+    if (0)
+        sprite->pcw = 0xf0000000; /* SHC regalloc barrier */
 }
+
+/* Lengths, in frames. */
+#define EPILOGUE_LENGTH 2310
+#define EPILOGUE_LENGTH_THEATER 2394
+#define LAST_FADE_FRAMES 128
+#define TEXTS 6
+
+/* Staff roll: every line takes 40 pixels, and the gaps share what is left of the whole height. */
+#define ROLL_LINE_HEIGHT 40
+#define ROLL_HEIGHT 13088
+#define IF_UNLOCKED_LENGTH 4
+#define PICTURE_WIDTH 640
+#define PICTURE_HEIGHT 320
+#define PICTURE_FORMAT 2307
+#define TEXT_LINES 18
+#define LOGO_HEADER 32
+#define LOGO_SIZE 128
+#define LOGO_FORMAT 256
+#define PICTURE_TOP 20.0f
+#define PICTURE_BOTTOM 340.0f
+#define PICTURE_RIGHT 640.0f
+#define TILE 64.0f
+#define FADE_FRAMES 96
+#define FADE_ALREADY_OVER 97
+#define BGM_FADE_FRAMES 768
+#define PICTURE_FADE_FRAMES 64
+#define PICTURE_FADE_STEP 3.984375f /* 255/64 */
+#define FULL_ALPHA 255
+#define NEXT_PICTURE_DEPTH 3.0f
+#define PICTURE_DEPTH 2.0f
+#define WHITE_WITHOUT_ALPHA 0xffffff
+#define OPAQUE_WHITE 0xffffffff
+#define EPILOGUE_FONT 4
+#define TEXT_LIGHT 232
+#define TEXT_LIGHT_F 232.0f
+#define TEXT_FADE_FRAMES 64.0f
+#define OPAQUE_BLACK 0xff000000
+#define TEXT_Y 356
+#define TEXT_LINE_HEIGHT 32
+#define LINES_PER_TEXT 3
+#define STOP_LOADING_FRAME 48
 
 /* Reads the script: counts its lines and loads the pictures it names. */
 void ending_load_script(void)
 {
     int logo;
 
-    Show *s = &g_mode_work;
-    int *src;
-    int *dst;
+    Show *show = &g_mode_work;
+    int *from;
+    int *to;
     int height;
     int gaps;
-    int i;
-    int k;
-    unsigned uc;
-    int n;
+    int pic_no;
+    int row;
+    unsigned unused_uc;
+    int pic_count;
     int img;
-    Pics *p;
+    Pics *pics;
     int base;
-    char *t;
-    int v;
-    int u;
-    s->phase = 0;
-    s->tick = 0;
-    s->fade = 0;
-    s->pic = 0;
-    if (g_system.mode == 36) g_ending_length = 2310;
-    else g_ending_length = 2394;
-    src = s->lines; dst = src; src++; base = (int)dst; dst++;
-    gaps = 0; height = 0;
-    while (*src) {
-        u = *src++; u += (int)base; t = (char *)u; *dst++ = u;
-        if (t[0] == '@') {
-            switch (t[1]) {
+    char *line;
+    int text;
+    int address;
+    show->phase = 0;
+    show->tick = 0;
+    show->fade = 0;
+    show->pic = 0;
+    if (g_system.mode == SC_MODE_ENDING_INIT)
+        g_ending_length = EPILOGUE_LENGTH;
+    else
+        g_ending_length = EPILOGUE_LENGTH_THEATER;
+    from = show->lines;
+    to = from;
+    from++;
+    base = (int)to;
+    to++;
+    gaps = 0;
+    height = 0;
+    while (*from) {
+        address = *from++;
+        address += (int)base;
+        line = (char *)address;
+        *to++ = address;
+        if (line[0] == '@') {
+            switch (line[1]) {
             case 's':
                 gaps++;
                 break;
             case 'S':
-                height = height + atol(t + 2) * 2;
+                height = height + atol(line + 2) * 2;
                 break;
             case '#':
-                if (character_is_unlocked(atol(t + 2)) == 0) {
-                    dst--;
+                if (character_is_unlocked(atol(line + 2)) == 0) {
+                    to--;
                     continue;
                 } else {
-                    dst[-1] = (int)(t += 4);
+                    to[-1] = (int)(line += IF_UNLOCKED_LENGTH);
                 }
                 break;
             }
         }
-        height += 40;
+        height += ROLL_LINE_HEIGHT;
     }
-    *dst = 0;
-    s->gap = (float)(13088 - height) / (float)gaps;
+    *to = 0;
+    show->gap = (float)(ROLL_HEIGHT - height) / (float)gaps;
     scroll_reset();
-    p = s->pics;
-    n = p->count;
-    s->step = (g_ending_length - 128) / 6;
-    s->shown = 0;
-    s->len[0] = p->len[0];
-    s->len[1] = p->len[1];
-    s->len[2] = p->len[2];
-    s->len[3] = p->len[3];
-    for (i = 0; i < n; i++)
-    {
-        img = p->pic[i]; img += (int)p;
-        s->tex[i] = scroll_load_texture(640, 320, 2307, 0, (char *)(img + (int)((Img *)0)->data));
+    pics = show->pics;
+    pic_count = pics->count;
+    show->step = (g_ending_length - LAST_FADE_FRAMES) / TEXTS;
+    show->shown = 0;
+    show->len[0] = pics->len[0];
+    show->len[1] = pics->len[1];
+    show->len[2] = pics->len[2];
+    show->len[3] = pics->len[3];
+    for (pic_no = 0; pic_no < pic_count; pic_no++) {
+        img = pics->pic[pic_no];
+        img += (int)pics;
+        show->tex[pic_no] = scroll_load_texture(PICTURE_WIDTH, PICTURE_HEIGHT, PICTURE_FORMAT, 0,
+                                                (char *)(img + (int)((Img *)0)->data));
     }
-    s->hold = (g_ending_length - 128) / 6;
-    s->held = 0;
-    s->line = 0;
-    for (k = 0; k < 18; k++) {
-        v = p->text[g_system.lang - 1][k];
-        v += (int)p;
-        p->text[g_system.lang - 1][k] = v;
+    show->hold = (g_ending_length - LAST_FADE_FRAMES) / TEXTS;
+    show->held = 0;
+    show->line = 0;
+    for (row = 0; row < TEXT_LINES; row++) {
+        text = pics->text[g_system.language - 1][row];
+        text += (int)pics;
+        pics->text[g_system.language - 1][row] = text;
     }
-    img = (int)s->lines;
-    img = (int)((int)img + *(int *)img); img = (int)((int)img + 32);
-    s->logo = scroll_load_texture(128, 128, 256, 1, (char *)img);
-    s->lines++;
-    if (g_system.mode == 36) fade_start(7, 96);
-    else fade_start(5, 96);
+    img = (int)show->lines;
+    img = (int)((int)img + *(int *)img);
+    img = (int)((int)img + LOGO_HEADER);
+    show->logo = scroll_load_texture(LOGO_SIZE, LOGO_SIZE, LOGO_FORMAT, 1, (char *)img);
+    show->lines++;
+    if (g_system.mode == SC_MODE_ENDING_INIT)
+        fade_start(SC_FADE_FROM_WHITE, FADE_FRAMES);
+    else
+        fade_start(SC_FADE_FROM_BLACK, FADE_FRAMES);
 }
 
 /* Tiles a picture over the screen.
    The `if (0)` lines make no code: they are matching aids that settle register choices. */
-void ending_draw_picture(int n, float z, unsigned color)
+void ending_draw_picture(int picture, float z, unsigned color)
 {
     int tex;
-    unsigned *sq;
+    unsigned *queue;
     Header *p;
     float y;
     float x;
-    float g;
-    Sprite *s;
+    float unused_g;
+    Sprite *sprite;
 
-    tex = g_mode_work.tex[n];
-    sq = g_vertex_buffer_desc + 2;
-    QACR0 = QACR1 = *sq >> 24;
-    p = (Header *)((*sq & 0x3ffffff) | 0xe0000000);
-    if (0) tex++;
-    if (0) tex++;
-    for (y = 20.0f; y < 340.0f; y += 64.0f) {
-        for (x = 0.0f; x < 640.0f; x += 64.0f) {
-            p->pcw = 0xa2840009;
-            p->isp = 0x82400000;
-            p->tsp = 0x949180db;
-            p->tcw = g_scroll_plane.tex[tex].addr >> 3 & 0x1fffff | 0x18000000;
+    tex = g_mode_work.tex[picture];
+    queue = g_vertex_buffer_desc + 2;
+    QACR0 = QACR1 = *queue >> SQ_AREA_SHIFT;
+    p = (Header *)((*queue & SC_SQ_ADDRESS_MASK) | SQ_AREA);
+    if (0)
+        tex++; /* SHC regalloc barrier */
+    if (0)
+        tex++; /* SHC regalloc barrier */
+    for (y = PICTURE_TOP; y < PICTURE_BOTTOM; y += TILE) {
+        for (x = 0.0f; x < PICTURE_RIGHT; x += TILE) {
+            p->pcw = PVR_SPRITE_STRIPS;
+            p->isp = PVR_SPRITE_ISP;
+            p->tsp = PVR_PICTURE_TSP;
+            p->tcw =
+                g_scroll_plane.tex[tex].addr >> 3 & SC_PVR_TEXTURE_ADDRESS | PVR_PICTURE_FORMAT;
             p->color = color;
             p->offset = 0;
             prefetch(p);
-            s = (Sprite *)++p;
-            s->pcw = 0xf0000000;
-            s->z0 = s->z1 = s->z2 = z;
-            s->x0 = x;
-            s->y0 = y;
-            s->x1 = x + 64.0f;
-            s->y1 = y;
-            s->x2 = x + 64.0f;
-            s->y2 = y + 64.0f;
-            s->x3 = x;
-            s->y3 = y + 64.0f;
-            s->uv0 = 0;
-            s->uv1 = 0x3f800000;
-            s->uv2 = 0x3f803f80;
-            prefetch(s);
-            prefetch((char *)s + 32);
-            p = (Header *)++s;
+            sprite = (Sprite *)++p;
+            sprite->pcw = PVR_SPRITE_VERTEX;
+            sprite->z0 = sprite->z1 = sprite->z2 = z;
+            sprite->x0 = x;
+            sprite->y0 = y;
+            sprite->x1 = x + TILE;
+            sprite->y1 = y;
+            sprite->x2 = x + TILE;
+            sprite->y2 = y + TILE;
+            sprite->x3 = x;
+            sprite->y3 = y + TILE;
+            sprite->uv0 = 0;
+            sprite->uv1 = UV_1_0;
+            sprite->uv2 = UV_1_1;
+            prefetch(sprite);
+            prefetch((char *)sprite + SPRITE_HALF_BYTES);
+            p = (Header *)++sprite;
             tex++;
         }
     }
-    if (0) s->uv1 = 0xa2840009;
-    if (0) s->uv1 = 0xa2840009;
-    if (0) s->uv1 = 0xa2840009;
-    if (0) s->uv1 = 0x949180db;
-    if (0) s->uv1 = 0x949180db;
-    if (0) s->uv1 = 0x949180db;
-    if (0) s->uv1 = 0x1fffff;
-    if (0) s->uv1 = 0x1fffff;
-    if (0) s->uv1 = 0x82400000;
+    if (0)
+        sprite->uv1 = 0xa2840009; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = 0xa2840009; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = 0xa2840009; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = 0x949180db; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = 0x949180db; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = 0x949180db; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = SC_PVR_TEXTURE_ADDRESS; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = SC_PVR_TEXTURE_ADDRESS; /* SHC regalloc barrier */
+    if (0)
+        sprite->uv1 = 0x82400000; /* SHC regalloc barrier */
     {
-        register unsigned end = 0xfc000000;
-        *sq = (*sq & end) | ((unsigned)s & 0x3ffffff);
+        register unsigned end = SC_SQ_KEEP_MASK;
+        *queue = (*queue & end) | ((unsigned)sprite & SC_SQ_ADDRESS_MASK);
     }
 }
 
 /* The first part: pictures that fade into each other over three lines of text. */
 int ending_epilogue_update(void)
 {
-    Show *s = &g_mode_work;
-    int t = s->tick++;
+    Show *show = &g_mode_work;
+    int tick = show->tick++;
     int pic;
-    unsigned c3;
+    unsigned unused_c3;
     int line;
-    unsigned c;
+    unsigned colour;
     int next;
     int held;
-    int i;
-    unsigned a;
-    int y;
+    int row;
+    unsigned fade_in;
+    int text_y;
     int hold;
-    int n;
-    int i1;
-    int i2;
-    int y1;
-    register int y2;
-    unsigned c1;
-    register unsigned c2;
-    unsigned b;
-    register int b2;
-    float f;
-    register int q;
+    int shown;
+    int row1;
+    int unused_i2;
+    int text_y1;
+    register int text_y2;
+    unsigned pic_alpha;
+    register unsigned unused_c2;
+    unsigned fade_out;
+    register int unused_b2;
+    float unused_f;
+    register int unused_q;
 
     /* SHC regalloc barrier */
-    if (t >= 96 && g_mode_work.fade == 0) { if (0) s->fade = 0; if (g_match_pads->pressed & 0x8000) {
-if (0) s->gap = (float)held;
-        if (g_system.mode == 37 || g_system.mode == 63) {
-            s->fade = 97;
-        } else if (t < g_ending_length - 96) {
-            s->fade = 1;
-            fade_start(6, 96);
-            bgm_fade_out(768);
-        }
-    } }
-    pic = s->pic;
-    if (pic + 1 < s->pics->count) {
-        n = s->shown++;
-        if (n > s->step * s->len[pic]) {
-            c1 = (unsigned)((float)(n - s->step * s->len[pic]) * 3.984375f);
-            if (c1 > 255) c1 = 255;
-            { float z = 3.0f; ending_draw_picture(pic + 1, z, c1 << 24 | 0xffffff); }
-        }
-        if (n >= s->step * s->len[pic] + 64) {
-            s->pic = ++pic;
-            s->shown = 64;
+    if (tick >= FADE_FRAMES && g_mode_work.fade == 0) {
+        if (0)
+            show->fade = 0;
+        if (g_match_pads->pressed & 0x8000) {
+            if (0)
+                show->gap = (float)held; /* SHC regalloc barrier */
+            if (g_system.mode == SC_MODE_ENDING || g_system.mode == SC_MODE_MISSION) {
+                show->fade = FADE_ALREADY_OVER;
+            } else if (tick < g_ending_length - FADE_FRAMES) {
+                show->fade = 1;
+                fade_start(SC_FADE_TO_BLACK, FADE_FRAMES);
+                bgm_fade_out(BGM_FADE_FRAMES);
+            }
         }
     }
-    ending_draw_picture(pic, 2.0f, 0xffffffff);
-    line = s->line;
-    held = s->held++;
-    text_set_font(4);
-    hold = s->hold; next = line + 1;
-    if (line < 6) {
-        
+    pic = show->pic;
+    if (pic + 1 < show->pics->count) {
+        shown = show->shown++;
+        if (shown > show->step * show->len[pic]) {
+            pic_alpha =
+                (unsigned)((float)(shown - show->step * show->len[pic]) * PICTURE_FADE_STEP);
+            if (pic_alpha > FULL_ALPHA)
+                pic_alpha = FULL_ALPHA;
+            {
+                float z = NEXT_PICTURE_DEPTH;
+                ending_draw_picture(pic + 1, z, pic_alpha << 24 | WHITE_WITHOUT_ALPHA);
+            }
+        }
+        if (shown >= show->step * show->len[pic] + PICTURE_FADE_FRAMES) {
+            show->pic = ++pic;
+            show->shown = PICTURE_FADE_FRAMES;
+        }
+    }
+    ending_draw_picture(pic, PICTURE_DEPTH, OPAQUE_WHITE);
+    line = show->line;
+    held = show->held++;
+    text_set_font(EPILOGUE_FONT);
+    hold = show->hold;
+    next = line + 1;
+    if (line < TEXTS) {
+
         if (held <= hold) {
-            a = (unsigned)((float)held * 232.0f / 64.0f);
-            if (a > 232) a = 232;
-            c = a << 16 | a << 8 | a | 0xff000000;
-            y = 356;
-            for (i = 0; i < 3; i++) {
-                text_printf_centered(320.0f, (float)(356 + i * 32), k_fmt_epilogue_text_current, c, s->pics->text[g_system.lang - 1][line * 3 + i]);
+            fade_in = (unsigned)((float)held * TEXT_LIGHT_F / TEXT_FADE_FRAMES);
+            if (fade_in > TEXT_LIGHT)
+                fade_in = TEXT_LIGHT;
+            colour = fade_in << 16 | fade_in << 8 | fade_in | OPAQUE_BLACK;
+            text_y = TEXT_Y;
+            for (row = 0; row < LINES_PER_TEXT; row++) {
+                text_printf_centered(
+                    SC_VIEW_CENTER_X, (float)(TEXT_Y + row * TEXT_LINE_HEIGHT),
+                    k_fmt_epilogue_text_current, colour,
+                    show->pics->text[g_system.language - 1][line * LINES_PER_TEXT + row]);
             }
         } else {
-            b = (unsigned)(-((float)(held - hold) * 232.0f / (s->hold, 64.0f)) + 232.0f);
-            if (b > 232) b = 232;
-            else if ((int)b < 0) b = 0;
-if (0) held = (int)&((int *)held)[line * 3]; /* SHC regalloc barrier */
-            c = b << 16 | b << 8 | b | 0xff000000;
-            y1 = 356;
-            for (i1 = 0; i1 < 3; i1++) {
-                text_printf_centered(320.0f, (float)(356 + i1 * 32), k_fmt_epilogue_text_current, c, s->pics->text[g_system.lang - 1][line * 3 + i1]);
+            fade_out =
+                (unsigned)(-((float)(held - hold) * TEXT_LIGHT_F / (show->hold, TEXT_FADE_FRAMES)) +
+                           TEXT_LIGHT_F);
+            if (fade_out > TEXT_LIGHT)
+                fade_out = TEXT_LIGHT;
+            else if ((int)fade_out < 0)
+                fade_out = 0;
+            if (0)
+                held = (int)&((int *)held)[line * 3]; /* SHC regalloc barrier */
+            colour = fade_out << 16 | fade_out << 8 | fade_out | OPAQUE_BLACK;
+            text_y1 = TEXT_Y;
+            for (row1 = 0; row1 < LINES_PER_TEXT; row1++) {
+                text_printf_centered(
+                    SC_VIEW_CENTER_X, (float)(TEXT_Y + row1 * TEXT_LINE_HEIGHT),
+                    k_fmt_epilogue_text_current, colour,
+                    show->pics->text[g_system.language - 1][line * LINES_PER_TEXT + row1]);
             }
-            if (next < 6) {
-                b = 232 - b;
-                c = b << 16 | b << 8 | b | 0xff000000;
-                y2 = 356;
-                for (i = 0; i < 3; i++) {
-                    text_printf_centered(320.0f, (float)(356 + i * 32), k_fmt_epilogue_text_next, c, s->pics->text[g_system.lang - 1][next * 3 + i]);
+            if (next < TEXTS) {
+                fade_out = TEXT_LIGHT - fade_out;
+                colour = fade_out << 16 | fade_out << 8 | fade_out | OPAQUE_BLACK;
+                text_y2 = TEXT_Y;
+                for (row = 0; row < LINES_PER_TEXT; row++) {
+                    text_printf_centered(
+                        SC_VIEW_CENTER_X, (float)(TEXT_Y + row * TEXT_LINE_HEIGHT),
+                        k_fmt_epilogue_text_next, colour,
+                        show->pics->text[g_system.language - 1][next * LINES_PER_TEXT + row]);
                 }
             }
         }
     }
-    if (held >= s->hold + 64) {
-        s->line = next;
-        s->held = 64;
+    if (held >= show->hold + PICTURE_FADE_FRAMES) {
+        show->line = next;
+        show->held = PICTURE_FADE_FRAMES;
     }
-    if (t >= g_ending_length || g_mode_work.fade > 96) {
-        if (g_system.mode != 37 && g_system.mode != 63 && t >= g_ending_length) {
+    if (tick >= g_ending_length || g_mode_work.fade > FADE_FRAMES) {
+        if (g_system.mode != SC_MODE_ENDING && g_system.mode != SC_MODE_MISSION &&
+            tick >= g_ending_length) {
             bgm_stop();
             file_queue_abort();
-            if (g_system.from == 15) select_load_data_start(g_work_ram);
-            else stage_load_start(stage_get_character_home(g_main_player->disc));
+            if (g_system.previous_main_mode == SC_MODE_CHARACTER_SELECT)
+                select_load_data_start(g_work_ram);
+            else
+                stage_load_start(stage_get_character_home(g_main_player->character));
         }
         return 1;
     }
-    if (0) ; /* SHC regalloc barrier */
-    if (s->fade == 48) {
-        
+    if (0)
+        ; /* SHC regalloc barrier */
+    if (show->fade == STOP_LOADING_FRAME) {
+
         bgm_stop();
         file_queue_abort();
-        if (g_system.from == 15) select_load_data_start(g_work_ram);
-        else stage_load_start(stage_get_character_home(g_main_player->disc));
+        if (g_system.previous_main_mode == SC_MODE_CHARACTER_SELECT)
+            select_load_data_start(g_work_ram);
+        else
+            stage_load_start(stage_get_character_home(g_main_player->character));
     }
-    if (s->fade > 0) s->fade++;
+    if (show->fade > 0)
+        show->fade++;
     return 0;
 }
 
+/* The staff roll: black bars frame the picture, and the lines slide in from the sides during the first 640 frames. */
+#define STAFF_ROLL_BGM 34
+#define PICTURE_LIGHT 255
+#define PICTURE_LIGHT_LEAST 128
+#define SIDE_BAR_MOST 80.0f
+#define TOP_BAR_MOST 64.0f
+#define SCREEN_WIDTH 640.0f
+#define BAR_FRAMES 512.0f
+#define BAR_DEPTH 4.0f
+#define BAR_SCALE 4.0f
+#define SCREEN_HEIGHT 480.0f
+#define BAR_TOP_Y 20.0f
+#define BAR_BOTTOM_Y 440.0f
+#define ROLL_DEPTH 5.0f
+#define SHADOW_DEPTH 4.0f
+#define SHADOW_OFFSET 5.0f
+#define SHADOW_COLOR 0x80000000
+#define ROLL_START_Y 84.0f
+#define ROLL_START_FRAME 840
+#define ROLL_SPEED 2.0f
+#define ROLL_TEXT_HEIGHT 1.25f
+#define ROLL_BOTTOM 512.0f
+#define ROLL_TOP (-48.0f)
+#define LOGO_TOP (-128.0f)
+#define LOGO_BOTTOM 480.0f
+#define LOGO_Y 32.0f
+#define LOGO_SHADOW_Y 37.0f
+#define LOGO_SCALE 1.5f
+#define RULE_EXTRA_WIDTH 32.0f
+#define RULE_EXTRA_LEFT 16.0f
+#define RULE_Y 26.0f
+#define RULE_SHADOW_Y 31.0f
+#define RULE_END_COLOR 0xff606060
+#define TITLE_Y 22.0f
+#define TITLE_GLOW_COLOR 0x94000000
+#define TITLE_STOP_Y 220.0f
+#define SLIDE_FRAMES 640
+#define SLIDE_FRAMES_F 640.0f
+#define SLIDE_SPEED 0.8f
+#define TEXT_LEFT 120.0f
+#define TEXT_RIGHT 410.0f
+#define SHADOW_X 325.0f
+#define SHADOW_LEFT 125.0f
+#define SHADOW_RIGHT 415.0f
+#define SCREEN_CENTER 320
+#define SHADOW_CENTER 325
+#define ROLL_STEP 40.0f
+#define ROLL_FADE_FRAME 7640
+#define ROLL_END_FRAME 7768
+#define ROLL_FADE_FRAMES 128
+#define ROLL_BGM_FADE_FRAMES 1024
+#define ROLL_STOP_FRAME 64
+
+/* Draws the staff roll over the last picture, framed by black bars that close at the end. A line that starts with '@'
+ * is a command: s a gap, S a skip, L the logo, U an underlined heading, E the title logo at the end, W the closing
+ * bars, C a colour. During the first 640 frames the lines slide in from both sides. Returns 1 when it is over; Start
+ * leaves early. */
 int ending_staff_roll_update(void)
 {
-    Show *s = &g_mode_work;
-    int t = s->tick++;
-    Box b;
-    Vec4 v0;
-    float sy;
-    Vec4 v1;
-    float ft;
-    float w;
-    float h;
-    register float x;
-    float g;
-    int c;
-    float y;
+    Show *show = &g_mode_work;
+    int tick = show->tick++;
+    Box bar;
+    Vec4 line_from;
+    float scale_y;
+    Vec4 line_to;
+    float tick_f;
+    float side_bar;
+    float top_bar;
+    register float unused_x;
+    float unused_g;
+    int grey;
+    float roll_y;
     int *text;
-    float sx;
-    float fy;
-    char *p;
+    float scale_x;
+    float line_y;
+    char *line;
     float wide;
     float left;
-    float fy5;
+    float shadow_y;
     float right;
-    float fy31;
+    float unused_fy31;
     float speed;
-    float fy26;
+    float rule_y;
     int color;
-    int k;
+    int slide;
     float scroll;
 
-    if (t <= 0) {
-        s->fade = 0;
-        s->wipe = 0;
-        if (0) sx = 0.0f; /* SHC regalloc barrier */
-        s->scroll = 0.0f;
+    if (tick <= 0) {
+        show->fade = 0;
+        show->wipe = 0;
+        if (0)
+            scale_x = 0.0f; /* SHC regalloc barrier */
+        show->scroll = 0.0f;
         bgm_stop();
         file_queue_abort();
-    } else if (t == 1) {
-        bgm_play(34);
+    } else if (tick == 1) {
+        bgm_play(STAFF_ROLL_BGM);
     }
-    c = 255 - t / 2 > 128 ? 255 - t / 2 : 128;
-    { unsigned g = c << 16 | c << 8 | c | 0xff000000; ending_draw_picture(s->pics->count - 1, 2.0f, g); }
-    
-    if ((ft = (float)t, s->wipe == 0)) {
-        w = 80.0f > ft * 640.0f / 512.0f / 2.0f ? ft * 640.0f / 512.0f / 2.0f : 80.0f;
-        h = 64.0f > ft / 2.0f ? ft / 2.0f : 64.0f;
+    grey = PICTURE_LIGHT - tick / 2 > PICTURE_LIGHT_LEAST ? PICTURE_LIGHT - tick / 2
+                                                          : PICTURE_LIGHT_LEAST;
+    {
+        unsigned unused_g = grey << 16 | grey << 8 | grey | OPAQUE_BLACK;
+        ending_draw_picture(show->pics->count - 1, PICTURE_DEPTH, unused_g);
+    }
+
+    if ((tick_f = (float)tick, show->wipe == 0)) {
+        side_bar = SIDE_BAR_MOST > tick_f * SCREEN_WIDTH / BAR_FRAMES / 2.0f
+                       ? tick_f * SCREEN_WIDTH / BAR_FRAMES / 2.0f
+                       : SIDE_BAR_MOST;
+        top_bar = TOP_BAR_MOST > tick_f / 2.0f ? tick_f / 2.0f : TOP_BAR_MOST;
     } else {
-        w = (float)(++s->wipe << 2) * 640.0f / 512.0f + 80.0f;
-        h = (float)(s->wipe << 2) + 64.0f;
+        side_bar = (float)(++show->wipe << 2) * SCREEN_WIDTH / BAR_FRAMES + SIDE_BAR_MOST;
+        top_bar = (float)(show->wipe << 2) + TOP_BAR_MOST;
     }
-    b.z = 4.0f;
-    b.w = w / 4.0f;
-    b.h = 480.0f;
-    b.x = 0.0f;
-    b.y = 0.0f;
-if (0) s->x = left; /* SHC regalloc barrier */
-    render_fill_box(&b, 0xff000000, 0);
-    b.x = 640.0f - b.w;
-    render_fill_box(&b, 0xff000000, 0);
-    b.x = 0.0f;
-    b.y = 20.0f;
-    b.w = 640.0f;
-    b.h = h / 4.0f;
-    render_fill_box(&b, 0xff000000, 0);
-    b.y = 440.0f - b.h;
-    render_fill_box(&b, 0xff000000, 0);
-    text_set_depth(5.0f);
-    y = 84.0f;
-    scroll = s->scroll;
-    speed = t > 840 ? 2.0f : 0.0f;
-    text = s->lines; s->side = 0;
-    while ((p = (char *)*text++)) {
-        sx = 1.0f; sy = 1.25f;
-        fy = y - scroll;
-        if (fy > 512.0f) break;
-        if (*p == '@') {
-            p++; color = 0xffe8e8e8; p++;
-            switch (p[-1]) {
+    /* The four black bars. */
+    bar.z = BAR_DEPTH;
+    bar.w = side_bar / BAR_SCALE;
+    bar.h = SCREEN_HEIGHT;
+    bar.x = 0.0f;
+    bar.y = 0.0f;
+    if (0)
+        show->x = left; /* SHC regalloc barrier */
+    render_fill_box(&bar, OPAQUE_BLACK, 0);
+    bar.x = SCREEN_WIDTH - bar.w;
+    render_fill_box(&bar, OPAQUE_BLACK, 0);
+    bar.x = 0.0f;
+    bar.y = BAR_TOP_Y;
+    bar.w = SCREEN_WIDTH;
+    bar.h = top_bar / BAR_SCALE;
+    render_fill_box(&bar, OPAQUE_BLACK, 0);
+    bar.y = BAR_BOTTOM_Y - bar.h;
+    render_fill_box(&bar, OPAQUE_BLACK, 0);
+    text_set_depth(ROLL_DEPTH);
+    roll_y = ROLL_START_Y;
+    scroll = show->scroll;
+    speed = tick > ROLL_START_FRAME ? ROLL_SPEED : 0.0f;
+    text = show->lines;
+    show->side = 0;
+    while ((line = (char *)*text++)) {
+        scale_x = 1.0f;
+        scale_y = ROLL_TEXT_HEIGHT;
+        line_y = roll_y - scroll;
+        if (line_y > ROLL_BOTTOM)
+            break;
+        /* A command? */
+        if (*line == '@') {
+            line++;
+            color = SC_COLOR_WHITE;
+            line++;
+            switch (line[-1]) {
             case 's':
-                y += s->gap;
+                roll_y += show->gap;
                 goto next;
             case 'S':
-                y = y + (float)atol(p) * 2.0f;
+                roll_y = roll_y + (float)atol(line) * 2.0f;
                 goto next;
             case 'L':
-                if (fy >= -128.0f && fy <= 480.0f) {
-                    ending_draw_logo(s->x, fy + 32.0f, 5.0f, s->logo, color, 1.5f);
-                    ending_draw_logo(s->x + 5.0f, fy + 37.0f, 4.0f, s->logo, 0x80000000, 1.5f);
+                if (line_y >= LOGO_TOP && line_y <= LOGO_BOTTOM) {
+                    ending_draw_logo(show->x, line_y + LOGO_Y, ROLL_DEPTH, show->logo, color,
+                                     LOGO_SCALE);
+                    ending_draw_logo(show->x + SHADOW_OFFSET, line_y + LOGO_SHADOW_Y, SHADOW_DEPTH,
+                                     show->logo, SHADOW_COLOR, LOGO_SCALE);
                 }
-                s->side ^= 1;
+                show->side ^= 1;
                 goto next;
             case 'U':
-                sy = 1.0f; p++;
-                if (fy > -48.0f && fy < 512.0f) {
+                scale_y = 1.0f;
+                line++;
+                if (line_y > ROLL_TOP && line_y < ROLL_BOTTOM) {
                     text_set_proportional(1);
-                    wide = text_measure(p) + 32.0f;
-                    left = text_get_centered_x(320.0f, p) - 16.0f;
-                    v0.x = left; v0.y = fy26 = fy + 26.0f;
-                    
-                    v0.z = 5.0f;
-                    v1.x = 320.0f;
-                    v1.y = fy26;
-if (0) { int q = s->side; s->side = q; } /* SHC regalloc barrier */
-                    v1.z = 5.0f;
-                    render_line_gradient(&v0, &v1, 0xff606060, color, 0, 2);
-                    v0.x = 320.0f;
-                    v0.y = fy26;
-                    v0.z = 5.0f;
-                    right = wide + left; v1.x = right;
-                    v1.y = fy26;
-                    v1.z = 5.0f;
-                    render_line_gradient(&v0, &v1, color, 0xff606060, 0, 2);
-                    v0.x = left + 5.0f;
-                    v0.y = fy + 31.0f;
-                    v0.z = 4.0f;
-                    v1.x = right + 5.0f;
-                    v1.y = fy + 31.0f;
-                    v1.z = 4.0f;
-                    render_line_wide(&v0, &v1, 0x80000000, 2, 2);
+                    wide = text_measure(line) + RULE_EXTRA_WIDTH;
+                    left = text_get_centered_x(320.0f, line) - RULE_EXTRA_LEFT;
+                    line_from.x = left;
+                    line_from.y = rule_y = line_y + RULE_Y;
+
+                    line_from.z = ROLL_DEPTH;
+                    line_to.x = 320.0f;
+                    line_to.y = rule_y;
+                    if (0) {
+                        int unused_side = show->side;
+                        show->side = unused_side;
+                    } /* SHC regalloc barrier */
+                    line_to.z = ROLL_DEPTH;
+                    render_line_gradient(&line_from, &line_to, RULE_END_COLOR, color, 0, 2);
+                    line_from.x = 320.0f;
+                    line_from.y = rule_y;
+                    line_from.z = ROLL_DEPTH;
+                    right = wide + left;
+                    line_to.x = right;
+                    line_to.y = rule_y;
+                    line_to.z = ROLL_DEPTH;
+                    render_line_gradient(&line_from, &line_to, color, RULE_END_COLOR, 0, 2);
+                    line_from.x = left + SHADOW_OFFSET;
+                    line_from.y = line_y + RULE_SHADOW_Y;
+                    line_from.z = SHADOW_DEPTH;
+                    line_to.x = right + SHADOW_OFFSET;
+                    line_to.y = line_y + RULE_SHADOW_Y;
+                    line_to.z = SHADOW_DEPTH;
+                    render_line_wide(&line_from, &line_to, SHADOW_COLOR, 2, 2);
                 }
                 text_set_color(color);
                 break;
             case 'E':
-                title_draw_logo_sprite(320.0f, fy + 22.0f, 5.0f, color, 0x94000000, 1.0f);
-                if (fy <= 220.0f) speed = 0.0f;
+                title_draw_logo_sprite(320.0f, line_y + TITLE_Y, ROLL_DEPTH, color,
+                                       TITLE_GLOW_COLOR, 1.0f);
+                if (line_y <= TITLE_STOP_Y)
+                    speed = 0.0f;
                 goto next;
             case 'W':
-                if (s->wipe == 0) s->wipe = 1;
+                if (show->wipe == 0)
+                    show->wipe = 1;
                 goto next;
             case 'C':
-                switch (atol(p)) {
-                case 0: text_set_color(color); break; case 1: color = 0xff00e8e8; text_set_color(color); break; case 2: color = 0xffe8e800; text_set_color(color); break;
+                switch (atol(line)) {
+                case 0:
+                    text_set_color(color);
+                    break;
+                case 1:
+                    color = SC_COLOR_CYAN;
+                    text_set_color(color);
+                    break;
+                case 2:
+                    color = SC_COLOR_YELLOW;
+                    text_set_color(color);
+                    break;
                 }
-                p += 2;
+                line += 2;
                 break;
             default:
                 goto next;
             }
         }
-        if (fy > -48.0f && fy < 512.0f) {
-            text_set_depth(5.0f);
+        if (line_y > ROLL_TOP && line_y < ROLL_BOTTOM) {
+            text_set_depth(ROLL_DEPTH);
             text_set_proportional(1);
             text_printf(k_fmt_staff_roll_text_setup);
             g_text_state.shadow = 1;
-            text_set_scale_xy(sx, sy);
-            fy5 = fy + 5.0f;
-            if (t > 640) {
-                text_printf_centered(320.0f, fy, p, 120.0f, 410.0f);
-                text_set_color(0x80000000);
-                text_set_depth(4.0f);
-                text_printf_centered(325.0f, fy5, p, 125.0f, 415.0f);
+            text_set_scale_xy(scale_x, scale_y);
+            shadow_y = line_y + SHADOW_OFFSET;
+            /* Draw the line and its shadow, sliding in at first. */
+            if (tick > SLIDE_FRAMES) {
+                text_printf_centered(SC_VIEW_CENTER_X, line_y, line, TEXT_LEFT, TEXT_RIGHT);
+                text_set_color(SHADOW_COLOR);
+                text_set_depth(SHADOW_DEPTH);
+                text_printf_centered(SHADOW_X, shadow_y, line, SHADOW_LEFT, SHADOW_RIGHT);
             } else {
-                k = (int)((640.0f - ft) * 0.8f);
-if (0) fy5 = 0.0f; /* SHC regalloc barrier */
-                s->x = (float)(320 - k);
-                if (s->side == 0) {
-                    text_printf_centered((float)(k + 320), fy, p);
-                    text_set_color(0x80000000);
-                    text_set_depth(4.0f);
-                    text_printf_centered((float)(k + 325), fy5, p);
+                slide = (int)((SLIDE_FRAMES_F - tick_f) * SLIDE_SPEED);
+                if (0)
+                    shadow_y = 0.0f; /* SHC regalloc barrier */
+                show->x = (float)(SCREEN_CENTER - slide);
+                if (show->side == 0) {
+                    text_printf_centered((float)(slide + SCREEN_CENTER), line_y, line);
+                    text_set_color(SHADOW_COLOR);
+                    text_set_depth(SHADOW_DEPTH);
+                    text_printf_centered((float)(slide + SHADOW_CENTER), shadow_y, line);
                 } else {
-                    text_printf_centered(s->x, fy, p);
-                    text_set_color(0x80000000);
-                    text_set_depth(4.0f);
-                    text_printf_centered(s->x + 5.0f, fy5, p);
+                    text_printf_centered(show->x, line_y, line);
+                    text_set_color(SHADOW_COLOR);
+                    text_set_depth(SHADOW_DEPTH);
+                    text_printf_centered(show->x + SHADOW_OFFSET, shadow_y, line);
                 }
             }
             text_set_proportional(0);
             text_set_scale_xy(1.0f, 1.0f);
-            s->side ^= 1;
+            show->side ^= 1;
         }
     next:
-        y = y + 40.0f;
+        roll_y = roll_y + ROLL_STEP;
     }
-    s->scroll += speed;
-    if (s->fade == 0) {
-        if (t >= 7640 || (g_main_player->pressed & 0x8000)) {
-            s->fade++;
-            fade_start(6, 128);
-            if (g_main_player->pressed & 0x8000) bgm_fade_out(1024);
+    show->scroll += speed;
+    if (show->fade == 0) {
+        if (tick >= ROLL_FADE_FRAME || (g_main_player->gamepad_pressed & SC_PAD_START)) {
+            show->fade++;
+            fade_start(SC_FADE_TO_BLACK, ROLL_FADE_FRAMES);
+            if (g_main_player->gamepad_pressed & SC_PAD_START)
+                bgm_fade_out(ROLL_BGM_FADE_FRAMES);
         }
     } else {
-        if (s->fade++ > 128) return 1;
-        else if (s->fade == 64) {
+        if (show->fade++ > ROLL_FADE_FRAMES)
+            return 1;
+        else if (show->fade == ROLL_STOP_FRAME) {
             bgm_stop();
             file_queue_abort();
-            if (g_system_mode != 63) stage_load_start(stage_get_character_home(g_main_player->disc));
-            else mission_request_data_load();
+            if (g_system_mode != SC_MODE_MISSION)
+                stage_load_start(stage_get_character_home(g_main_player->character));
+            else
+                mission_request_data_load();
         }
     }
-    return t > 7768;
+    return tick > ROLL_END_FRAME;
 }
 /* Runs the current part and goes on to the next when it ends. */
 int ending_update(void)
 {
-    Show *s = &g_mode_work;
-    if (g_ending_phase_table[s->phase]()) {
-        if (!(g_system_mode == 37 || g_system_mode == 63)) return 1;
-        if ((unsigned)++s->phase < 2u) ;
-        else return 1;
-        s->tick = 0;
+    Show *show = &g_mode_work;
+    if (g_ending_phase_table[show->phase]()) {
+        if (!(g_system_mode == SC_MODE_ENDING || g_system_mode == SC_MODE_MISSION))
+            return 1;
+        if ((unsigned)++show->phase < 2u)
+            ;
+        else
+            return 1;
+        show->tick = 0;
     }
     return 0;
 }

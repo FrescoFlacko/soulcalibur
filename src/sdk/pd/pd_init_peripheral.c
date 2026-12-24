@@ -105,16 +105,23 @@ void pd_peripheral_decode_buttons(PdPeripheral *out, U8 *data, int unit)
     data = *(U8 **)(data + 8) + 8;
     buttons = data[0] | ((U32)data[1] << 8) | 0xffff0000;
     if ((U32)(int)(signed char)data[3] >= (U32)(int)(signed char)pdgThOn) {
-        buttons &= ~0x20000; pd_right_trigger_latch[unit] = 1;
+        buttons &= ~0x20000;
+        pd_right_trigger_latch[unit] = 1;
     } else if ((U32)(int)(signed char)data[3] <= (U32)(int)(signed char)pdgThOff) {
-        buttons |= 0x20000; pd_right_trigger_latch[unit] = 0;
-    } else if (pd_right_trigger_latch[unit]) buttons &= ~0x20000;
+        buttons |= 0x20000;
+        pd_right_trigger_latch[unit] = 0;
+    } else if (pd_right_trigger_latch[unit])
+        buttons &= ~0x20000;
     if ((U32)(int)(signed char)data[2] >= (U32)(int)(signed char)pdgThOn) {
-        buttons &= ~0x10000; pd_left_trigger_latch[unit] = 1;
+        buttons &= ~0x10000;
+        pd_left_trigger_latch[unit] = 1;
     } else if ((U32)(int)(signed char)data[2] <= (U32)(int)(signed char)pdgThOff) {
-        buttons |= 0x10000; pd_left_trigger_latch[unit] = 0;
-    } else if (pd_left_trigger_latch[unit]) buttons &= ~0x10000;
-    if (!pdgLogic) buttons ^= 0xffffffff;
+        buttons |= 0x10000;
+        pd_left_trigger_latch[unit] = 0;
+    } else if (pd_left_trigger_latch[unit])
+        buttons &= ~0x10000;
+    if (!pdgLogic)
+        buttons ^= 0xffffffff;
     out->on = buttons;
     out->r = (out->support & 0x10000) ? data[2] : 0;
     out->l = (out->support & 0x20000) ? data[3] : 0;

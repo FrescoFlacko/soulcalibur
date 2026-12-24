@@ -1,4 +1,5 @@
 /* @unit 8c0e5de0-8c0e5fa0 -round=zero -speed */
+/* Character select: the "your choice" label with its moving bar. */
 typedef struct {
     float x, y;
     float w, h;
@@ -22,29 +23,29 @@ extern void menu_draw_slanted_bar(Box *p, float slant, unsigned int *color);
 
 void select_draw_your_choice_label(float x, float y, float z)
 {
-    int n;
-    Box b;
-    Colors c1;
-    Colors c2;
-    float s;
+    int alpha;
+    Box box;
+    Colors left_colors;
+    Colors right_colors;
+    float wave;
     float w;
-    float hw = 130.0f;
+    float half_width = 130.0f;
 
-    c1 = g_select_your_choice_bar_colors_left;
-    c2 = g_select_your_choice_bar_colors_right;
-    s = math_sin_turns(g_select_frame_count % 500 / 500.0f);
-    w = 130.0f + s * s * 80.0f;
-    b.x = x - hw - 10.0f;
-    b.w = w;
-    b.y = y - 10.0f;
-    b.h = 40.0f;
-    b.z = z;
-    menu_draw_slanted_bar(&b, 20.0f, c1.c);
-    b.x += b.w;
-    b.w = 260.0f - b.w;
-    menu_draw_slanted_bar(&b, 20.0f, c2.c);
+    left_colors = g_select_your_choice_bar_colors_left;
+    right_colors = g_select_your_choice_bar_colors_right;
+    wave = math_sin_turns(g_select_frame_count % 500 / 500.0f);
+    w = 130.0f + wave * wave * 80.0f;
+    box.x = x - half_width - 10.0f;
+    box.w = w;
+    box.y = y - 10.0f;
+    box.h = 40.0f;
+    box.z = z;
+    menu_draw_slanted_bar(&box, 20.0f, left_colors.c);
+    box.x += box.w;
+    box.w = 260.0f - box.w;
+    menu_draw_slanted_bar(&box, 20.0f, right_colors.c);
     text_set_proportional(1);
-    n = 175 + (int)(math_sin_turns(g_select_frame_count % 70 / 70.0f) * 80.0f);
-    text_printf(g_select_your_choice_text_style, n, 1, z + 10.0f, 1, 0.6f);
+    alpha = 175 + (int)(math_sin_turns(g_select_frame_count % 70 / 70.0f) * 80.0f);
+    text_printf(g_select_your_choice_text_style, alpha, 1, z + 10.0f, 1, 0.6f);
     text_printf_centered(x, y, g_select_your_choice_text);
 }

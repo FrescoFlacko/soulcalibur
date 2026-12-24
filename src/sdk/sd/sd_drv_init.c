@@ -25,7 +25,9 @@ typedef struct {
 
 extern SD_MEMBLK *volatile g_sd_drv_mem_blk;
 extern Sint32 sdgExistSndDrv;
-extern Sint32 sdARM7ResetKeep(), sdARM7ResetRel(), sdSndMemClear(), sdMemBlkCreate(), sdMemBlkDestroy(), sdMemBlkSetPrm(), sdMemBlkTransfer(), sdDrvGetInfo(), sdMemBlkExecuteCallback();
+extern Sint32 sdARM7ResetKeep(), sdARM7ResetRel(), sdSndMemClear(), sdMemBlkCreate(),
+    sdMemBlkDestroy(), sdMemBlkSetPrm(), sdMemBlkTransfer(), sdDrvGetInfo(),
+    sdMemBlkExecuteCallback();
 
 Sint32 sdDrvInit(SD_MEMBLK *drv)
 {
@@ -45,17 +47,17 @@ Sint32 sdDrvInit(SD_MEMBLK *drv)
     if (file->ver != 1 || file->rev > 1) {
         ret = 0xb000002;
     } else {
-    sdARM7ResetKeep();
-    sdSndMemClear();
-    sdMemBlkCreate(&g_sd_drv_mem_blk);
-    sdMemBlkSetPrm(g_sd_drv_mem_blk, file + 1, file->size, -1, 0);
-    sdMemBlkTransfer(g_sd_drv_mem_blk, 0);
-    sdARM7ResetRel();
-    for (i = 0x200000; i != 0; i--)
-        ;
-    sdgExistSndDrv = 1;
-    sdDrvGetInfo();
-    sdMemBlkExecuteCallback(drv);
+        sdARM7ResetKeep();
+        sdSndMemClear();
+        sdMemBlkCreate(&g_sd_drv_mem_blk);
+        sdMemBlkSetPrm(g_sd_drv_mem_blk, file + 1, file->size, -1, 0);
+        sdMemBlkTransfer(g_sd_drv_mem_blk, 0);
+        sdARM7ResetRel();
+        for (i = 0x200000; i != 0; i--)
+            ;
+        sdgExistSndDrv = 1;
+        sdDrvGetInfo();
+        sdMemBlkExecuteCallback(drv);
     }
 end:
     if (g_sd_drv_mem_blk != 0)

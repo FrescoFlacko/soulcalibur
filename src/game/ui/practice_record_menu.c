@@ -1,8 +1,20 @@
 /* @unit 8c032800-8c0329a0 -round=zero -speed */
+/* The practice menu with its playback item; also items of the opening direction menu. */
 #include "game/fighter.h"
+#include "game/sc_ui_defs.h"
 
-typedef struct { int unk_00[4]; int first_enabled; int unk_14[5]; int second_enabled; int unk_2C[7]; } Panel;
-typedef struct { Panel first; Panel second; Panel third; } PanelSet;
+typedef struct {
+    int unk_00[4];
+    int first_enabled;
+    int unk_14[5];
+    int second_enabled;
+    int unk_2C[7];
+} Panel;
+typedef struct {
+    Panel first;
+    Panel second;
+    Panel third;
+} PanelSet;
 extern int g_opening_cast_type;
 extern int g_practice_reset_option_ids[];
 extern Fighter g_fighters[2];
@@ -21,20 +33,20 @@ void practice_record_menu_setup(int a);
 
 void menu_opening_custom_keep_cast(void)
 {
-    if (g_opening_cast_type == 2)
+    if (g_opening_cast_type == SC_OPENING_CAST_SAVED)
         opening_cast_store_saved();
 }
 
 void menu_opening_apply_type(void)
 {
     switch (g_opening_cast_type) {
-    case 0:
+    case SC_OPENING_CAST_DEFAULT:
         opening_cast_set_default();
         break;
-    case 1:
+    case SC_OPENING_CAST_EMPTY:
         opening_cast_clear();
         break;
-    case 2:
+    case SC_OPENING_CAST_SAVED:
         opening_cast_load_saved();
         break;
     }
@@ -42,62 +54,62 @@ void menu_opening_apply_type(void)
 
 void menu_opening_reset_to_default(void)
 {
-    sound_play_se(3, 37, 0, 5);
+    sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_1P, 0, SC_SE_VOICE_DECIDE_1P);
     opening_cast_set_default();
 }
 
 void practice_record_menu_reset(int sound)
 {
-    int *p;
+    int *option_id;
 
-    for (p = g_practice_reset_option_ids; *p != -1; p++)
-        option_reset_item(*p);
+    for (option_id = g_practice_reset_option_ids; *option_id != -1; option_id++)
+        option_reset_item(*option_id);
     ai_set_difficulty(&g_fighters[0]);
     ai_set_difficulty(&g_fighters[1]);
     practice_record_menu_setup(0);
     if (sound)
-        sound_play_se(3, 37, 0, 5);
+        sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_1P, 0, SC_SE_VOICE_DECIDE_1P);
 }
 
 extern Panel g_practice_record_menu_replay_row;
 void practice_record_menu_update_replay_item(void)
 {
-    Panel *p = &g_practice_record_menu_replay_row;
+    Panel *panel = &g_practice_record_menu_replay_row;
 
     if (g_replay_recorded_frames < 120.0f)
-        p->first_enabled = 0;
+        panel->first_enabled = 0;
     else
-        p->first_enabled = 1;
+        panel->first_enabled = 1;
 }
 
 void practice_record_menu_noop_stub(void)
 {
 }
 
-void practice_record_menu_setup(int a)
+void practice_record_menu_setup(int unused)
 {
-    int v2;
-    int v0;
+    int unused_two;
+    int unused_copy;
     Select *sel = &g_battle_mode_work;
-    PanelSet *p = &g_practice_record_menu_rows;
-    Panel *q = &p->second;
+    PanelSet *panel_set = &g_practice_record_menu_rows;
+    Panel *panel = &panel_set->second;
     switch (sel->unk_0000) {
-        case 0:
-            q->first_enabled = 1;
-            p->second.second_enabled = 0;
-            break;
-        case 1:
-            if (!p->second.second_enabled)
+    case 0:
+        panel->first_enabled = 1;
+        panel_set->second.second_enabled = 0;
+        break;
+    case 1:
+        if (!panel_set->second.second_enabled)
             ai_set_difficulty(g_rival_fighter);
-            p->second.first_enabled = 0;
-            p->second.second_enabled = 1;
-            break;
-            v2 = 2;
-            v0 = v2;
-        case 2:
-            q->first_enabled = 0;
-            p->second.second_enabled = 0;
-            break;
+        panel_set->second.first_enabled = 0;
+        panel_set->second.second_enabled = 1;
+        break;
+        unused_two = 2;
+        unused_copy = unused_two;
+    case 2:
+        panel->first_enabled = 0;
+        panel_set->second.second_enabled = 0;
+        break;
     }
     practice_record_menu_update_replay_item();
     sel->practice_menu_state = 1;

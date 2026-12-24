@@ -1,5 +1,7 @@
 /* @unit 8c0d0fe0-8c0d1320 -round=zero -speed */
+/* Opening: runs Ivy's scene, frame by frame: camera, poses and what appears around them. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 extern Vec4 g_wind_vector;
 extern char g_opening_ivy_camera_task_name[], g_opening_ivy_background_task_name[];
@@ -9,86 +11,95 @@ extern void wind_init_diagonal(void);
 extern void wind_update_steady(void);
 extern int opening_setup_human_step(int fighter);
 
+/* Runs Ivy's scene. A second fighter, which is loaded while the scene is already running, drifts past from frame
+ * 10. */
 void opening_update_ivy_scene(void)
 {
     SceneCam *cam;
-    Task *n;
-    char *q;
-    SceneState *s = &g_opening_state;
-    Task *t = g_task_current;
-    int time = t->frames;
-    SceneWork *w = g_task_current_work;
-    int frame = s->slot[w->sel].frame;
-    Fighter *p = &g_fighters[w->fighter];
-    int sel = w->sel;
-    Fighter *o = p->opponent;
+    Task *child;
+    char *image;
+    SceneState *state = &g_opening_state;
+    Task *task = g_task_current;
+    int time = task->frames;
+    SceneWork *work = g_task_current_work;
+    int frame = state->slot[work->sel].frame;
+    Fighter *fighter = &g_fighters[work->fighter];
+    int sel = work->sel;
+    Fighter *other = fighter->opponent;
 
     if (!frame) {
-        cam = &s->cam[1];
-        q = cam->image_data;
-        palette_load(q + 20, 256, 256, 0x18000);
-        n = task_create(0, 1, opening_update_ivy_camera_task, g_opening_ivy_camera_task_name);
-        n->param = s->cur;
-        TASK_FRAMES(n) = 0;
-        n = task_create(0, 1, opening_draw_ivy_background_task, g_opening_ivy_background_task_name);
-        n->wait = 353;
-        n->state = 2;
-        n->param = s->cur;
-        TASK_FRAMES(n) = 0;
+        cam = &state->cam[1];
+        image = cam->image_data;
+        palette_load(image + 20, 256, 256, SC_PALETTE_OPAQUE);
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_ivy_camera_task,
+                            g_opening_ivy_camera_task_name);
+        child->param = state->cur;
+        TASK_FRAMES(child) = 0;
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_draw_ivy_background_task,
+                            g_opening_ivy_background_task_name);
+        child->wait = 353;
+        child->state = SC_TASK_RUNS_FOR_TIME;
+        child->param = state->cur;
+        TASK_FRAMES(child) = 0;
         wind_init_diagonal();
     }
     wind_update_steady();
-    p->wind = g_wind_vector;
-    if (frame >= 4 && !w->step) {
-        s->setup_current_slot = 1;
-        if (opening_setup_human_step(o->side) == 0) {
-            s->setup_current_slot = 0;
-            w->step = 1;
-            o->px = -0.62f;
-            o->py = 0.35f;
-            o->pz = 3.5f;
-            o->rx = 0.0f;
-            o->ry = 0.0f;
-            o->rz = 0.0f;
+    fighter->wind = g_wind_vector;
+    /* Load the second fighter, one step per frame. */
+    if (frame >= 4 && !work->step) {
+        state->setup_current_slot = 1;
+        if (opening_setup_human_step(other->side) == 0) {
+            state->setup_current_slot = 0;
+            work->step = 1;
+            other->px = -0.62f;
+            other->py = 0.35f;
+            other->pz = 3.5f;
+            other->rx = 0.0f;
+            other->ry = 0.0f;
+            other->rz = 0.0f;
         }
     }
-    if (t->param != s->cur)
-        task_destroy(t, 1);
-    if (s->stop_requested) {
+    /* The movie went on to another scene, or was stopped. */
+    if (task->param != state->cur)
+        task_destroy(task, SC_TASK_END_TREE);
+    if (state->stop_requested) {
         /* debug print, compiled out */
-        if (0) debug_print_stub(0, t);
-        if (0) debug_print_stub(0, q, t); /* SHC regalloc barrier */
-        s->stop_requested = 0;
-        task_destroy(t, 1);
+        if (0)
+            debug_print_stub(0, task); /* SHC regalloc barrier */
+        if (0)
+            debug_print_stub(0, image, task); /* SHC regalloc barrier */
+        state->stop_requested = 0;
+        task_destroy(task, SC_TASK_END_TREE);
     }
-    t->frames++;
+    task->frames++;
+    /* The two poses. */
     if (frame < 345 && frame > 0) {
-        p->active = 1;
-        opening_pose_fighter(p, 15, 54, frame, 0);
+        fighter->active = 1;
+        opening_pose_fighter(fighter, 15, 54, frame, 0);
     } else {
-        p->active = 0;
-        s->side_in_use[p->side].in_use = 0;
-        s->weapon_in_use[p->side].in_use = 0;
+        fighter->active = 0;
+        state->side_in_use[fighter->side].in_use = 0;
+        state->weapon_in_use[fighter->side].in_use = 0;
     }
     if (frame == 345) {
-        s->side_in_use[p->side].in_use = 0;
-        s->weapon_in_use[p->side].in_use = 0;
-        p->active = 0;
+        state->side_in_use[fighter->side].in_use = 0;
+        state->weapon_in_use[fighter->side].in_use = 0;
+        fighter->active = 0;
     }
-    s->motion_1p_stopped = 0;
+    state->motion_1p_stopped = 0;
     if (frame > 10) {
-        o->active = 1;
-        opening_pose_fighter(o, 16, 6, frame, 0);
-        s->motion_2p_stopped = 0;
-        o->px += 0.0017647056f;
-        o->py += -0.0021470586f;
-        o->pz += 0.0f;
-        s->side_in_use[o->side].in_use = 1;
-        s->weapon_in_use[o->side].in_use = 1;
+        other->active = 1;
+        opening_pose_fighter(other, 16, 6, frame, 0);
+        state->motion_2p_stopped = 0;
+        other->px += 0.0017647056f;
+        other->py += -0.0021470586f;
+        other->pz += 0.0f;
+        state->side_in_use[other->side].in_use = 1;
+        state->weapon_in_use[other->side].in_use = 1;
     } else {
-        o->active = 0;
+        other->active = 0;
     }
-    s->slot[sel].frame++;
+    state->slot[sel].frame++;
     if (frame == 345)
-        fade_start(6, 10);
+        fade_start(SC_FADE_TO_BLACK, 10);
 }

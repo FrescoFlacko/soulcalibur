@@ -1,5 +1,18 @@
 /* @unit 8c0e8e80-8c0e9700 @data 8c136580-8c136590 -round=zero -speed */
+/* Character select: the grid of portraits. */
 #include "game/raw_access.h"
+#include "game/sc_ui_defs.h"
+
+#define PORTRAIT_WIDTH 62.0f
+#define PORTRAIT_HEIGHT 88.0f
+#define PORTRAIT_SCALE 0.8847f
+#define PORTRAIT_GAP 4.0f
+#define CHOSEN_SCALE 1.13f
+#define SHRINK_SPEED 0.04f
+#define PULSE_FRAMES 120
+#define LIGHT_DIM 0.3f
+#define ROW_STEP 84.0f
+#define FIGHTER_COUNT 22
 
 typedef struct {
     float x, y, z;
@@ -80,152 +93,195 @@ extern void menu_draw_character_icon(Portrait *p);
 extern void hud_draw_icon(float x, float y, float z, float size, int number);
 extern float math_sin_turns(float a);
 
+/* Draws the portraits of the character select, from the bottom row up. The portrait under a cursor grows and
+ * shrinks back when the cursor leaves. If both cursors are on one character, the portraits of both costumes fade
+ * into each other; characters that were never used have a NEW mark. */
 void select_draw_character_grid(void)
 {
-    Portrait s;
+    Portrait portrait;
     int unused_120[1];
     float z = 0.5f;
-    int sel[2] = { -1, -1 };
-    int dim[2] = { 0, 0 };
-    PlayerMarker fp;
-    float x, y, dx;
-    float w, h;
+    int chosen[2] = {-1, -1};
+    int dimmed[2] = {0, 0};
+    PlayerMarker marker;
+    float x, y, step_x;
+    float w, height;
     int i, j;
-    unsigned int k;
-    for (k = 0; k < 2; k++) {
-        text_printf_centered(320.0f, 240.0f, g_select_debug_pair_fmt, 5000.0f, g_mode_work.pick[k].cursor_state);
-        if (g_mode_work.pick[k].cursor_state != 0) {
-            sel[k] = g_mode_work.pick[k].fighter;
-            dim[k] = g_mode_work.pick[k].dimmed;
-            if (0) /* SHC regalloc barrier */ { g_mode_work.scale[0] = 240.0f; g_mode_work.scale[0] = 240.0f; g_mode_work.scale[0] = 240.0f; g_mode_work.scale[0] = 240.0f; g_mode_work.scale[0] = 5000.0f; g_mode_work.scale[0] = 5000.0f; }
+    unsigned int side_no;
+    for (side_no = 0; side_no < 2; side_no++) {
+        text_printf_centered(SC_SCREEN_CENTER_X, SC_SCREEN_CENTER_Y, g_select_debug_pair_fmt,
+                             5000.0f, g_mode_work.pick[side_no].cursor_state);
+        if (g_mode_work.pick[side_no].cursor_state != 0) {
+            chosen[side_no] = g_mode_work.pick[side_no].fighter;
+            dimmed[side_no] = g_mode_work.pick[side_no].dimmed;
+            if (0) /* SHC regalloc barrier */ {
+                g_mode_work.scale[0] = 240.0f;
+                g_mode_work.scale[0] = 240.0f;
+                g_mode_work.scale[0] = 240.0f;
+                g_mode_work.scale[0] = 240.0f;
+                g_mode_work.scale[0] = 5000.0f;
+                g_mode_work.scale[0] = 5000.0f;
+            }
         }
     }
     if (g_mode_work.nrow == 1) {
-        dx = 62.0f * 0.8847f + 4.0f;
-        w = 62.0f;
-        h = 88.0f;
+        step_x = PORTRAIT_WIDTH * PORTRAIT_SCALE + PORTRAIT_GAP;
+        w = PORTRAIT_WIDTH;
+        height = PORTRAIT_HEIGHT;
         y = 370.0f;
     } else {
-        dx = 62.0f * 0.8847f + 4.0f;
-        w = 62.0f;
-        h = 88.0f;
+        step_x = PORTRAIT_WIDTH * PORTRAIT_SCALE + PORTRAIT_GAP;
+        w = PORTRAIT_WIDTH;
+        height = PORTRAIT_HEIGHT;
         y = 414.0f;
     }
-    s.w = w;
-    s.h = h;
-    if (0) /* SHC regalloc barrier */ { g_mode_work.scale[0] = h; }
-    fp.z = 5.01f;
+    portrait.w = w;
+    portrait.h = height;
+    if (0) /* SHC regalloc barrier */ {
+        g_mode_work.scale[0] = height;
+    }
+    marker.z = 5.01f;
 
     for (i = 0; i < g_mode_work.nrow; i++) {
-        x = -((dx * g_mode_work.ncol[i] + 4.0f) / 2.0f) + dx / 2.0f + 320.0f;
+        /* Centre each row. */
+        x = -((step_x * g_mode_work.ncol[i] + 4.0f) / 2.0f) + step_x / 2.0f + 320.0f;
         for (j = 0; j < g_mode_work.ncol[i]; j++) {
             int id = g_mode_work.grid[i][j];
-            int tex = g_mode_work.portraits[id * 2];
+            int texture = g_mode_work.portraits[id * 2];
 
-            s.x = x;
-            s.y = y;
-            s.z = z;
-            s.tex = tex;
-            s.scale = g_mode_work.scale[id] * 0.8847f;
-            fp.x = x;
-            fp.y = y;
-            fp.unk_10 = 0;
-            if (sel[0] == id || sel[1] == id) {
-                g_mode_work.scale[id] = 1.13f;
-                if (sel[0] == id && sel[1] == id) {
-                    s.scale = 1.0f;
-                    fp.side = 0;
-                    select_draw_player_marker(&fp);
+            portrait.x = x;
+            portrait.y = y;
+            portrait.z = z;
+            portrait.tex = texture;
+            portrait.scale = g_mode_work.scale[id] * PORTRAIT_SCALE;
+            marker.x = x;
+            marker.y = y;
+            marker.unk_10 = 0;
+            if (chosen[0] == id || chosen[1] == id) {
+                g_mode_work.scale[id] = CHOSEN_SCALE;
+                if (chosen[0] == id && chosen[1] == id) {
+                    /* Both players are on this character. */
+                    portrait.scale = 1.0f;
+                    marker.side = 0;
+                    select_draw_player_marker(&marker);
                     if (g_system_paused == 0) {
                         g_select_grid_pulse_timer++;
-                        g_select_grid_pulse_timer %= 120;
+                        g_select_grid_pulse_timer %= PULSE_FRAMES;
                     }
-                    if (dim[0] != 0)
-                        s.light = 0.3f;
+                    if (dimmed[0] != 0)
+                        portrait.light = LIGHT_DIM;
                     else
-                        s.light = 1.0f;
-                    s.alpha = math_sin_turns(g_select_grid_pulse_timer / 120.0f) * 0.5f + 0.5f;
-                    menu_draw_character_icon(&s);
-                    if (id == 21) {
-                        hud_draw_icon(s.x - s.scale * 12.0f, s.y + s.scale * 10.0f, s.z + 1.0f, 24.0f, 4);
-                        hud_draw_icon(s.x - s.scale * 0.0f, s.y + s.scale * 10.0f, s.z + 1.1f, 24.0f, 4);
+                        portrait.light = 1.0f;
+                    portrait.alpha =
+                        math_sin_turns(g_select_grid_pulse_timer / (float)PULSE_FRAMES) * 0.5f +
+                        0.5f;
+                    menu_draw_character_icon(&portrait);
+                    if (id == SC_CHAR_MAXI_TWO_NUNCHAKU) {
+                        hud_draw_icon(portrait.x - portrait.scale * 12.0f,
+                                      portrait.y + portrait.scale * 10.0f, portrait.z + 1.0f, 24.0f,
+                                      4);
+                        hud_draw_icon(portrait.x - portrait.scale * 0.0f,
+                                      portrait.y + portrait.scale * 10.0f, portrait.z + 1.1f, 24.0f,
+                                      4);
                     }
-                    fp.side = 1;
-                    select_draw_player_marker(&fp);
-                    if (dim[1] != 0)
-                        s.light = 0.3f;
+                    marker.side = 1;
+                    select_draw_player_marker(&marker);
+                    if (dimmed[1] != 0)
+                        portrait.light = LIGHT_DIM;
                     else
-                        s.light = 1.0f;
-                    s.z += 0.01f;
-                    s.alpha = math_sin_turns((120 - g_select_grid_pulse_timer) / 120.0f) * 0.5f + 0.5f;
-                    s.tex++;
-                    fp.z += 0.01f;
+                        portrait.light = 1.0f;
+                    portrait.z += 0.01f;
+                    portrait.alpha = math_sin_turns((PULSE_FRAMES - g_select_grid_pulse_timer) /
+                                                    (float)PULSE_FRAMES) *
+                                         0.5f +
+                                     0.5f;
+                    portrait.tex++;
+                    marker.z += 0.01f;
                 } else {
-                    Pick *p;
+                    Pick *pick;
                     int side;
                     float light;
 
                     side = 0;
-                    p = &g_mode_work.pick[0];
-                    if (sel[1] == id) {
-                        p = &g_mode_work.pick[1];
+                    /* One player is on it: the light pulses until the character is chosen. */
+                    pick = &g_mode_work.pick[0];
+                    if (chosen[1] == id) {
+                        pick = &g_mode_work.pick[1];
                         side = 1;
                     }
-                    s.tex += p->costume & 1;
-                    s.scale = 1.0f;
-                    if (p->cursor_state == 2) {
+                    portrait.tex += pick->costume & 1;
+                    portrait.scale = 1.0f;
+                    if (pick->cursor_state == 2) {
                         light = 1.0f;
                     } else {
-                        light = (math_sin_turns(p->pulse_frame / 33.0f) * 0.15f + 0.75f) * 0.95f;
+                        light = (math_sin_turns(pick->pulse_frame / 33.0f) * 0.15f + 0.75f) * 0.95f;
                         if (g_system_paused == 0)
-                            p->pulse_frame++;
-                        if (dim[side] != 0)
-                            light = 0.3f;
+                            pick->pulse_frame++;
+                        if (dimmed[side] != 0)
+                            light = LIGHT_DIM;
                     }
-                    if (g_match_rule == 11 || g_match_rule == 13) {
-                        if (p->pad == &g_fighters[0].pad)
+                    if (g_match_rule == SC_RULE_EXHIBITION_THEATER ||
+                        g_match_rule == SC_RULE_CHARACTER_PROFILES) {
+                        if (pick->pad == &g_fighters[0].pad)
                             side = 0;
                         else
                             side = 1;
                     }
-                    if (0) /* SHC regalloc barrier */ { g_select_grid_pulse_timer = 301; g_mode_work.nrow = side; g_mode_work.nrow = side; fp.side = 1; }
-                    fp.side = side;
-                    fp.z = side + 5.01f;
-                    select_draw_player_marker(&fp);
-                    s.alpha = 1.0f;
-                    s.light = light;
-                    s.z = side + 3.0f;
+                    if (0) /* SHC regalloc barrier */ {
+                        g_select_grid_pulse_timer = 301;
+                        g_mode_work.nrow = side;
+                        g_mode_work.nrow = side;
+                        marker.side = 1;
+                    }
+                    marker.side = side;
+                    marker.z = side + 5.01f;
+                    select_draw_player_marker(&marker);
+                    portrait.alpha = 1.0f;
+                    portrait.light = light;
+                    portrait.z = side + 3.0f;
                     z += 0.2f;
                 }
             } else {
-                float l = 0.5f;
-                s.alpha = 1.0f;
-                s.light = l;
+                float dim_light = 0.5f;
+                portrait.alpha = 1.0f;
+                portrait.light = dim_light;
             }
-            menu_draw_character_icon(&s);
-            if (id == 21) {
-                if (0) /* SHC regalloc barrier */ { g_mode_work.scale[0] = 24.0f; }
-                hud_draw_icon(s.x - s.scale * 12.0f, s.y + s.scale * 10.0f, s.z + 1.0f, 24.0f, 4);
-                hud_draw_icon(s.x - s.scale * 6.0f, s.y + s.scale * 10.0f, s.z + 1.1f, 24.0f, 4);
+            menu_draw_character_icon(&portrait);
+            if (id == SC_CHAR_MAXI_TWO_NUNCHAKU) {
+                if (0) /* SHC regalloc barrier */ {
+                    g_mode_work.scale[0] = 24.0f;
+                }
+                hud_draw_icon(portrait.x - portrait.scale * 12.0f,
+                              portrait.y + portrait.scale * 10.0f, portrait.z + 1.0f, 24.0f, 4);
+                hud_draw_icon(portrait.x - portrait.scale * 6.0f,
+                              portrait.y + portrait.scale * 10.0f, portrait.z + 1.1f, 24.0f, 4);
             }
+            /* Never used: a flickering NEW mark. */
             if (g_mode_work.get_use_count(id) < 0 && id != 0 && g_select_new_mark_enabled != 0) {
-                int c = g_system_tick % 7;
+                int mark_color = g_system_tick % 7;
 
-                text_set_alpha(0x94000000, 255);
-                text_printf(g_select_new_mark_style, c, s.scale * 0.9f, s.scale * 1.2f, 255);
-                text_printf_centered(s.x, s.y + -30.0f, g_select_new_mark_fmt, s.z + 1.0f);
+                text_set_alpha(SC_BLEND_ALPHA, SC_COLOR_MAX);
+                text_printf(g_select_new_mark_style, mark_color, portrait.scale * 0.9f,
+                            portrait.scale * 1.2f, 255);
+                text_printf_centered(portrait.x, portrait.y + -30.0f, g_select_new_mark_fmt,
+                                     portrait.z + 1.0f);
                 text_printf(g_select_text_scale_xy_fmt, 1.0f, 1.0f);
             }
-            x += dx;
+            x += step_x;
         }
-        if (0) /* SHC regalloc barrier */ g_mode_work.scale[0] = x;
-            if (0) { g_select_new_mark_enabled = 322; }
-        y -= 84.0f;
+        if (0) /* SHC regalloc barrier */
+            g_mode_work.scale[0] = x;
+        if (0) {
+            g_select_new_mark_enabled = 322;
+        } /* SHC regalloc barrier */
+        y -= ROW_STEP;
     }
-        if (0) /* SHC regalloc barrier */ g_system_tick = 323;
-    for (k = 0; k < 22; k++) {
-        g_mode_work.scale[k] -= 0.04f;
-        if (g_mode_work.scale[k] < 1.0f)
-            g_mode_work.scale[k] = 1.0f;
+    if (0) /* SHC regalloc barrier */
+        g_system_tick = 323;
+    for (side_no = 0; side_no < FIGHTER_COUNT; side_no++) {
+        /* Let all portraits shrink back to their size. */
+        g_mode_work.scale[side_no] -= SHRINK_SPEED;
+        if (g_mode_work.scale[side_no] < 1.0f)
+            g_mode_work.scale[side_no] = 1.0f;
     }
 }

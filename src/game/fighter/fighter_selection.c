@@ -1,4 +1,5 @@
 /* @unit 8c013ce0-8c013d80 -round=zero -speed */
+/* Saves and restores the chosen character, costume and weapon; resets life. */
 #include "game/fighter.h"
 
 extern int g_character_history_count;
@@ -24,12 +25,14 @@ void fighter_restore_selection(Fighter *obj)
     obj->weapon_variant = obj->saved_weapon_variant;
 }
 
+#define HISTORY_LENGTH 32
+
 void fighter_clear_character_history(Fighter *obj)
 {
     int i;
     int *p = obj->history;
 
-    for (i = 0; i < 32; i++)
+    for (i = 0; i < HISTORY_LENGTH; i++)
         *p++ = 0;
     g_character_history_count = 0;
 }

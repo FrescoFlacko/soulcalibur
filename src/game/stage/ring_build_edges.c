@@ -1,7 +1,14 @@
 /* @unit 8c04da20-8c04dc00 -round=zero -speed */
-typedef struct { float x, y, z, w; } Vec4;
-typedef struct { float x, y, z; } Vec3;
-typedef struct { float x, z, y, w; } Point;
+/* Works out the edges of the ring from its corner points. */
+typedef struct {
+    float x, y, z, w;
+} Vec4;
+typedef struct {
+    float x, y, z;
+} Vec3;
+typedef struct {
+    float x, z, y, w;
+} Point;
 typedef struct {
     float x, z;
     float prev_x, prev_z;
@@ -10,8 +17,15 @@ typedef struct {
     float normal_x, normal_z;
     float heading;
 } Edge;
-typedef struct { char pad_00[0x2C]; Point *points; char pad_30[0xC]; short count; } Pvr;
-typedef struct { float x, y; } Pair;
+typedef struct {
+    char pad_00[0x2C];
+    Point *points;
+    char pad_30[0xC];
+    short count;
+} Pvr;
+typedef struct {
+    float x, y;
+} Pair;
 typedef struct {
     char pad_00[0x74];
     int unk_74[2];

@@ -1,24 +1,46 @@
 /* @unit 8c0af300-8c0af780 -round=zero -speed */
+/* Moves and draws the sparks of a hit. */
 #include <machine.h>
+#include "game/sc_ui_defs.h"
 
-typedef struct { float x, y, z, w; } Vec4;
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
 
-typedef struct { float x, y, z; union { float w; int life; } u; } Speed;
+typedef struct {
+    float x, y, z, w;
+} Vec4;
+
+typedef struct {
+    float x, y, z;
+    union {
+        float w;
+        int life;
+    } u;
+} Speed;
 
 typedef struct Node {
     struct Node *prev;
     struct Node *next;
-    Speed speed;                    /* 0x08 */
-    Vec4 place;                     /* 0x18 */
+    Speed speed; /* 0x08 */
+    Vec4 place; /* 0x18 */
 } Node;
 
-typedef struct { float m[3][4]; Vec4 place; } Bone;
+typedef struct {
+    float m[3][4];
+    Vec4 place;
+} Bone;
 
-typedef struct { char unk_000[0x1D4]; Bone *bone; } Model;
+typedef struct {
+    char unk_000[0x1D4];
+    Bone *bone;
+} Model;
 
 typedef struct {
     char unk_0000[0x5D9C];
-    Model *model;                   /* 0x5D9C */
+    Model *model; /* 0x5D9C */
 } Player;
 
 typedef struct {
@@ -26,23 +48,23 @@ typedef struct {
     Node *used;
     Node *tail;
     Node node[64];
-    Player *player;                 /* 0xA0C */
-    float matrix[4][4];             /* 0xA10 */
+    Player *player; /* 0xA0C */
+    float matrix[4][4]; /* 0xA10 */
     char unk_A50[0x40];
-    int count;                      /* 0xA90 */
+    int count; /* 0xA90 */
     int active;
-    int bone;                       /* 0xA98 */
+    int bone; /* 0xA98 */
 } Sparks;
 
 typedef struct {
     unsigned char texture, palette, source;
-    unsigned int uv[4];             /* 0x04 */
+    unsigned int uv[4]; /* 0x04 */
 } Image;
 
 typedef struct {
     unsigned int parameter;
     float place[12];
-    unsigned int uv[3];             /* 0x34 */
+    unsigned int uv[3]; /* 0x34 */
 } Quad;
 
 extern int g_system_game_frame, g_system_paused, g_system_effects_alternate, g_system_tick_parity;
@@ -54,17 +76,18 @@ extern float k_float_max;
 
 typedef struct {
     int unk_000[4];
-    float view_scale;                  /* 0x010 */
-    float unk_014, width, screen_scale_y;   /* 0x018 */
+    float view_scale; /* 0x010 */
+    float unk_014, width, screen_scale_y; /* 0x018 */
     char unk_020[0x54 - 0x20];
-    float view[4][4];               /* 0x054 */
+    float view[4][4]; /* 0x054 */
     char unk_094[0x6F4 - 0x94];
-    char *list;                     /* 0x6F4 */
+    char *list; /* 0x6F4 */
 } Graphics;
 
 extern Graphics g_render_state;
 extern int math_project_point(Vec4 *from, Vec4 *to);
-extern Quad *render_begin_sprites(Quad *quad, Image *image, int palette, unsigned int color, unsigned int mode, Player *player);
+extern Quad *render_begin_sprites(Quad *quad, Image *image, int palette, unsigned int color,
+                                  unsigned int mode, Player *player);
 extern void render_build_sprite_quad(Quad *quad, Vec4 *place, float width, float height);
 
 /* Move and draw a shower of sparks; -1 when it is over. */
@@ -72,7 +95,7 @@ int effect_update_hit_sparks(Sparks *list)
 {
     register Node *node;
     Node *spare;
-    Node **hold;                    /* keeps `spare` in memory */
+    Node **hold; /* keeps `spare` in memory */
     register Bone *bones;
     int time;
     Node *next;
@@ -132,8 +155,8 @@ int effect_update_hit_sparks(Sparks *list)
     }
     ld_ext(g_render_state.view);
     start = (unsigned int *)(g_render_state.list + 8);
-    *((unsigned int *)0xFF000038) = (*((unsigned int *)0xFF00003C) = *start >> 24);
-    quad = (Quad *)((*start & 0x3FFFFFF) | 0xE0000000);
+    QACR0 = (QACR1 = *start >> 24);
+    quad = (Quad *)((*start & QUEUE_OFFSET) | STORE_QUEUE);
     point = &g_effect_scratch_vec;
     node = list->used;
     while (node) {
@@ -142,7 +165,8 @@ int effect_update_hit_sparks(Sparks *list)
         life = speed->u.life - 1;
         math_project_point(place, point);
         image = &g_hit_spark_images[life / 2];
-        quad = render_begin_sprites(quad, image, -1, g_spark_fade_colors[life], 0x84000000, list->player);
+        quad = render_begin_sprites(quad, image, -1, g_spark_fade_colors[life], SC_BLEND_ADD,
+                                    list->player);
         w = point->w;
         if (w != k_float_max) {
             scale = g_render_state.view_scale * (life + 8) * w * 0.001f;
@@ -154,7 +178,7 @@ int effect_update_hit_sparks(Sparks *list)
             quad->uv[0] = image->uv[0];
             quad->uv[1] = image->uv[1];
             quad->uv[2] = image->uv[3];
-            prefetch((char *)quad + 32);
+            prefetch((char *)quad + SC_CACHE_LINE);
             quad++;
         }
         if (!g_system_paused) {
@@ -190,9 +214,9 @@ int effect_update_hit_sparks(Sparks *list)
         node = node->next;
     }
     if (!g_system_effects_alternate || (((int *)list)[-2] & 1) == g_system_tick_parity) {
-        unsigned int word = 0xFC000000;
+        unsigned int word = QUEUE_AREA;
 
-        *start = (word & *start) | ((unsigned int)quad & 0x3FFFFFF);
+        *start = (word & *start) | ((unsigned int)quad & QUEUE_OFFSET);
     }
     if (!list->active && !list->count)
         return -1;

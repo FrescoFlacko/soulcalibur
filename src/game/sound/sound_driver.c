@@ -1,20 +1,39 @@
 /* @unit 8c0a6dc0-8c0a8540 @fill NOP:00 -round=zero -speed */
+/* All sound: MIDI songs, streamed music, one-shot effects, and the voices and steps of the
+   fighters. */
 #include "game/sound.h"
 #include "game/stream.h"
 #include "game/midi.h"
 #include "game/menu_item.h"
+#include "game/sc_ui_defs.h"
 
-typedef struct { int offset, size; } SoundFile;
-typedef struct { int unk_00[2]; } ArchiveFile;
-typedef struct { int unk_00[2]; } StreamSetup;
-typedef struct { int *player; int length; } Voice;
-typedef struct { char unk_0000[0x5C30]; int voice; char unk_5C34[0x86DC - 0x5C34]; } Player;
-typedef struct { int unk_00[2]; int ready; } Drive;
+typedef struct {
+    int offset, size;
+} SoundFile;
+typedef struct {
+    int unk_00[2];
+} ArchiveFile;
+typedef struct {
+    int unk_00[2];
+} StreamSetup;
+typedef struct {
+    int *player;
+    int length;
+} Voice;
+typedef struct {
+    char unk_0000[0x5C30];
+    int character;
+    char unk_5C34[0x86DC - 0x5C34];
+} Player;
+typedef struct {
+    int unk_00[2];
+    int ready;
+} Drive;
 
 extern int g_midi_event_port;
 extern int g_match_scene;
 extern int g_shot_bank_volume_offsets[];
-extern int g_stream_volume[];             /* stream volume */
+extern int g_stream_volume[]; /* stream volume */
 extern int g_bgm_start_pending;
 extern StreamTrack g_bgm_tracks[];
 extern StreamSetup g_bgm_stream_setup;
@@ -50,7 +69,11 @@ extern int g_sound_volume_curves[][16];
 extern int g_bgm_volume_option_table[];
 extern int g_se_volume_option_table[];
 extern void archive_read_file(int kind, int b, int c, int d, int e, int f);
-typedef struct { int count; int unk_04[3]; SoundFile file[1]; } SoundPack;
+typedef struct {
+    int count;
+    int unk_04[3];
+    SoundFile file[1];
+} SoundPack;
 
 extern MenuItem g_option_item_speaker_type;
 extern ArchiveFile g_sound_archive_files[];
@@ -140,7 +163,7 @@ void sound_init(char *data)
     g_sound_work.voice = 0;
     sound_open_shot_ports();
     bgm_open_stream();
-    sound_set_volume_level(0, 15);
+    sound_set_volume_level(SC_VOLUME_MASTER, 15);
     g_system_gdfs_handle = gdFsGetSysHn();
 }
 
@@ -202,44 +225,44 @@ void sound_set_volume_level(int kind, int vol)
         kind = -1 - kind;
     g_sound_volumes.level[kind] = vol;
     switch (kind) {
-    case 0:
+    case SC_VOLUME_MASTER:
         sdSndSetMasterVol(vol);
         break;
-    case 1:
+    case SC_VOLUME_MIDI:
         sdMidiSetVol(g_sound_work.midi[1], vol, 0);
         break;
-    case 2:
+    case SC_VOLUME_STREAM:
         stream_set_volume(g_sound_work.stream, g_file_work.volume + vol, 0);
         break;
-    case 4:
+    case SC_VOLUME_SHOT:
         break;
     }
 }
 
-void sound_read_midi_pack(int a, int b, int c)
+void sound_read_midi_pack(int buffer, int bank, int callback)
 {
-    if (b < 0 || b > 1)
-        b = 0;
-    archive_read_file(6, b, 0, a, 0, c);
+    if (bank < 0 || bank > 1)
+        bank = 0;
+    archive_read_file(6, bank, 0, buffer, 0, callback);
 }
 
 void sound_download_midi_pack(char *data)
 {
-    char *src = data;
+    char *source = data;
     SoundFile *file = (SoundFile *)data;
     long size;
     void *mem;
 
-    src += file[1].offset;
+    source += file[1].offset;
     file += 2;
     mem = g_sound_work.mem;
     size = ABS(file->size);
-    sdMemBlkSetPrm(mem, src, size, -1, 0);
+    sdMemBlkSetPrm(mem, source, size, -1, 0);
     sdBankDownload(mem, 0x42534d53, 0);
-    src = src + size;
+    source = source + size;
     ++file;
     size = ABS(file->size);
-    sdMemBlkSetPrm(mem, src, size, -1, 0);
+    sdMemBlkSetPrm(mem, source, size, -1, 0);
     sdBankDownload(mem, 0x42504d53, 0);
     sdSndSetFxPrg(2, 0);
 }
@@ -334,7 +357,7 @@ void midi_play_weapon_note(int note, int pan)
     port = work->midi[0];
     vol += g_sound_volumes.level[3];
     note += 24;
-    if (g_match_scene == 23)
+    if (g_match_scene == SC_SCENE_REPLAY)
         vol -= 8;
     sdMidiSetVol(port, vol, 0);
     mes = message;
@@ -445,7 +468,7 @@ void bgm_play(int number)
     Stream *stream = g_sound_work.stream;
     int kind;
 
-    if (stream_get_state(stream) == 3)
+    if (stream_get_state(stream) == SC_STREAM_PLAYING)
         stream_stop(stream);
     track = &g_bgm_tracks[number];
     kind = track->sample_bits;
@@ -486,7 +509,7 @@ void bgm_toggle_pause(void)
     StreamWork *work = &g_file_work;
     Stream *stream = g_sound_work.stream;
 
-    if (stream_get_state(stream) == 3)
+    if (stream_get_state(stream) == SC_STREAM_PLAYING)
         stream_pause(stream);
     else
         bgm_play(work->track);
@@ -524,7 +547,7 @@ int bgm_is_playing(void)
 {
     int state = stream_get_state(g_sound_work.stream);
 
-    if (state == 3 || g_bgm_start_pending == 1)
+    if (state == SC_STREAM_PLAYING || g_bgm_start_pending == 1)
         return 1;
     return 0;
 }
@@ -565,7 +588,8 @@ void sound_open_shot_ports(void)
         sdShotOpenPort(&node->port);
         sdShotSetFxLev(node->port, 0);
         node++;
-    i--; }
+        i--;
+    }
     midi_init_effect_channels();
 }
 
@@ -640,7 +664,7 @@ void sound_update_shots(void)
     delay = list->delay;
     if (delay > 0) {
         if (--delay == 0)
-            sound_play_se(2, list->next, 0, 0);
+            sound_play_se(SC_SE_BANK_ANNOUNCER, list->next, 0, 0);
         list->delay = delay;
     }
 }
@@ -671,71 +695,76 @@ void sound_play_announcer(int number)
         player = &g_fighters[*voice->player];
         if (voice->length == 0) {
             list->next = number;
-            number = player->voice;
+            number = player->character;
             list->delay = g_character_name_voice_lengths[number];
             number += 31;
         } else {
-            list->next = player->voice + 31;
+            list->next = player->character + 31;
             list->delay = voice->length;
         }
     } else
         list->delay = 0;
-    sound_play_se(2, number, 0, 0);
+    sound_play_se(SC_SE_BANK_ANNOUNCER, number, 0, 0);
 }
 
+/* Plays a sound effect: number of bank kind. player is 0 or 1 if the sound belongs to a fighter, who has one voice
+ * that a new sound cuts off, and negative if any free voice may play it. Bank 4 goes to the MIDI player instead. */
 void sound_play_se(int kind, int number, int pitch, int player)
 {
     ShotList *list;
-    ShotNode *node, *next, *prev;
+    ShotNode *voice, *next, *prev;
     void *port;
     int volume;
 
     if (g_option_item_se_volume[0].ready != 0) {
         if (kind != 4) {
             list = &g_sound_work.shot;
+            /* The voice of the player, or a new one put at the end of the list. */
             if (player >= 0) {
-                node = list->playing[player];
-                if (!node) {
-                    node = list->free;
-                    if (node == list->head)
+                voice = list->playing[player];
+                if (!voice) {
+                    voice = list->free;
+                    if (voice == list->head)
                         return;
-                    next = node->next;
+                    next = voice->next;
                     list->free = next;
                     next->prev = 0;
                     next = list->tail;
-                    node->prev = next;
-                    node->next = 0;
+                    voice->prev = next;
+                    voice->next = 0;
                     if (!list->head)
-                        list->head = node;
-                    list->tail = node;
-                    next->next = node;
-                    list->playing[player] = node;
+                        list->head = voice;
+                    list->tail = voice;
+                    next->next = voice;
+                    list->playing[player] = voice;
                 }
             } else {
-                node = list->free;
-                if (node == list->head)
+                /* Any free voice. */
+                voice = list->free;
+                if (voice == list->head)
                     return;
-                next = node->next;
+                next = voice->next;
                 list->free = next;
                 next->prev = 0;
                 if (!list->head) {
                     next = list->tail;
-                    node->prev = next;
-                    node->next = 0;
-                    list->tail = node;
-                    next->next = node;
+                    voice->prev = next;
+                    voice->next = 0;
+                    list->tail = voice;
+                    next->next = voice;
                 } else {
                     next = list->head;
-                    node->prev = next->prev;
-                    node->next = next;
-                    node->prev->next = next->prev = node;
+                    voice->prev = next->prev;
+                    voice->next = next;
+                    voice->prev->next = next->prev = voice;
                 }
             }
-            port = node->port;
-            node->id = player;
-            node->age = 2;
+            /* Play it; in a replay everything not attributed to player 1 (player != 0, including player 2 and unowned -1) is quieter. */
+            port = voice->port;
+            voice->id = player;
+            voice->age = 2;
             volume = g_sound_volumes.level[4] + g_shot_bank_volume_offsets[kind];
-            if (g_match_scene == 23 && player)
+            if (g_match_scene == SC_SCENE_REPLAY && player)
                 volume -= 8;
             sdShotSetVol(port, volume, 0);
             sdShotSetPitch(port, pitch, 0);
@@ -752,7 +781,10 @@ void sound_stop_effects(void)
     sound_reset_shot_list();
 }
 
-typedef struct { int unk_0000[5891]; int bank; } Holder;
+typedef struct {
+    int unk_0000[5891];
+    int bank;
+} Holder;
 
 extern void *g_sound_mem_block;
 
@@ -774,35 +806,44 @@ void sound_load_bank(void *data, int size, int type, int number)
 
 typedef struct Fighter {
     char unk_0000[0x5C0C];
-    int port;                       /* 0x5C0C */
+    int side; /* 0x5C0C */
     char unk_5C10[0x20];
-    int voice;                      /* 0x5C30 */
+    int character; /* 0x5C30 */
     char unk_5C34[0xF4];
-    int alias;                      /* 0x5D28 */
+    int style; /* 0x5D28 */
     char unk_5D2C[12];
-    struct Fighter *other;          /* 0x5D38 */
+    struct Fighter *opponent; /* 0x5D38 */
     char unk_5D3C[0x74];
-    struct { char unk_00[0x34]; float height; } *body;     /* 0x5DB0 */
+    struct {
+        char unk_00[0x34];
+        float height;
+    } * body; /* 0x5DB0 */
     char unk_5DB4[0x7844 - 0x5DB4];
-    float tone;                     /* 0x7844 */
+    float voice_tone; /* 0x7844 */
     int unk_7848[3];
-    int thrown;                     /* 0x7854 */
-    int side;
+    int thrown; /* 0x7854 */
+    int step_sound_set; /* 0x7858: by character; 1 adds a second sound to every step and fall */
     int unk_785C;
-    int blow;                       /* 0x7860 */
-    int blow_kind;
-    int blow_count;
-    int hit;                        /* 0x786C */
-    int hit_kind;
-    int hit_count;                  /* 0x7874 */
+    int attack_sound; /* 0x7860 */
+    int attack_sound_variant;
+    int attack_sound_count;
+    int hit_sound; /* 0x786C */
+    int hit_sound_variant;
+    int hit_sound_count; /* 0x7874 */
     char unk_7878[0x7C40 - 0x7878];
     int move_bank;
     char unk_7C44[0x7F24 - 0x7C44];
-    int power;                      /* 0x7F24 */
+    int attack_power; /* 0x7F24 */
 } Fighter;
 
-typedef struct { unsigned short unk_00[9]; unsigned short floor, wall; } Stage;
-typedef struct { char unk_000[448]; Stage *stage; } Scene;
+typedef struct {
+    unsigned short unk_00[9];
+    unsigned short floor, wall;
+} Stage;
+typedef struct {
+    char unk_000[448];
+    Stage *stage;
+} Scene;
 
 extern unsigned short g_voice_sound_table[][44], g_voice_sound_table_borrowed[][44];
 extern unsigned short g_voice_sound_table_kind4[][16];
@@ -838,14 +879,14 @@ void fighter_play_sound(register Fighter *fighter, register int number)
     float scale;
     int one;
 
-    voice = fighter->voice;
+    voice = fighter->character;
     scale = 0.0234375f;
     switch (number / 16) {
     case 0:
     case 1:
     case 2:
-        if (voice == 16)
-            sound = g_voice_sound_table_borrowed[fighter->alias][number];
+        if (voice == SC_CHAR_EDGE_MASTER)
+            sound = g_voice_sound_table_borrowed[fighter->style][number];
         else
             sound = g_voice_sound_table[voice][number];
         goto play;
@@ -862,110 +903,117 @@ void fighter_play_sound(register Fighter *fighter, register int number)
     play:
         if (sound == 0xFFFF)
             return;
-        if (voice == 17)
+        if (voice == SC_CHAR_NIGHTMARE)
             offset = -768;
         else
             offset = 0;
-        scale = fighter->tone;
+        scale = fighter->voice_tone;
         offset += scale * 512.0f;
-        sound_play_se(fighter->port, sound, offset, fighter->port + 1);
+        sound_play_se(fighter->side, sound, offset, fighter->side + 1);
         face_play_script(fighter, sound, scale);
         return;
     case 8:
         scale = 0.0078125f;
-        if (0) fighter->port = blow + number; /* SHC regalloc barrier */
+        if (0)
+            fighter->side = blow + number; /* SHC regalloc barrier */
         number -= 128;
         one = 1;
         four = 4;
         two = 2;
         if (number-- == 0) {
-            tune = fighter->blow_count * 512 - 512 + (rand() & 0x7FFF) * scale;
-            blow = fighter->blow;
+            tune = fighter->attack_sound_count * 512 - 512 + (rand() & SC_RAND_MAX) * scale;
+            blow = fighter->attack_sound;
             if (g_system_demo_kind < 0)
                 wind_start_blow_gust(fighter, blow);
-            if (blow == 4 && fighter->blow_kind == 3)
+            if (blow == 4 && fighter->attack_sound_variant == 3)
                 blow = one;
-            rank = MIN(fighter->power / four, two);
+            rank = MIN(fighter->attack_power / four, two);
             if (!rank)
                 tune -= 512;
             else
                 rank--;
-            if (0) side = 0; /* SHC regalloc barrier */
+            if (0)
+                side = 0; /* SHC regalloc barrier */
             sound = g_weapon_swing_sounds[rank][blow];
         } else if (number == 0) {
-            tune = fighter->hit_count * 512 + (rand() & 0x7FFF) * scale;
+            tune = fighter->hit_sound_count * 512 + (rand() & SC_RAND_MAX) * scale;
             if (0) /* SHC regalloc barrier */
                 rand();
-            kind = fighter->hit;
-            if (kind == 4 && fighter->hit_kind == 3)
+            kind = fighter->hit_sound;
+            if (kind == 4 && fighter->hit_sound_variant == 3)
                 kind = one;
-            level = MIN(fighter->other->power / four, two);
+            level = MIN(fighter->opponent->attack_power / four, two);
             sound = g_weapon_hit_sounds[level][kind];
-            sound_play_se(4, sound, tune, -1);
+            sound_play_se(SC_SE_BANK_WEAPON, sound, tune, SC_SE_VOICE_ANY);
             kind = fighter->thrown;
-            if (kind == 4 && fighter->hit_kind == 3)
+            if (kind == 4 && fighter->hit_sound_variant == 3)
                 kind = one;
             sound = g_weapon_hit_sounds[level][kind];
         } else {
-            tune = fighter->hit_count * 512 - 512 + (rand() & 0x7FFF) * scale;
+            tune = fighter->hit_sound_count * 512 - 512 + (rand() & SC_RAND_MAX) * scale;
             if (fighter->move_bank == 1)
-                kind = fighter->hit;
+                kind = fighter->hit_sound;
             else
-                kind = fighter->blow;
+                kind = fighter->attack_sound;
             if (kind == 4) {
-                level = fighter->hit_kind;
+                level = fighter->hit_sound_variant;
                 if (level == 3) {
                     kind = one;
-                    level = MIN(fighter->other->power / four, two);
+                    level = MIN(fighter->opponent->attack_power / four, two);
                 }
             } else {
-                level = MIN(fighter->other->power / four, two);
+                level = MIN(fighter->opponent->attack_power / four, two);
             }
             sound = g_weapon_guard_sounds[level][kind];
         }
-        if (0) fighter->port = level; /* SHC regalloc barrier */
-        if (0) while (side) ;
-        sound_play_se(4, sound, tune, -1);
+        if (0)
+            fighter->side = level; /* SHC regalloc barrier */
+        if (0)
+            while (side)
+                ; /* SHC regalloc barrier */
+        sound_play_se(SC_SE_BANK_WEAPON, sound, tune, SC_SE_VOICE_ANY);
         return;
     case 9:
-        if (0) if (rank) blow = 0; /* SHC regalloc barrier */
+        if (0)
+            if (rank)
+                blow = 0; /* SHC regalloc barrier */
         number -= 144;
         if (number-- == 0) {
-            pitch = (rand() & 0x7FFF) * scale;
-            side = fighter->side;
+            pitch = (rand() & SC_RAND_MAX) * scale;
+            side = fighter->step_sound_set;
             if (side == 1)
-                sound_play_se(4, 56, pitch, -1);
+                sound_play_se(SC_SE_BANK_WEAPON, 56, pitch, SC_SE_VOICE_ANY);
             pitch += 256;
             sound = g_footstep_sounds[side][g_match.stage->floor];
         } else if (number-- == 0) {
-            pitch = (rand() & 0x7FFF) * scale;
-            level = fighter->side;
+            pitch = (rand() & SC_RAND_MAX) * scale;
+            level = fighter->step_sound_set;
             if (level == 1) {
                 if (0) /* SHC regalloc barrier */
-                    sound_play_se(4, level, pitch, -1);
+                    sound_play_se(SC_SE_BANK_WEAPON, level, pitch, SC_SE_VOICE_ANY);
                 else
-                    sound_play_se(4, level = 56, pitch, -1);
+                    sound_play_se(SC_SE_BANK_WEAPON, level = 56, pitch, SC_SE_VOICE_ANY);
             }
             pitch += -256;
             sound = 57;
         } else if (number-- == 0) {
-            pitch = (rand() & 0x7FFF) * scale;
-            side = fighter->side;
+            pitch = (rand() & SC_RAND_MAX) * scale;
+            side = fighter->step_sound_set;
             if (side == 1)
-                sound_play_se(4, 56, pitch, -1);
+                sound_play_se(SC_SE_BANK_WEAPON, 56, pitch, SC_SE_VOICE_ANY);
             pitch += -256;
             sound = g_body_fall_sounds[side][g_match.stage->floor];
         } else if (number-- == 0) {
-            pitch = (rand() & 0x7FFF) * scale;
-            side = fighter->side;
+            pitch = (rand() & SC_RAND_MAX) * scale;
+            side = fighter->step_sound_set;
             if (side == 1)
-                sound_play_se(4, 56, pitch, -1);
+                sound_play_se(SC_SE_BANK_WEAPON, 56, pitch, SC_SE_VOICE_ANY);
             pitch += 1536;
             sound = g_body_fall_sounds[side][g_match.stage->floor];
         } else {
             if (fighter->body->height < -3.0f)
                 return;
-            pitch = (rand() & 0x7FFF) * scale;
+            pitch = (rand() & SC_RAND_MAX) * scale;
             if (number)
                 kind = g_match.stage->wall;
             else
@@ -973,16 +1021,17 @@ void fighter_play_sound(register Fighter *fighter, register int number)
             if (kind == 9)
                 return;
             pitch += -256;
-            sound = g_landing_sounds[fighter->side][kind];
+            sound = g_landing_sounds[fighter->step_sound_set][kind];
         }
-        sound_play_se(4, sound, pitch, -1);
+        sound_play_se(SC_SE_BANK_WEAPON, sound, pitch, SC_SE_VOICE_ANY);
         return;
     default:
-        work = (rand() & 0x7FFF) * scale;
+        work = (rand() & SC_RAND_MAX) * scale;
         number -= 160;
-        if (0) sound_play_se(0, 0, 0, 0); /* SHC regalloc barrier */
+        if (0)
+            sound_play_se(0, 0, 0, 0); /* SHC regalloc barrier */
         sound = g_common_sound_table[number];
-        sound_play_se(3, sound, work, -1);
+        sound_play_se(SC_SE_BANK_MENU, sound, work, SC_SE_VOICE_ANY);
         return;
     }
 }

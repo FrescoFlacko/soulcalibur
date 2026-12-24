@@ -22,31 +22,31 @@ extern void _builtin_prefetch(void *);
 #define QACR1 (*(volatile U32 *)0xff00003c)
 #define QUEUE_BASE 0xe0000000
 #define QUEUE_MASK 0x03ffffff
-#define SEND(desc, list, source, size)                       \
-    do {                                                     \
-        U32 *sq = (desc)->write[list];                       \
-        U32 *from = (U32 *)(source);                         \
-        QACR0 = (U32)sq >> 24;                               \
-        QACR1 = (U32)sq >> 24;                               \
-        sq = (U32 *)(((U32)sq & QUEUE_MASK) | QUEUE_BASE);   \
-        kmiMemCopy8(sq, from, size);                        \
-        _builtin_prefetch(sq);                               \
-        if ((size) == 64) {                                  \
-            _builtin_prefetch(sq + 8);                       \
-        }                                                    \
-        (desc)->write[list] += (size) >> 2;                  \
+#define SEND(desc, list, source, size)                     \
+    do {                                                   \
+        U32 *sq = (desc)->write[list];                     \
+        U32 *from = (U32 *)(source);                       \
+        QACR0 = (U32)sq >> 24;                             \
+        QACR1 = (U32)sq >> 24;                             \
+        sq = (U32 *)(((U32)sq & QUEUE_MASK) | QUEUE_BASE); \
+        kmiMemCopy8(sq, from, size);                       \
+        _builtin_prefetch(sq);                             \
+        if ((size) == 64) {                                \
+            _builtin_prefetch(sq + 8);                     \
+        }                                                  \
+        (desc)->write[list] += (size) >> 2;                \
     } while (0)
-#define SEND64(desc, list, source)                           \
-    do {                                                     \
-        U32 *sq = (desc)->write[list];                       \
-        U32 *from = (U32 *)(source);                         \
-        QACR0 = (U32)sq >> 24;                               \
-        QACR1 = (U32)sq >> 24;                               \
-        sq = (U32 *)(((U32)sq & QUEUE_MASK) | QUEUE_BASE);   \
-        kmiMemCopy8(sq, from, 64);                          \
-        _builtin_prefetch(sq);                               \
-        _builtin_prefetch(sq + 8);                           \
-        (desc)->write[list] += 64 >> 2;                      \
+#define SEND64(desc, list, source)                         \
+    do {                                                   \
+        U32 *sq = (desc)->write[list];                     \
+        U32 *from = (U32 *)(source);                       \
+        QACR0 = (U32)sq >> 24;                             \
+        QACR1 = (U32)sq >> 24;                             \
+        sq = (U32 *)(((U32)sq & QUEUE_MASK) | QUEUE_BASE); \
+        kmiMemCopy8(sq, from, 64);                         \
+        _builtin_prefetch(sq);                             \
+        _builtin_prefetch(sq + 8);                         \
+        (desc)->write[list] += 64 >> 2;                    \
     } while (0)
 
 int kmStartVertexStrip(VertexBuffer *desc)

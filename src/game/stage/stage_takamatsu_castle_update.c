@@ -1,4 +1,5 @@
 /* @unit 8c083920-8c083ae0 -round=zero -speed */
+/* Per-frame update of Takamatsu Castle. */
 #include "game/stage_task.h"
 
 typedef struct {
@@ -16,11 +17,13 @@ typedef struct {
     float phase1;
     float phase2;
 } Effect;
-typedef struct { float x, y, z, w; } Vec4;
+typedef struct {
+    float x, y, z, w;
+} Vec4;
 
 extern Task *g_task_current;
 extern Effect *g_task_current_work;
-extern float rand_lfsr_unit(void);        /* random, 0 to 1 */
+extern float rand_lfsr_unit(void); /* random, 0 to 1 */
 extern float math_floor(float angle);
 extern float math_sin_turns(float angle);
 extern void math_mtx_rot_zyx_inverse(Mtx *matrix, float x, float y, float z);
@@ -28,6 +31,11 @@ extern void task_run_all(void);
 extern int syTmrGenGetCount(void);
 extern int rand(void);
 extern void rand_lfsr(void);
+
+#define SCALE_MIDDLE 0.93f
+#define SCALE_SWAY 0.0195f
+#define OTHER_MIDDLE 0.97f
+#define OTHER_SWAY 0.0123f
 
 void stage_object_scale_x_flicker(void)
 {
@@ -39,12 +47,12 @@ void stage_object_scale_x_flicker(void)
     angle += rand_lfsr_unit() * 0.0713f;
     angle -= math_floor(angle);
     work->phase0 = angle;
-    scale = 0.93f + math_sin_turns(angle) * 0.0195f;
+    scale = SCALE_MIDDLE + math_sin_turns(angle) * SCALE_SWAY;
     angle = work->phase1;
     angle -= -(rand_lfsr_unit() * 0.0877f);
     angle -= math_floor(angle);
     work->phase1 = angle;
-    other = 0.97f + math_sin_turns(angle) * 0.0123f;
+    other = OTHER_MIDDLE + math_sin_turns(angle) * OTHER_SWAY;
     angle = work->phase2;
     angle -= -(rand_lfsr_unit() * 0.0393f);
     angle -= math_floor(angle);

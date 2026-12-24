@@ -1,5 +1,7 @@
 /* @unit 8c0d5880-8c0d5a40 -round=zero -speed */
+/* Opening: runs Cervantes' scene, frame by frame: camera, poses and what appears around them. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 extern void opening_draw_cervantes_background_task();
 extern void wind_init_rotating_strongest(void);
@@ -9,45 +11,46 @@ extern char g_opening_cervantes_background_task_name[];
 
 void opening_update_cervantes_scene(void)
 {
-    register SceneState *s = &g_opening_state;
-    register Task *t = g_task_current;
+    register SceneState *scene = &g_opening_state;
+    register Task *task = g_task_current;
     SceneWork *w = g_task_current_work;
     register int sel = w->sel;
-    register int frame = s->slot[w->sel].frame;
-    register Fighter *p = &g_fighters[w->fighter];
-    register Task *n;
+    register int frame = scene->slot[w->sel].frame;
+    register Fighter *fighter = &g_fighters[w->fighter];
+    register Task *new_task;
     register SceneCam *cam;
-    char *q;
+    char *image;
 
     if (frame == 0) {
-        cam = &s->cam[0];
-        q = cam->image_data;
-        palette_load(q + 20, 256, 256, 0x18000);
-        n = task_create(0, 1, opening_draw_cervantes_background_task, g_opening_cervantes_background_task_name);
-        n->param = s->cur;
-        n->frames = 0;
+        cam = &scene->cam[0];
+        image = cam->image_data;
+        palette_load(image + 20, 256, 256, SC_PALETTE_OPAQUE);
+        new_task = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_draw_cervantes_background_task,
+                               g_opening_cervantes_background_task_name);
+        new_task->param = scene->cur;
+        new_task->frames = 0;
         wind_init_rotating_strongest();
     }
     wind_update_turning();
-    p->wind = g_wind_vector;
-    if (t->param != s->cur)
-        task_destroy(t, 1);
-    if (s->stop_requested) {
-        s->stop_requested = 0;
-        task_destroy(t, 1);
+    fighter->wind = g_wind_vector;
+    if (task->param != scene->cur)
+        task_destroy(task, SC_TASK_END_TREE);
+    if (scene->stop_requested) {
+        scene->stop_requested = 0;
+        task_destroy(task, SC_TASK_END_TREE);
     }
-    camera_play_track(p, frame);
-    t->frames++;
+    camera_play_track(fighter, frame);
+    task->frames++;
     if (frame > 0) {
         if (w->fighter == 0)
             opening_pose_fighter_1p(sel, frame, 0);
         else
             opening_pose_fighter_2p(sel, frame, 0);
-        p->active = 1;
+        fighter->active = 1;
     } else {
-        p->active = 0;
+        fighter->active = 0;
     }
-    s->slot[sel].frame++;
+    scene->slot[sel].frame++;
     if (frame == 350)
-        fade_start(6, 5);
+        fade_start(SC_FADE_TO_BLACK, 5);
 }

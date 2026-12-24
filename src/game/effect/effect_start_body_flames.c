@@ -1,19 +1,20 @@
 /* @unit 8c0b26e0-8c0b28c0 -round=zero -speed */
+/* Starts the flames on the body of a fighter. */
 
 typedef struct Node {
     struct Node *prev, *next;
     int unk_08[6];
-} Node;                             /* 0x20 bytes */
+} Node; /* 0x20 bytes */
 
 typedef struct {
     Node *free;
     Node *used;
     Node *tail;
     Node node[64];
-    char *fighter;                  /* 0x80C */
-    int time;                       /* 0x810 */
+    char *fighter; /* 0x80C */
+    int time; /* 0x810 */
     int active;
-    int parts;                      /* 0x818 */
+    int parts; /* 0x818 */
     int part;
     int style;
     int palette;
@@ -24,6 +25,8 @@ extern Effect *effect_alloc(int kind);
 extern unsigned short g_effect_palette_table[];
 extern int g_effect_quiet_start;
 
+/* Starts flames on the body of a fighter. packed: bits 0-4 the part of the body, 5-8 the palette (14 for none),
+ * 9-12 the style, 15 a whole group of parts. */
 void effect_start_body_flames(char *fighter, int packed)
 {
     register Effect *effect;
@@ -42,6 +45,7 @@ void effect_start_body_flames(char *fighter, int packed)
         effect->fighter = fighter;
         effect->part = 2;
         one = 1;
+        /* A group: the whole body, or the limb that the part belongs to. */
         if (flags & 0x8000) {
             part = flags & 31;
             if (part == 30)
@@ -67,6 +71,7 @@ void effect_start_body_flames(char *fighter, int packed)
         } else
             effect->parts = one << (flags & 31);
         effect->time = 30;
+        /* Go to the first part of the set. */
         while (!(effect->parts & one)) {
             effect->parts >>= 1;
             effect->part++;
@@ -84,6 +89,7 @@ void effect_start_body_flames(char *fighter, int packed)
         else
             effect->steady = one;
         effect->active = 0;
+        /* All nodes are free. */
         node = effect->node;
         effect->free = node;
         effect->used = 0;

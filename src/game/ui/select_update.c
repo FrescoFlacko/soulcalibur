@@ -1,5 +1,7 @@
 /* @unit 8c0ee260-8c0ee500 @fill nop:00 -round=zero -speed */
+/* Character select: one frame of the mode. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     int pad;
@@ -65,41 +67,44 @@ extern void fade_start(int a, int b);
 extern void bgm_stop(void);
 extern void mission_request_data_load(void);
 
+/* Runs one frame of the character select and returns 1 when it is over. That is 50 frames after both players have
+ * finished, when the stage is fixed and the use of the characters is counted. */
 int select_update(void)
 {
-    int i, st, m;
+    int i, stage_index, can_exit;
 
     if (g_system.mode_time < 20)
         g_system.pause_allowed = 0;
     if (g_mode_work.exit_timer > 50) {
-        Fighter *f;
+        Fighter *fighter;
         int size;
 
-        m = g_mode_work.exit_timer > 50 ? 1 : 0;
-        st = g_mode_work.stage;
-        if (st != -1) {
-            if (st == 0) {
+        can_exit = g_mode_work.exit_timer > 50 ? 1 : 0;
+        stage_index = g_mode_work.stage;
+        if (stage_index != -1) {
+            if (stage_index == 0) {
                 stage_pick_random_released();
             } else {
-                int id = stage_get_variant_id(g_mode_work.stages[st], g_mode_work.variant);
+                int id = stage_get_variant_id(g_mode_work.stages[stage_index], g_mode_work.variant);
 
                 save_mark_stage_seen(id);
                 g_stage_id = id;
             }
         }
-        if (g_match_rule == 7)
+        if (g_match_rule == SC_RULE_TEAM_BATTLE)
             select_build_team_icons();
         select_record_character_use();
         size = 0x86DC;
-        f = g_fighters;
-        while (f < &g_fighters[2]) {
-            f->tumble_matrix;
-            f = (Fighter *)((char *)f + size);
-            f->tumble_matrix;
-            f = (Fighter *)((char *)f + size);
+        fighter = g_fighters;
+        while (fighter < &g_fighters[2]) {
+            fighter->tumble_matrix;
+            fighter = (Fighter *)((char *)fighter + size);
+            fighter->tumble_matrix;
+            fighter = (Fighter *)((char *)fighter + size);
         }
         return 1;
     }
+    /* The time limit. */
     if (g_mode_work.exit_timer == 0 && g_mission_cursor_y == 1 && g_system_paused == 0)
         g_mode_work.time_left--;
     if (g_mode_work.time_left < 0)
@@ -109,14 +114,16 @@ int select_update(void)
     if (g_system.paused == 0)
         g_mode_work.frame--;
     for (i = 0; i < 2; i++) {
-        Side *p = &g_mode_work.side[i];
+        /* One step for each player. */
+        Side *player = &g_mode_work.side[i];
 
-        g_mode_work.cur = p;
+        g_mode_work.cur = player;
         g_mode_work.other = g_mode_work.side + (1 - i);
-        p->pad = g_match.pads[i];
-        if (p->step)
+        player->pad = g_match.pads[i];
+        if (player->step)
             g_mode_work.side[i].step();
     }
+    /* Pause only while the players can choose. */
     if (g_mode_work.exit_timer) {
         g_system.pause_allowed = 0;
         pause_menu_close();
@@ -135,9 +142,9 @@ int select_update(void)
     if (g_mode_work.exit_timer == 20)
         bgm_fade_out(333);
     if (g_mode_work.exit_timer == 40) {
-        fade_start(6, 10);
+        fade_start(SC_FADE_TO_BLACK, 10);
         bgm_stop();
-        if (g_match_rule == 8)
+        if (g_match_rule == SC_RULE_MISSION)
             mission_request_data_load();
     }
     rand();

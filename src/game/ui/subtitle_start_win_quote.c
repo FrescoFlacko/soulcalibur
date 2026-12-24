@@ -1,5 +1,7 @@
 /* @unit 8c01e340-8c01e440 -round=zero -speed */
+/* Starts or clears the subtitle of a win quote. */
 #include "game/battle.h"
+#include "game/sc_ui_defs.h"
 
 extern GameState g_match;
 extern int g_win_quote_enabled;
@@ -14,37 +16,37 @@ void subtitle_clear(void)
     g_match.subtitle_time = 0;
 }
 
-void subtitle_start_win_quote(Fighter *f, int n)
+void subtitle_start_win_quote(Fighter *fighter, int quote)
 {
-    int c = f->character.i_5C30;
-    int k = f->style - 1;
+    int character = fighter->character.i_5C30;
+    int k = fighter->style - 1;
 
-    if (n == 0) {
+    if (quote == 0) {
         subtitle_clear();
         return;
     }
-    if (g_system_play_kind != 1)
+    if (g_system_play_kind != SC_PLAY_IN_GAME)
         return;
     if (g_win_quote_enabled == 0)
         return;
     switch (g_match.scene) {
-    case 4:
-    case 5:
-    case 3:
-    case 2:
-    case 16:
+    case SC_SCENE_INTRO_BOTH:
+    case SC_SCENE_INTRO_NEW_FIGHTER:
+    case SC_SCENE_GAME_OVER:
+    case SC_SCENE_CONTINUE:
+    case SC_SCENE_NAME_ENTRY:
         return;
     }
-    switch (c) {
-    case 19:
-    case 5:
-    case 14:
+    switch (character) {
+    case SC_CHAR_INFERNO:
+    case SC_CHAR_VOLDO:
+    case SC_CHAR_LIZARDMAN:
         return;
-    case 16:
-        g_match.subtitle_text = g_win_quote_table_edge_master[k][n - 1];
+    case SC_CHAR_EDGE_MASTER:
+        g_match.subtitle_text = g_win_quote_table_edge_master[k][quote - 1];
         break;
     default:
-        g_match.subtitle_text = g_win_quote_table[k][n - 1];
+        g_match.subtitle_text = g_win_quote_table[k][quote - 1];
         break;
     }
     if (g_match.subtitle_text == 0)

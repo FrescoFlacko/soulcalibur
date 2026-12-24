@@ -92,8 +92,8 @@ BU_FBR_SERVER *buFbrCreateServer(long fibers)
     return server;
 }
 
-long buFbrCreateFiber(BU_FBR_SERVER *server, void (*entry)(void),
-                        unsigned long *stack, unsigned long size)
+long buFbrCreateFiber(BU_FBR_SERVER *server, void (*entry)(void), unsigned long *stack,
+                      unsigned long size)
 {
     int i;
     FIBER *fiber;

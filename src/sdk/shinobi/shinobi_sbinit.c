@@ -9,7 +9,8 @@ typedef unsigned long Uint32;
 extern char *k_shinobi_version_text;
 extern void *k_sbinit_module_table;
 extern Uint8 *k_crt0_bss_start, *k_crt0_bss_end, *k_crt0_data_init_dst, *k_crt0_data_init_src;
-extern Uint8 *k_crt0_data_init_dst_end, *k_sbinit_bss_end, *k_sbinit_bss_start, *k_sbinit_data_ram_end;
+extern Uint8 *k_crt0_data_init_dst_end, *k_sbinit_bss_end, *k_sbinit_bss_start,
+    *k_sbinit_data_ram_end;
 extern Uint8 *k_sbinit_data_ram_start, *k_sbinit_data_rom_start;
 extern void game_main(void);
 extern void ov_lib_register_list(void *table);
@@ -52,13 +53,15 @@ void sbinit_initialize_sections(void)
     for (dst = k_crt0_bss_start; dst < k_crt0_bss_end; dst++) {
         *dst = 0;
     }
-    for (dst = k_crt0_data_init_dst, src = k_crt0_data_init_src; dst < k_crt0_data_init_dst_end; dst++, src++) {
+    for (dst = k_crt0_data_init_dst, src = k_crt0_data_init_src; dst < k_crt0_data_init_dst_end;
+         dst++, src++) {
         *dst = *src;
     }
     for (dst = k_sbinit_bss_start; dst < k_sbinit_bss_end; dst++) {
         *dst = 0;
     }
-    for (dst = k_sbinit_data_ram_start, src = k_sbinit_data_rom_start; dst < k_sbinit_data_ram_end; dst++, src++) {
+    for (dst = k_sbinit_data_ram_start, src = k_sbinit_data_rom_start; dst < k_sbinit_data_ram_end;
+         dst++, src++) {
         *dst = *src;
     }
 }

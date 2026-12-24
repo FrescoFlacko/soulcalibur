@@ -1,4 +1,6 @@
 /* @unit 8c08dea0-8c08df60 -round=zero -speed */
+/* Order of the texels in a twiddled texture, for the Japanese font. */
+#include "game/sc_ui_defs.h"
 
 extern int g_render_scratch, g_kanji_font_buffer;
 extern short g_kanji_twiddle_table[];
@@ -36,7 +38,7 @@ void kanji_build_twiddle_table(void)
         row = y / 24;
         y = y % 24;
         x += row << 7;
-        y *= 640;
+        y *= SC_SCREEN_WIDTH;
         y += x;
         *out++ = y;
     }

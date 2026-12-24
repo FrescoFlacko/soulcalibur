@@ -17,16 +17,17 @@ extern int gdFsReadWG(int, int, void *);
 
 int gdfs_to_upper_char(int c)
 {
-    if ((signed char)c >= 'a' && (signed char)c <= 'z') c-=32;
+    if ((signed char)c >= 'a' && (signed char)c <= 'z')
+        c -= 32;
     return c;
 }
 
 void gdFsMemcpy(char *source, char *dest, int count)
 {
-    char *input=source;
-    source=dest;
-    while (count>0) {
-        *source=*input++;
+    char *input = source;
+    source = dest;
+    while (count > 0) {
+        *source = *input++;
         ++source;
         --count;
     }
@@ -36,9 +37,11 @@ int gdfs_name_equal_nocase(char *s1, char *s2, int n)
 {
     while (n > 0) {
         if (*s1 != 0) {
-            if ((char)gdfs_to_upper_char(*s1++) != (char)gdfs_to_upper_char(*s2++)) return 0;
+            if ((char)gdfs_to_upper_char(*s1++) != (char)gdfs_to_upper_char(*s2++))
+                return 0;
         } else {
-            if (*s2 == 0) return 1;
+            if (*s2 == 0)
+                return 1;
             return 0;
         }
         n--;
@@ -62,38 +65,45 @@ int gdfs_string_equal(const signed char *left, const signed char *right)
 int gdfs_string_equal_nocase(char *s1, char *s2)
 {
     while (*s1 != 0) {
-        if ((char)gdfs_to_upper_char(*s1++) != (char)gdfs_to_upper_char(*s2++)) return 0;
+        if ((char)gdfs_to_upper_char(*s1++) != (char)gdfs_to_upper_char(*s2++))
+            return 0;
     }
-    if (*s2) return 0;
+    if (*s2)
+        return 0;
     return 1;
 }
 
-int gdfs_component_length(char *text,char *set)
+int gdfs_component_length(char *text, char *set)
 {
- int count=0;
- for (;*text;text++,count++) {
-  char *p=set;
-  for (;*p;p++) if (*text==*p) return count;
- }
- return count;
+    int count = 0;
+    for (; *text; text++, count++) {
+        char *p = set;
+        for (; *p; p++)
+            if (*text == *p)
+                return count;
+    }
+    return count;
 }
 
 int gdfs_name_hash(char *name)
 {
     unsigned int h = 0xda;
-    while (*name) h += (unsigned char)gdfs_to_upper_char(*name++);
+    while (*name)
+        h += (unsigned char)gdfs_to_upper_char(*name++);
     return (unsigned char)(h >> 2);
 }
 
 int gdfs_parse_dir_record(unsigned char *rec, GdfsDirEnt *ent)
 {
     int len;
-    if (rec[0] < 34) return 0;
+    if (rec[0] < 34)
+        return 0;
     gdFsMemcpy((char *)rec + 2, (char *)&ent->fad, 4);
     gdFsMemcpy((char *)rec + 10, (char *)&ent->size, 4);
     ent->flags = rec[25];
     len = rec[32];
-    if (!(ent->flags & 2)) len -= 2;
+    if (!(ent->flags & 2))
+        len -= 2;
     gdFsMemcpy((char *)rec + 33, ent->name, len);
     ent->name[len] = 0;
     if (ent->flags & 2) {
@@ -119,7 +129,8 @@ int gdFsGetDirEnt(unsigned char *buf, int fad, GdfsDirRec *dir, int size)
     int len;
     int err;
     ent = dir->ent;
-    if (dir->fad == fad) return 0;
+    if (dir->fad == fad)
+        return 0;
     count = 0;
     dir->fad = fad;
     max = dir->max;
@@ -130,20 +141,25 @@ int gdFsGetDirEnt(unsigned char *buf, int fad, GdfsDirRec *dir, int size)
             dir->fad = 0;
             return err;
         }
-        for (p = buf; count < max; ) {
-            if ((len = gdfs_parse_dir_record(p, ent)) == 0) break;
-            if (count == 0 && ent->size != size) size = ent->size;
+        for (p = buf; count < max;) {
+            if ((len = gdfs_parse_dir_record(p, ent)) == 0)
+                break;
+            if (count == 0 && ent->size != size)
+                size = ent->size;
             p += len;
             ent++;
             count++;
-            if (p >= end) break;
+            if (p >= end)
+                break;
         }
-        if (count >= max) break;
+        if (count >= max)
+            break;
         size -= 2048;
         fad++;
     }
     dir->num = count;
-    if (count != max || size == 0) return 0;
+    if (count != max || size == 0)
+        return 0;
     if (size != 2048 || (p < end && *p != 0)) {
         dir->fad = 0;
         return -12;
@@ -163,9 +179,12 @@ int gdFsSearchName(char *name, GdfsDirRec *dir, int mode)
     for (i = 0; i < num; i++, ent++) {
         if (ent->hash == hash) {
             if (mode == 1) {
-                if (gdfs_string_equal((const signed char *)name, (const signed char *)ent->name) == 1) return i + 1;
+                if (gdfs_string_equal((const signed char *)name, (const signed char *)ent->name) ==
+                    1)
+                    return i + 1;
             } else {
-                if (gdfs_string_equal_nocase(name, ent->name) == 1) return i + 1;
+                if (gdfs_string_equal_nocase(name, ent->name) == 1)
+                    return i + 1;
             }
         }
     }
@@ -220,8 +239,7 @@ int gdFsSearchPath(Uint8 *buf, int fad, int size, const char *path)
     end = (Uint8 *)cur;
     for (;;) {
         cur = (struct path_record *)pt;
-        if (pt >= end ||
-            cur->name_len + (cur->name_len & 1) + PT_NAME + pt >= end) {
+        if (pt >= end || cur->name_len + (cur->name_len & 1) + PT_NAME + pt >= end) {
             step = buf + GDD_FS_SCTSIZE - pt;
             cur = (struct path_record *)(buf - step);
             gdFsMemcpy((char *)pt, (char *)cur, step);
@@ -257,8 +275,7 @@ int gdFsSearchPath(Uint8 *buf, int fad, int size, const char *path)
     return 0;
 }
 
-int gdFsSearchPath_dds(Uint8 *buf, int fad, int size, const char *path,
-                          const char *first_name)
+int gdFsSearchPath_dds(Uint8 *buf, int fad, int size, const char *path, const char *first_name)
 {
     int parent;
     int no;
@@ -295,8 +312,7 @@ int gdFsSearchPath_dds(Uint8 *buf, int fad, int size, const char *path,
     len = 0;
     do {
         cur = (struct path_record *)pt;
-        if (pt >= end ||
-            cur->name_len + (cur->name_len & 1) + PT_NAME + pt >= end) {
+        if (pt >= end || cur->name_len + (cur->name_len & 1) + PT_NAME + pt >= end) {
             step = buf + GDD_FS_SCTSIZE - pt;
             cur = (struct path_record *)(buf - step);
             gdFsMemcpy((char *)pt, (char *)cur, step);

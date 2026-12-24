@@ -1,32 +1,50 @@
 /* @unit 8c0d02c0-8c0d0ee0 -round=zero -speed */
+/* Opening: the scene in the fire. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
+
+/* The scene is cut by its own clock: each shot starts at one of these frames. */
+#define FIRST_SHOT 24
+#define JUMP_SHOT 60
+#define JUMP_END 81
+#define TRACK_SHOT 104
+#define SECOND_SHOT 138
+#define THIRD_SHOT 196
+#define FOURTH_SHOT 211
+#define FIFTH_SHOT 224
+#define LAST_SHOT 232
+#define SCENE_WAIT 278
+#define CLOSE_DISTANCE 0.48f
+#define AWAY -100.0f /* moves the fighter out of sight */
+
 extern void opening_update_fire_scene();
 extern char g_opening_fire_scene_task_name[];
 void opening_init_fire_scene(void)
 {
-    Task *t;
+    Task *task;
     SceneWork *w;
-    Fighter *p;
-    CameraState *c;
+    Fighter *fighter;
+    CameraState *camera;
     SceneState *s = &g_opening_state;
-    p = &g_fighters[SEL.fighter];
-    p->pz = p->py = p->px = 0.0f;
-    c = &g_camera_state;
-    c->mode = 16;
-    c->distance = 2.0f;
-    c->roll = 0.0f;
-    c->yaw = 0.0f;
-    c->pitch = 0.0f;
-    c->target_z = 0.0f;
-    c->target_y = 0.0f;
-    c->target_x = 0.0f;
-    c->distance = 0.48f;
-    t = task_create(0, 1, opening_update_fire_scene, g_opening_fire_scene_task_name);
-    w = (SceneWork *)(t + 1);
-    t->wait = 278;
-    t->state = 2;
-    t->param = s->cur;
-    t->frames = 0;
+    fighter = &g_fighters[SEL.fighter];
+    fighter->pz = fighter->py = fighter->px = 0.0f;
+    camera = &g_camera_state;
+    camera->mode = 16;
+    camera->distance = 2.0f;
+    camera->roll = 0.0f;
+    camera->yaw = 0.0f;
+    camera->pitch = 0.0f;
+    camera->target_z = 0.0f;
+    camera->target_y = 0.0f;
+    camera->target_x = 0.0f;
+    camera->distance = CLOSE_DISTANCE;
+    task = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_fire_scene,
+                       g_opening_fire_scene_task_name);
+    w = (SceneWork *)(task + 1);
+    task->wait = SCENE_WAIT;
+    task->state = SC_TASK_RUNS_FOR_TIME;
+    task->param = s->cur;
+    task->frames = 0;
     w->fighter = SEL.fighter;
     w->sel = s->cur;
     SEL.frame = 0;
@@ -37,86 +55,94 @@ void opening_init_fire_scene(void)
     w->pos_x = 0.0f;
     w->pos_y = 0.0f;
     w->pos_z = 0.0f;
-    fade_start(0, 0);
+    fade_start(SC_FADE_NONE, 0);
     wind_clear();
 }
 extern int g_opening_fight_motions_b[];
 extern char g_opening_fire_spawner_task_name[];
 extern void opening_create_fire_task();
+
+/* Runs the scene in the fire: shots of the weapon alternate with shots of the fighter, faster and faster, and a
+ * wall of fire covers every change. ang and position place the weapon in front of the camera. */
 void opening_update_fire_scene(void)
 {
-    Task *n;
-    Task *t;
-    SceneWork *w;
-    SceneState *s;
+    Task *fire;
+    Task *task;
+    SceneWork *work;
+    SceneState *state;
     int sel;
     SceneModel *model;
-    Vec3 *pos;
+    Vec3 *position;
     int frame;
     SceneCam *cam;
-    SceneCamera *v;
-    Fighter *p;
+    SceneCamera *view;
+    Fighter *fighter;
     Vec3 *ang;
-    char *q;
-    Mtx *m;
+    char *image;
+    Mtx *matrix;
     int step;
-    float g;
+    float unused_frame;
     int u, y;
-    s = &g_opening_state;
-    t = g_task_current;
-    w = g_task_current_work;
-    sel = w->sel;
-    frame = s->slot[sel].frame;
-    p = &g_fighters[w->fighter];
-    step = w->step;
+    state = &g_opening_state;
+    task = g_task_current;
+    work = g_task_current_work;
+    sel = work->sel;
+    frame = state->slot[sel].frame;
+    fighter = &g_fighters[work->fighter];
+    step = work->step;
     if (frame == 0) {
-        cam = &s->cam[0];
-        q = cam->image_data;
-        palette_load(q + 20, 256, 16, 0x18000);
+        cam = &state->cam[0];
+        image = cam->image_data;
+        palette_load(image + 20, 256, 16, SC_PALETTE_OPAQUE);
     }
     if (frame == 0) {
-        n = task_create(0, 1, opening_create_fire_task, g_opening_fire_spawner_task_name);
-        n->wait = 24;
-        n->state = 2;
+        fire = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_create_fire_task,
+                           g_opening_fire_spawner_task_name);
+        fire->wait = 24;
+        fire->state = SC_TASK_RUNS_FOR_TIME;
     }
-    if (frame == 24) {
-        pos = (Vec3 *)&w->pos_x;
-        ang = (Vec3 *)&w->rot_x;
+    /* The weapon, first time. */
+    if (frame == FIRST_SHOT) {
+        position = (Vec3 *)&work->pos_x;
+        ang = (Vec3 *)&work->rot_x;
 
         ang->x = 0.18f;
 
         ang->y = 0.0f;
         ang->z = 0.11f;
-        pos->x = -0.35f;
-        pos->y = -0.3f;
+        position->x = -0.35f;
+        position->y = -0.3f;
 
-        pos->z = 0.0f;
+        position->z = 0.0f;
     }
-    if (frame >= 24 && frame <= 59) {
-        v = &g_render_state;
-        model = s->model[0];
-        m = model->mtx;
-        pos = (Vec3 *)&w->pos_x;
-        ang = (Vec3 *)&w->rot_x;
-        math_mtx_rot_zyx(m, ang->x, ang->y, ang->z);
-        m->m30 = pos->x;
-        m->m31 = pos->y;
-        m->m32 = pos->z;
-        m->m23 = 1.0f;
-        m->m13 = 1.0f;
-        m->m03 = 1.0f;
-        m->m33 = 1.0f;
-        pos->x += 0.00375f;
-        pos->y += 0.002f;
+    if (frame >= FIRST_SHOT && frame <= JUMP_SHOT - 1) {
+        view = &g_render_state;
+        model = state->model[0];
+        matrix = model->mtx;
+        position = (Vec3 *)&work->pos_x;
+        ang = (Vec3 *)&work->rot_x;
+        math_mtx_rot_zyx(matrix, ang->x, ang->y, ang->z);
+        matrix->m30 = position->x;
+        matrix->m31 = position->y;
+        matrix->m32 = position->z;
+        matrix->m23 = 1.0f;
+        matrix->m13 = 1.0f;
+        matrix->m03 = 1.0f;
+        matrix->m33 = 1.0f;
+        position->x += 0.00375f;
+        position->y += 0.002f;
         ang->x += 0.0018f;
 
-    if (0) p->px = p->py; /* SHC regalloc barrier */
+        if (0)
+            fighter->px = fighter->py; /* SHC regalloc barrier */
 
-        model_draw_shape(model, &v->view[1]);
+        model_draw_shape(model, &view->view[1]);
     }
-    if (0) p->px = p->py + p->pz; /* SHC regalloc barrier */
+    if (0)
+        fighter->px = fighter->py + fighter->pz; /* SHC regalloc barrier */
 
-    if (frame == 59) {
+    /* The fighter. */
+    if (frame == JUMP_SHOT - 1) {
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_x = 0.0f;
         g_camera_state.target_y = 1.7f;
@@ -125,20 +151,22 @@ void opening_update_fire_scene(void)
         g_camera_state.yaw = 0.41f;
         g_camera_state.roll = 0.0f;
     }
-    if (frame == 60) {
-        fade_start(0, 0);
-        t->frames = 0;
-        p->px = p->py = p->pz = 0.0f;
-        p->rx = p->ry = p->rz = 0.0f;
+    if (frame == JUMP_SHOT) {
+        fade_start(SC_FADE_NONE, 0);
+        task->frames = 0;
+        fighter->px = fighter->py = fighter->pz = 0.0f;
+        fighter->rx = fighter->ry = fighter->rz = 0.0f;
     }
-    if (frame >= 60 && frame <= 81) {
-        p->active = 1;
-        opening_pose_fighter(p, g_opening_fight_motions_b[p->character], 6, t->frames + 1, 1);
-        s->motion_1p_stopped = 0;
+    if (frame >= JUMP_SHOT && frame <= JUMP_END) {
+        fighter->active = 1;
+        opening_pose_fighter(fighter, g_opening_fight_motions_b[fighter->character], 6,
+                             task->frames + 1, 1);
+        state->motion_1p_stopped = 0;
         g_camera_state.distance -= 0.05f;
     }
-    if (frame == 82) {
-        p->py = -100.0f;
+    /* Out of the picture, behind fire, until frame 102. */
+    if (frame == JUMP_END + 1) {
+        fighter->py = AWAY;
         g_camera_state.distance = 2.0f;
         g_camera_state.roll = 0.0f;
         g_camera_state.yaw = 0.0f;
@@ -146,35 +174,37 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        n = task_create(0, 1, opening_create_fire_task, g_opening_fire_spawner_task_name);
-        n->wait = 23;
-        n->state = 2;
+        fire = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_create_fire_task,
+                           g_opening_fire_spawner_task_name);
+        fire->wait = 23;
+        fire->state = SC_TASK_RUNS_FOR_TIME;
     }
     if (frame == 102) {
         camera_start_track(18);
-        camera_play_track(p, 1.0f);
+        camera_play_track(fighter, 1.0f);
     }
-    if (frame == 104) {
-        p->px = p->py = p->pz = 0.0f;
-        p->rx = p->ry = p->rz = 0.0f;
-        t->frames = 0;
+    if (frame == TRACK_SHOT) {
+        fighter->px = fighter->py = fighter->pz = 0.0f;
+        fighter->rx = fighter->ry = fighter->rz = 0.0f;
+        task->frames = 0;
     }
-    if (frame >= 104 && frame <= 137) {
-        p->active = 1;
-        opening_pose_fighter(p, 44, 2, TASK_FRAMES(t) + 1, 1);
-        s->motion_1p_stopped = 0;
-        camera_play_track(p, TASK_FRAMES(t) + 2.0f);
+    if (frame >= TRACK_SHOT && frame <= SECOND_SHOT - 1) {
+        fighter->active = 1;
+        opening_pose_fighter(fighter, 44, 2, TASK_FRAMES(task) + 1, 1);
+        state->motion_1p_stopped = 0;
+        camera_play_track(fighter, TASK_FRAMES(task) + 2.0f);
     }
-    if (frame == 137) {
-        ang = (Vec3 *)&w->rot_x;
-        pos = (Vec3 *)&w->pos_x;
+    /* The weapon, second time. */
+    if (frame == SECOND_SHOT - 1) {
+        ang = (Vec3 *)&work->rot_x;
+        position = (Vec3 *)&work->pos_x;
         ang->x = 0.165f;
         ang->y = 0.0f;
         ang->z = 0.25f;
-        pos->x = 0.04f;
-        pos->y = -0.25f;
-        pos->z = 0.165f;
-        g_camera_state.mode = 16;
+        position->x = 0.04f;
+        position->y = -0.25f;
+        position->z = 0.165f;
+        g_camera_state.mode = SC_CAM_FREE_LOOK;
         g_camera_state.distance = 2.0f;
         g_camera_state.roll = 0.0f;
         g_camera_state.yaw = 0.0f;
@@ -182,26 +212,25 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
+        g_camera_state.distance = CLOSE_DISTANCE;
     }
-    if (frame >= 138 && frame <= 171) {
-        v = &g_render_state;
-        model = s->model[0];
-        m = model->mtx;
-        pos = (Vec3 *)&w->pos_x;
-        ang = (Vec3 *)&w->rot_x;
-        math_mtx_rot_zyx(m, ang->x, ang->y, ang->z);
-        m->m30 = pos->x;
-        m->m31 = pos->y;
-        m->m32 = pos->z;
-        m->m03 = m->m13 = m->m23 = 1.0f;
-        m->m33 = 1.0f;
-        pos->y += 0.00275f;
-        model_draw_shape(model, &v->view[1]);
-
+    if (frame >= SECOND_SHOT && frame <= 171) {
+        view = &g_render_state;
+        model = state->model[0];
+        matrix = model->mtx;
+        position = (Vec3 *)&work->pos_x;
+        ang = (Vec3 *)&work->rot_x;
+        math_mtx_rot_zyx(matrix, ang->x, ang->y, ang->z);
+        matrix->m30 = position->x;
+        matrix->m31 = position->y;
+        matrix->m32 = position->z;
+        matrix->m03 = matrix->m13 = matrix->m23 = 1.0f;
+        matrix->m33 = 1.0f;
+        position->y += 0.00275f;
+        model_draw_shape(model, &view->view[1]);
     }
     if (frame == 170) {
-        p->py = -100.0f;
+        fighter->py = AWAY;
         g_camera_state.distance = 2.0f;
         g_camera_state.roll = 0.0f;
         g_camera_state.yaw = 0.0f;
@@ -209,21 +238,23 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
-        n = task_create(0, 1, opening_create_fire_task, g_opening_fire_spawner_task_name);
-        n->wait = 26;
-        n->state = 2;
+        g_camera_state.distance = CLOSE_DISTANCE;
+        fire = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_create_fire_task,
+                           g_opening_fire_spawner_task_name);
+        fire->wait = 26;
+        fire->state = SC_TASK_RUNS_FOR_TIME;
     }
-    if (frame == 196) {
-        ang = (Vec3 *)&w->rot_x;
-        pos = (Vec3 *)&w->pos_x;
+    /* Third time. */
+    if (frame == THIRD_SHOT) {
+        ang = (Vec3 *)&work->rot_x;
+        position = (Vec3 *)&work->pos_x;
         ang->x = 0.38f;
         ang->y = -0.005f;
         ang->z = 0.354f;
-        pos->x = 0.025f;
-        pos->y = -0.055f;
-        pos->z = 0.075f;
-        g_camera_state.mode = 16;
+        position->x = 0.025f;
+        position->y = -0.055f;
+        position->z = 0.075f;
+        g_camera_state.mode = SC_CAM_FREE_LOOK;
         g_camera_state.distance = 2.0f;
         g_camera_state.roll = 0.0f;
         g_camera_state.yaw = 0.0f;
@@ -231,24 +262,23 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
+        g_camera_state.distance = CLOSE_DISTANCE;
     }
-    if (frame >= 196 && frame <= 203) {
-        v = &g_render_state;
-        model = s->model[0];
-        m = model->mtx;
-        pos = (Vec3 *)&w->pos_x;
-        ang = (Vec3 *)&w->rot_x;
-        math_mtx_rot_zyx(m, ang->x, ang->y, ang->z);
-        m->m30 = pos->x;
-        m->m31 = pos->y;
-        m->m32 = pos->z;
-        m->m23 = 1.0f;
-        m->m13 = 1.0f;
-        m->m03 = 1.0f;
-        m->m33 = 1.0f;
-        model_draw_shape(model, &v->view[1]);
-
+    if (frame >= THIRD_SHOT && frame <= 203) {
+        view = &g_render_state;
+        model = state->model[0];
+        matrix = model->mtx;
+        position = (Vec3 *)&work->pos_x;
+        ang = (Vec3 *)&work->rot_x;
+        math_mtx_rot_zyx(matrix, ang->x, ang->y, ang->z);
+        matrix->m30 = position->x;
+        matrix->m31 = position->y;
+        matrix->m32 = position->z;
+        matrix->m23 = 1.0f;
+        matrix->m13 = 1.0f;
+        matrix->m03 = 1.0f;
+        matrix->m33 = 1.0f;
+        model_draw_shape(model, &view->view[1]);
     }
     if (frame == 202) {
         g_camera_state.distance = 2.0f;
@@ -258,21 +288,23 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
-        n = task_create(0, 1, opening_create_fire_task, g_opening_fire_spawner_task_name);
-        n->wait = 9;
-        n->state = 2;
+        g_camera_state.distance = CLOSE_DISTANCE;
+        fire = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_create_fire_task,
+                           g_opening_fire_spawner_task_name);
+        fire->wait = 9;
+        fire->state = SC_TASK_RUNS_FOR_TIME;
     }
-    if (frame == 211) {
-        ang = (Vec3 *)&w->rot_x;
-        pos = (Vec3 *)&w->pos_x;
+    /* Fourth time. */
+    if (frame == FOURTH_SHOT) {
+        ang = (Vec3 *)&work->rot_x;
+        position = (Vec3 *)&work->pos_x;
         ang->x = 0.15f;
         ang->y = -0.005f;
         ang->z = 0.55f;
-        pos->x = -0.11f;
-        pos->y = -0.02f;
-        pos->z = 0.075f;
-        g_camera_state.mode = 16;
+        position->x = -0.11f;
+        position->y = -0.02f;
+        position->z = 0.075f;
+        g_camera_state.mode = SC_CAM_FREE_LOOK;
         g_camera_state.distance = 2.0f;
         g_camera_state.roll = 0.0f;
         g_camera_state.yaw = 0.0f;
@@ -280,25 +312,25 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
+        g_camera_state.distance = CLOSE_DISTANCE;
     }
-    if (frame >= 211 && frame <= 217) {
-        v = &g_render_state;
-        model = s->model[0];
-        m = model->mtx;
-        pos = (Vec3 *)&w->pos_x;
-        ang = (Vec3 *)&w->rot_x;
-        math_mtx_rot_zyx(m, ang->x, ang->y, ang->z);
-        m->m30 = pos->x;
-        m->m31 = pos->y;
-        m->m32 = pos->z;
-        m->m23 = 1.0f;
-        m->m13 = 1.0f;
-        m->m03 = 1.0f;
-        m->m33 = 1.0f;
-        if (0) ang->x = 0.0f; /* SHC regalloc barrier */
-        model_draw_shape(model, &v->view[1]);
-
+    if (frame >= FOURTH_SHOT && frame <= 217) {
+        view = &g_render_state;
+        model = state->model[0];
+        matrix = model->mtx;
+        position = (Vec3 *)&work->pos_x;
+        ang = (Vec3 *)&work->rot_x;
+        math_mtx_rot_zyx(matrix, ang->x, ang->y, ang->z);
+        matrix->m30 = position->x;
+        matrix->m31 = position->y;
+        matrix->m32 = position->z;
+        matrix->m23 = 1.0f;
+        matrix->m13 = 1.0f;
+        matrix->m03 = 1.0f;
+        matrix->m33 = 1.0f;
+        if (0)
+            ang->x = 0.0f; /* SHC regalloc barrier */
+        model_draw_shape(model, &view->view[1]);
     }
     if (frame == 216) {
         g_camera_state.distance = 2.0f;
@@ -308,21 +340,23 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
-        n = task_create(0, 1, opening_create_fire_task, g_opening_fire_spawner_task_name);
-        n->wait = 8;
-        n->state = 2;
+        g_camera_state.distance = CLOSE_DISTANCE;
+        fire = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_create_fire_task,
+                           g_opening_fire_spawner_task_name);
+        fire->wait = 8;
+        fire->state = SC_TASK_RUNS_FOR_TIME;
     }
-    if (frame == 224) {
-        ang = (Vec3 *)&w->rot_x;
-        pos = (Vec3 *)&w->pos_x;
+    /* Fifth time. */
+    if (frame == FIFTH_SHOT) {
+        ang = (Vec3 *)&work->rot_x;
+        position = (Vec3 *)&work->pos_x;
         ang->x = 0.345f;
         ang->y = -0.005f;
         ang->z = 0.645f;
-        pos->x = -0.195f;
-        pos->y = -0.255f;
-        pos->z = 0.075f;
-        g_camera_state.mode = 16;
+        position->x = -0.195f;
+        position->y = -0.255f;
+        position->z = 0.075f;
+        g_camera_state.mode = SC_CAM_FREE_LOOK;
         g_camera_state.distance = 2.0f;
         g_camera_state.roll = 0.0f;
         g_camera_state.yaw = 0.0f;
@@ -330,24 +364,23 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
+        g_camera_state.distance = CLOSE_DISTANCE;
     }
-    if (frame >= 224 && frame <= 228) {
-        v = &g_render_state;
-        model = s->model[0];
-        m = model->mtx;
-        pos = (Vec3 *)&w->pos_x;
-        ang = (Vec3 *)&w->rot_x;
-        math_mtx_rot_zyx(m, ang->x, ang->y, ang->z);
-        m->m30 = pos->x;
-        m->m31 = pos->y;
-        m->m32 = pos->z;
-        m->m23 = 1.0f;
-        m->m13 = 1.0f;
-        m->m03 = 1.0f;
-        m->m33 = 1.0f;
-        model_draw_shape(model, &v->view[1]);
-
+    if (frame >= FIFTH_SHOT && frame <= 228) {
+        view = &g_render_state;
+        model = state->model[0];
+        matrix = model->mtx;
+        position = (Vec3 *)&work->pos_x;
+        ang = (Vec3 *)&work->rot_x;
+        math_mtx_rot_zyx(matrix, ang->x, ang->y, ang->z);
+        matrix->m30 = position->x;
+        matrix->m31 = position->y;
+        matrix->m32 = position->z;
+        matrix->m23 = 1.0f;
+        matrix->m13 = 1.0f;
+        matrix->m03 = 1.0f;
+        matrix->m33 = 1.0f;
+        model_draw_shape(model, &view->view[1]);
     }
     if (frame == 227) {
         g_camera_state.distance = 2.0f;
@@ -357,22 +390,25 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
-        n = task_create(0, 1, opening_create_fire_task, g_opening_fire_spawner_task_name);
-        n->wait = 5;
-        n->state = 2;
+        g_camera_state.distance = CLOSE_DISTANCE;
+        fire = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_create_fire_task,
+                           g_opening_fire_spawner_task_name);
+        fire->wait = 5;
+        fire->state = SC_TASK_RUNS_FOR_TIME;
     }
-    if (frame == 232) {
-        ang = (Vec3 *)&w->rot_x;
-        pos = (Vec3 *)&w->pos_x;
-        if (0) ang++; /* SHC regalloc barrier */
+    /* The last look at the weapon. */
+    if (frame == LAST_SHOT) {
+        ang = (Vec3 *)&work->rot_x;
+        position = (Vec3 *)&work->pos_x;
+        if (0)
+            ang++; /* SHC regalloc barrier */
         ang->x = 0.15f;
         ang->y = 0.0f;
         ang->z = -0.14f;
-        pos->x = 0.3f;
-        pos->y = -0.37f;
-        pos->z = -0.105f;
-        g_camera_state.mode = 23;
+        position->x = 0.3f;
+        position->y = -0.37f;
+        position->z = -0.105f;
+        g_camera_state.mode = SC_CAM_MANUAL;
         g_camera_state.distance = 2.0f;
         g_camera_state.roll = 0.0f;
         g_camera_state.yaw = 0.0f;
@@ -380,32 +416,34 @@ void opening_update_fire_scene(void)
         g_camera_state.target_z = 0.0f;
         g_camera_state.target_y = 0.0f;
         g_camera_state.target_x = 0.0f;
-        g_camera_state.distance = 0.48f;
+        g_camera_state.distance = CLOSE_DISTANCE;
     }
-    if (frame >= 232 && frame <= 244) {
-        v = &g_render_state;
-        model = s->model[0];
-        m = model->mtx;
-        pos = (Vec3 *)&w->pos_x;
-        ang = (Vec3 *)&w->rot_x;
-        math_mtx_rot_zyx(m, ang->x, ang->y, ang->z);
-        m->m30 = pos->x;
-        m->m31 = pos->y;
-        m->m32 = pos->z;
-        m->m23 = 1.0f;
-        m->m13 = 1.0f;
-        m->m03 = 1.0f;
-        m->m33 = 1.0f;
-        model_draw_shape(model, &v->view[1]);
-
+    if (frame >= LAST_SHOT && frame <= 244) {
+        view = &g_render_state;
+        model = state->model[0];
+        matrix = model->mtx;
+        position = (Vec3 *)&work->pos_x;
+        ang = (Vec3 *)&work->rot_x;
+        math_mtx_rot_zyx(matrix, ang->x, ang->y, ang->z);
+        matrix->m30 = position->x;
+        matrix->m31 = position->y;
+        matrix->m32 = position->z;
+        matrix->m23 = 1.0f;
+        matrix->m13 = 1.0f;
+        matrix->m03 = 1.0f;
+        matrix->m33 = 1.0f;
+        model_draw_shape(model, &view->view[1]);
     }
-    if (t->param != s->cur)
-        task_destroy(t, 1);
-    if (s->stop_requested) {
-        s->stop_requested = 0;
-        task_destroy(t, 1);
+    /* The movie went on to another scene, or was stopped. */
+    if (task->param != state->cur)
+        task_destroy(task, SC_TASK_END_TREE);
+    if (state->stop_requested) {
+        state->stop_requested = 0;
+        task_destroy(task, SC_TASK_END_TREE);
     }
-    if (0) if (frame > 3) step = 1; /* SHC regalloc barrier */
-    t->frames++;
-    s->slot[sel].frame++;
+    if (0)
+        if (frame > 3)
+            step = 1; /* SHC regalloc barrier */
+    task->frames++;
+    state->slot[sel].frame++;
 }

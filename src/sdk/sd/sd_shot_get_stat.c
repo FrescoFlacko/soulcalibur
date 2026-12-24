@@ -130,7 +130,9 @@ typedef struct {
     Uint32 err;
     Uint32 flg;
 } SD_STAT;
-extern Sint32 sdShotGetErr(), sdShotGetFlg(), sdShotGetVol(), sdShotGetPan(), sdShotGetPitch(), sdShotGetSpeed(), sdShotGetFxLev(), sdShotGetDrctLev(), sdShotGetCurAdr(), sdShotGetTotalSmpFrame();
+extern Sint32 sdShotGetErr(), sdShotGetFlg(), sdShotGetVol(), sdShotGetPan(), sdShotGetPitch(),
+    sdShotGetSpeed(), sdShotGetFxLev(), sdShotGetDrctLev(), sdShotGetCurAdr(),
+    sdShotGetTotalSmpFrame();
 
 Sint32 sdShotGetStat(SD_HANDLE *handle, SD_STAT *stat)
 {

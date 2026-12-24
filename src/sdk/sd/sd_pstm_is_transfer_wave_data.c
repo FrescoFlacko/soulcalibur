@@ -137,12 +137,12 @@ Sint32 sdPstmIsTransferWaveData(SD_HANDLE *handle, Sint8 ch, Sint32 size, Sint32
         goto range;
     *flg = 0;
     if (sdgWrkPtr == 0) {
-nowrk:
+    nowrk:
         ret = 0xd000001;
         goto end;
     }
     if (handle == 0) {
-nohandle:
+    nohandle:
         ret = 0x7000103;
         goto end;
     }
@@ -166,7 +166,7 @@ nohandle:
     pos = ps->pos[ch];
     if (ps->first[ch] == 1) {
         if (len < size) {
-range:
+        range:
             ret = 0x3000001;
             goto end;
         }

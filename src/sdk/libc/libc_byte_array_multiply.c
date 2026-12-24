@@ -4,11 +4,9 @@ extern void _mvsto2b(unsigned char *bytes, const unsigned short *half);
 typedef unsigned long size_t;
 extern void *mem_copy_aligned(void *s1, const void *s2, size_t n); /* memcpy */
 extern void *memset(void *s, int c, size_t n);
-void _mult(const unsigned char *a, const unsigned char *b,
-           unsigned char *product);
+void _mult(const unsigned char *a, const unsigned char *b, unsigned char *product);
 
-void _mult(const unsigned char *a, const unsigned char *b,
-           unsigned char *product)
+void _mult(const unsigned char *a, const unsigned char *b, unsigned char *product)
 {
     short i;
     short j;

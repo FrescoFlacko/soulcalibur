@@ -1,4 +1,5 @@
 /* @unit 8c0ac080-8c0ac0c0 @fill NOP:00 -round=zero -speed */
+/* Handlers of a mode table row that nothing enters. */
 
 extern void mode_change(int event);
 

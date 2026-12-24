@@ -2,6 +2,7 @@
 int strlen(int string)
 {
     int length = 0;
-    while (*(signed char *)string++) ++length;
+    while (*(signed char *)string++)
+        ++length;
     return length;
 }

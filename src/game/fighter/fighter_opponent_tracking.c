@@ -1,7 +1,11 @@
 /* @unit 8c010a60-8c011980 -round=zero -speed */
+/* Turning towards the opponent: angles, homing during attacks, tumbling and lying orientation. */
 #include "game/battle.h"
+#include "game/sc_gameplay_defs.h"
 
-typedef struct { short tilt, turn; } Sway;
+typedef struct {
+    short tilt, turn;
+} Sway;
 
 extern float g_angle_to_opponent[];
 extern GameState g_match;
@@ -21,15 +25,21 @@ extern Vec4 g_lying_axis_up, g_lying_axis_down, g_lying_axis_right, g_lying_axis
 
 #define ABS_F(x) ((x) < 0.0f ? -(x) : (x))
 
+#define ARRIVED_DISTANCE 0.001f
+#define SPIN_KEEP 0.98f
+#define DIRECTION_SHIFT 10
+#define DIRECTION_MASK 15
+
 void fighter_ease_to_target_position(Fighter *f)
 {
     Vec4 *last = &f->last_pos;
-    float r = last->w;
+    float ease = last->w;
 
-    if (r != 0.0f) {
-        f->pos.x += r * (last->x - f->pos.x);
-        f->pos.z += r * (last->z - f->pos.z);
-        if (ABS_F(last->x - f->pos.x) < 0.001f && ABS_F(last->z - f->pos.z) < 0.001f)
+    if (ease != 0.0f) {
+        f->pos.x += ease * (last->x - f->pos.x);
+        f->pos.z += ease * (last->z - f->pos.z);
+        if (ABS_F(last->x - f->pos.x) < ARRIVED_DISTANCE &&
+            ABS_F(last->z - f->pos.z) < ARRIVED_DISTANCE)
             f->last_pos.w = 0.0f;
     } else {
         f->last_pos = f->pos;
@@ -62,8 +72,8 @@ void fighter_apply_move_turn(Fighter *f)
         input_decode_direction(f);
         f->turn_pending = 0;
         if (f->throw_role >= 1) {
-            f->opponent->throw_role = 0;
-            f->throw_role = 0;
+            f->opponent->throw_role = SC_THROW_NONE;
+            f->throw_role = SC_THROW_NONE;
         }
     }
 }
@@ -72,355 +82,411 @@ float fighter_get_angle_to_opponent(Fighter *f)
 {
     Vec4 *to = (Vec4 *)&f->tracked_x;
     Vec4 *at = (Vec4 *)&f->last_root_matrix->x;
-    float a, t, half;
+    float angle, turn, half;
 
-    a = math_atan2_turns(to->x - at->x, to->z - at->z);
+    angle = math_atan2_turns(to->x - at->x, to->z - at->z);
     if (mission_is_enemy_wave_rule()) {
-        if (math_wrap_half_turn(a) > 0.0f)
-            a = 0.25f;
+        if (math_wrap_half_turn(angle) > 0.0f)
+            angle = 0.25f;
         else
-            a = -0.25f;
+            angle = -0.25f;
     }
-    g_angle_to_opponent[f->side] = a;
+    g_angle_to_opponent[f->side] = angle;
     if (f->throw_role >= 1) {
-        a -= f->body_angle;
-        half = 0.5f + a;
-        t = half;
-        t -= f->motion_base_turn;
+        angle -= f->body_angle;
+        half = 0.5f + angle;
+        turn = half;
+        turn -= f->motion_base_turn;
     } else {
-        t = a - f->heading;
+        turn = angle - f->heading;
     }
-    return math_wrap_half_turn(t);
+    return math_wrap_half_turn(turn);
 }
 
-void fighter_update_tumble_rotation(Fighter *f)
+/* Spins a fighter that tumbles through the air. The spin slows by 2 percent a frame, and a human player can wobble
+ * the body with the direction pad. The result is made square again (its columns normalized) and written back. */
+void fighter_update_tumble_rotation(Fighter *fighter)
 {
-    Mtx m;
-    Mtx *src;
+    Mtx mat;
+    Mtx *saved;
 
-    if (f->move_flags & 0x10000) {
-    src = &f->mtx_354;
-    m.up.x = src->right.x;
-    m.up.y = src->right.y;
-    m.up.z = src->right.z;
-    m.front.x = src->up.x;
-    m.front.y = src->up.y;
-    m.front.z = src->up.z;
-    m.right.x = src->front.x;
-    m.right.y = src->front.y;
-    m.right.z = src->front.z;
-    m.w0 = m.w1 = m.w2 = m.w = 0.0f;
-    math_mtx_rot_zyx(&f->mtx_3D4, f->tumble_spin_x, f->tumble_spin_y, f->tumble_spin_z);
-    f->tumble_spin_x *= 0.98f;
-    f->tumble_spin_y *= 0.98f;
-    f->tumble_spin_z *= 0.98f;
-    math_mtx_mul_rot(&m, &f->mtx_3D4, &m);
-    if (f->control_type == 0) {
-        Mtx turn;
-        Vec4 rot;
-        float x, s, c;
-        int i;
-        Sway *p;
+    if (fighter->move_flags & SC_MOVE_FLAG_TUMBLE) {
+        saved = &fighter->mtx_354;
+        mat.up.x = saved->right.x;
+        mat.up.y = saved->right.y;
+        mat.up.z = saved->right.z;
+        mat.front.x = saved->up.x;
+        mat.front.y = saved->up.y;
+        mat.front.z = saved->up.z;
+        mat.right.x = saved->front.x;
+        mat.right.y = saved->front.y;
+        mat.right.z = saved->front.z;
+        mat.w0 = mat.w1 = mat.w2 = mat.w = 0.0f;
+        math_mtx_rot_zyx(&fighter->mtx_3D4, fighter->tumble_spin_x, fighter->tumble_spin_y,
+                         fighter->tumble_spin_z);
+        fighter->tumble_spin_x *= SPIN_KEEP;
+        fighter->tumble_spin_y *= SPIN_KEEP;
+        fighter->tumble_spin_z *= SPIN_KEEP;
+        math_mtx_mul_rot(&mat, &fighter->mtx_3D4, &mat);
+        if (fighter->control_type == SC_CONTROL_HUMAN) {
+            Mtx turn;
+            Vec4 rot;
+            float tilt, sine, cosine;
+            int direction;
+            Sway *sway;
 
-        i = (f->buttons_held.u_7888 >> 10) & 15;
-        rot.y = math_fixed12_to_float((p = &g_tumble_wobble_table[i])->turn);
-        x = math_fixed12_to_float(p->tilt);
-        fsca((int)(g_camera_state.view_yaw * 65536.0f), &s, &c);
-        rot.z = x * c; rot.x = x * s;
-        math_mtx_rot_zyx(&turn, rot.x, rot.y, rot.z);
-        math_mtx_mul_rot(&m, &turn, &m);
-    }
-    {
-        Vec4 v;
+            direction = (fighter->buttons_held.u_7888 >> DIRECTION_SHIFT) & DIRECTION_MASK;
+            rot.y = math_fixed12_to_float((sway = &g_tumble_wobble_table[direction])->turn);
+            tilt = math_fixed12_to_float(sway->tilt);
+            fsca((int)(g_camera_state.view_yaw * SC_ANGLE_UNITS), &sine, &cosine);
+            rot.z = tilt * cosine;
+            rot.x = tilt * sine;
+            math_mtx_rot_zyx(&turn, rot.x, rot.y, rot.z);
+            math_mtx_mul_rot(&mat, &turn, &mat);
+        }
+        {
+            Vec4 column;
 
-        v.x = m.right.x;
-        v.y = m.up.x;
-        v.z = m.front.x;
-        math_vec3_normalize(&v);
-        m.right.x = v.x;
-        m.up.x = v.y;
-        m.front.x = v.z;
-        v.x = m.right.y;
-        v.y = m.up.y;
-        v.z = m.front.y;
-        math_vec3_normalize(&v);
-        m.right.y = v.x;
-        m.up.y = v.y;
-        m.front.y = v.z;
-        v.x = m.right.z;
-        v.y = m.up.z;
-        v.z = m.front.z;
-        math_vec3_normalize(&v);
-        m.right.z = v.x;
-        m.up.z = v.y;
-        m.front.z = v.z;
-    }
-    f->mtx_394 = m;
-    src->right.x = m.up.x;
-    src->right.y = m.up.y;
-    src->right.z = m.up.z;
-    src->up.x = m.front.x;
-    src->up.y = m.front.y;
-    src->up.z = m.front.z;
-    src->front.x = m.right.x;
-    src->front.y = m.right.y;
-    src->front.z = m.right.z;
-    src->w0 = src->w1 = src->w2 = src->w = 0.0f;
+            column.x = mat.right.x;
+            column.y = mat.up.x;
+            column.z = mat.front.x;
+            math_vec3_normalize(&column);
+            mat.right.x = column.x;
+            mat.up.x = column.y;
+            mat.front.x = column.z;
+            column.x = mat.right.y;
+            column.y = mat.up.y;
+            column.z = mat.front.y;
+            math_vec3_normalize(&column);
+            mat.right.y = column.x;
+            mat.up.y = column.y;
+            mat.front.y = column.z;
+            column.x = mat.right.z;
+            column.y = mat.up.z;
+            column.z = mat.front.z;
+            math_vec3_normalize(&column);
+            mat.right.z = column.x;
+            mat.up.z = column.y;
+            mat.front.z = column.z;
+        }
+        fighter->mtx_394 = mat;
+        saved->right.x = mat.up.x;
+        saved->right.y = mat.up.y;
+        saved->right.z = mat.up.z;
+        saved->up.x = mat.front.x;
+        saved->up.y = mat.front.y;
+        saved->up.z = mat.front.z;
+        saved->front.x = mat.right.x;
+        saved->front.y = mat.right.y;
+        saved->front.z = mat.right.z;
+        saved->w0 = saved->w1 = saved->w2 = saved->w = 0.0f;
     }
 }
 
+/* Quarters of a turn: rounded a little to the way the body turns. */
+#define ROUND_UP 0.1875f
+#define ROUND_DOWN 0.0625f
+#define QUADRANT_SHIFT 10
+#define QUADRANT_MASK 3
+
+/* Works out how an airborne or thrown body is turned from its waist bone: face up or down, pitch and roll with their
+ * quarter turns and directions, and for an airborne body the direction it would lie in. */
 void fighter_update_lying_orientation(Fighter *f)
 {
-    float d, k;
-    Vec4 v;
-    Vec4 *p;
+    float flat, rounding;
+    Vec4 world;
+    Vec4 *axis;
     Mtx *node = (Mtx *)f->pose_matrices;
-    Mtx *m;
+    Mtx *waist;
 
     if (f->active == 0)
         return;
     if (f->lying)
         return;
-    m = &node[2];
-    if (f->airborne == 0 && f->air_flags == 0 && f->throw_role == 0) {
+    waist = &node[2];
+    if (f->airborne == 0 && f->air_flags == 0 && f->throw_role == SC_THROW_NONE) {
         f->lying_side = 0;
         return;
     }
-    ld_ext((float (*)[4])m);
-    ftrv((float *)&g_lying_local_axis_y, (float *)&v);
-    if (v.y > 0.0f)
+    ld_ext((float(*)[4])waist);
+    ftrv((float *)&g_lying_local_axis_y, (float *)&world);
+    if (world.y > 0.0f)
         f->lying_side = 1;
     else
         f->lying_side = -1;
     f->last_lying_pitch = f->lying_pitch;
-    ld_ext((float (*)[4])m);
-    ftrv((float *)&g_lying_local_axis_z, (float *)&v);
-    d = sqrt(v.x * v.x + v.z * v.z);
+    ld_ext((float(*)[4])waist);
+    ftrv((float *)&g_lying_local_axis_z, (float *)&world);
+    flat = sqrt(world.x * world.x + world.z * world.z);
     if (f->lying_side < 0)
-        d = -d;
-    f->lying_pitch = -math_atan2_turns(v.y, d);
+        flat = -flat;
+    f->lying_pitch = -math_atan2_turns(world.y, flat);
     if (f->lying_pitch - f->last_lying_pitch >= 0.0f) {
         f->lying_pitch_direction = 1;
-        k = 0.1875f;
+        rounding = ROUND_UP;
     } else {
-        k = 0.0625f;
+        rounding = ROUND_DOWN;
         f->lying_pitch_direction = -1;
     }
-    f->lying_pitch_quadrant = ((int)(f->lying_pitch * 4096.0f + k) >> 10) & 3;
+    f->lying_pitch_quadrant =
+        ((int)(f->lying_pitch * SC_FIXED_ONE + rounding) >> QUADRANT_SHIFT) & QUADRANT_MASK;
     f->last_lying_roll = f->lying_roll;
-    ld_ext((float (*)[4])m);
-    ftrv((float *)&g_lying_local_axis_x, (float *)&v);
-    d = sqrt(v.x * v.x + v.z * v.z);
+    ld_ext((float(*)[4])waist);
+    ftrv((float *)&g_lying_local_axis_x, (float *)&world);
+    flat = sqrt(world.x * world.x + world.z * world.z);
     if (f->lying_side < 0)
-        d = -d;
-    f->lying_roll = math_atan2_turns(v.y, d);
+        flat = -flat;
+    f->lying_roll = math_atan2_turns(world.y, flat);
     if (f->lying_roll - f->last_lying_roll >= 0.0f) {
         f->lying_roll_direction = 1;
-        k = 0.1875f;
+        rounding = ROUND_UP;
     } else {
-        k = 0.0625f;
+        rounding = ROUND_DOWN;
         f->lying_roll_direction = -1;
     }
-    f->lying_roll_quadrant = ((int)(f->lying_roll * 4096.0f + k) >> 10) & 3;
+    f->lying_roll_quadrant =
+        ((int)(f->lying_roll * SC_FIXED_ONE + rounding) >> QUADRANT_SHIFT) & QUADRANT_MASK;
     if (f->airborne == 0)
         return;
     if (f->lying_roll_quadrant & 1) {
         if (f->lying_roll_quadrant & 2)
-            p = &g_lying_axis_down;
+            axis = &g_lying_axis_down;
         else
-            p = &g_lying_axis_up;
+            axis = &g_lying_axis_up;
     } else {
-        ld_ext((float (*)[4])m);
-        ftrv((float *)&g_lying_axis_up, (float *)&v);
-        if (v.y < 0.0f)
-            p = &g_lying_axis_right;
+        ld_ext((float(*)[4])waist);
+        ftrv((float *)&g_lying_axis_up, (float *)&world);
+        if (world.y < 0.0f)
+            axis = &g_lying_axis_right;
         else
-            p = &g_lying_axis_left;
+            axis = &g_lying_axis_left;
     }
-    ld_ext((float (*)[4])m);
-    ftrv((float *)p, (float *)&v);
-    f->lying_angle = math_atan2_turns(v.x, v.z);
+    ld_ext((float(*)[4])waist);
+    ftrv((float *)axis, (float *)&world);
+    f->lying_angle = math_atan2_turns(world.x, world.z);
 }
 
 #define NODE_Y(f) ((f)->node_5DB8->y)
 
+/* Counting the frames of a fall. */
+#define LANDING_HEIGHT (-0.2f)
+#define FASTEST_FALL (-0.6f)
+#define GRAVITY_STEP 0.001f
+#define NEVER_LANDS 9999999.0f
+#define LAST_SECTOR 15
+#define SECTOR_SHIFT 7
+
 float fighter_get_frames_to_landing(Fighter *f)
 {
-    float n;
-    float v = f->velocity_y;
+    float frames;
+    float speed = f->velocity_y;
 
-    if (f->reaction == -1 && v < 0.0f) {
-        float y = f->last_root_matrix->y + -0.2f;
+    if (f->reaction == SC_REACTION_LAUNCHED && speed < 0.0f) {
+        float y = f->last_root_matrix->y + LANDING_HEIGHT;
         float ground = f->ground_height;
-        float g = f->gravity;
+        float gravity = f->gravity;
         float max = f->gravity_limit;
 
-        n = 0.0f;
+        frames = 0.0f;
         while (y > ground) {
-            float d;
+            float step;
 
-            d = v;
-            d = -0.6f > d ? -0.6f : d;
+            step = speed;
+            step = FASTEST_FALL > step ? FASTEST_FALL : step;
 
-            y += d;
-            v -= g;
-            g += 0.001f;
-            g = max > g ? g : max;
-            n += 1.0f;
+            y += step;
+            speed -= gravity;
+            gravity += GRAVITY_STEP;
+            gravity = max > gravity ? gravity : max;
+            frames += 1.0f;
         }
     } else
-        n = 9999999.0f;
-    return n;
+        frames = NEVER_LANDS;
+    return frames;
 }
 
 void fighter_track_opponent_position(Fighter *f)
 {
     Vec4 *p = (Vec4 *)&f->tracked_x;
-    Vec4 *q = (Vec4 *)&f->opponent->last_root_matrix->x;
-    float t, u, *z;
-    Vec4 *r;
+    Vec4 *opponent_pos = (Vec4 *)&f->opponent->last_root_matrix->x;
+    float follow, unused_u, *z;
+    Vec4 *unused_r;
 
     if (f->active) {
-        t = f->track_bonus + f->opponent->trackability;
-        t = f->track_scale * (t > 1.0f ? 1.0f : t);
-        z = &q->z;
-        if (t == 1.0f) {
-            p->x = q->x;
+        follow = f->track_bonus + f->opponent->trackability;
+        follow = f->track_scale * (follow > 1.0f ? 1.0f : follow);
+        z = &opponent_pos->z;
+        if (follow == 1.0f) {
+            p->x = opponent_pos->x;
             p->z = *z;
         } else {
-            p->x += t * (q->x - p->x);
-            p->z += t * (*z - p->z);
+            p->x += follow * (opponent_pos->x - p->x);
+            p->z += follow * (*z - p->z);
         }
     }
 }
 
 void fighter_update_opponent_angle(Fighter *f)
 {
-    float a, d;
-    int n;
-    float b;
+    float angle, size;
+    int angle_12;
+    float unused_b;
 
     if (f->active) {
         f->last_opponent_angle = f->opponent_angle;
         if (g_match.inferno_forced == 0) {
-            f->opponent_angle = a = fighter_get_angle_to_opponent(f);
-            d = a < 0.0f ? -a : a;
+            f->opponent_angle = angle = fighter_get_angle_to_opponent(f);
+            size = angle < 0.0f ? -angle : angle;
         } else {
-            f->opponent_angle = a = 0.0f;
-            d = a;
+            f->opponent_angle = angle = 0.0f;
+            size = angle;
         }
-        if (0) d = a; /* SHC regalloc barrier */
-        f->back_turned = d > 0.25f;
-        f->opponent_angle_abs = d;
-        a = g_angle_to_opponent[f->side];
-        a -= f->body_angle;
-        a = math_wrap_half_turn(a);
-        n = (int)(a * 4096.0f);
-        f->hit_sector = ((unsigned char *)f->sector_table)[15 - (n >> 7)];
+        if (0)
+            size = angle; /* SHC regalloc barrier */
+        f->back_turned = size > SC_QUARTER_TURN;
+        f->opponent_angle_abs = size;
+        angle = g_angle_to_opponent[f->side];
+        angle -= f->body_angle;
+        angle = math_wrap_half_turn(angle);
+        angle_12 = (int)(angle * SC_FIXED_ONE);
+        f->hit_sector =
+            ((unsigned char *)f->sector_table)[LAST_SECTOR - (angle_12 >> SECTOR_SHIFT)];
     }
 }
 
+/* Homing: a running opponent makes the window longer and the steps larger. */
+#define WINDOW_RUN_SCALE 1.5f
+#define WINDOW_WALK_SCALE 0.9f
+#define STEP_WALK_SCALE 0.7f
+#define WINDOW_STARTUP 11
+#define WINDOW_RECOVERY 12
+#define EASE_GROWING 3
+#define MAX_HOMING_STEP 0.0555555555f /* 20 degrees */
+#define SPLIT_REMAINING 3
+#define SPLIT_QUARTER 4
+#define SPLIT_HALF 5
+#define SPLIT_THREE_QUARTERS 6
+#define THREE_QUARTERS 0.75f
+#define QUARTER 0.25f
+
+/* Turns an attacking fighter towards the opponent during the homing part of the move. The window, the easing and the
+ * split between turning the waist and the whole body come from the move; a running opponent widens the window and the
+ * largest step. Returns 1 when it turned. */
 int fighter_update_attack_homing(Fighter *f)
 {
-    unsigned char *p = (unsigned char *)f->attack;
+    unsigned char *attack = (unsigned char *)f->attack;
     Fighter *opp = f->opponent;
-    float max, scale, v, inv, t, w, step, c, r, half, lim, neg, u;
-    int lo, n, d, m;
+    float max, scale, buildup, remaining, angle, ease, step, progress, turn_share, half, max_step,
+        min_step, waist_share;
+    int first, last, unused_d, window;
 
     if (opp->run_buildup > opp->unk_7ED0) {
-        v = opp->run_buildup;
-        scale = 1.0f + v * 1.5f;
-        max = 1.0f + v * 1.0f;
+        buildup = opp->run_buildup;
+        scale = 1.0f + buildup * WINDOW_RUN_SCALE;
+        max = 1.0f + buildup * 1.0f;
     } else {
-        v = opp->unk_7ED0;
-        scale = 1.0f + v * 0.9f;
-        max = 1.0f + v * 0.7f;
+        buildup = opp->unk_7ED0;
+        scale = 1.0f + buildup * WINDOW_WALK_SCALE;
+        max = 1.0f + buildup * STEP_WALK_SCALE;
     }
+    /* The frames in which the attack homes. */
     switch (f->homing_window) {
     case 0:
-        lo = 0;
-        n = f->tick_count;
+        first = 0;
+        last = f->tick_count;
         break;
-    case 11:
-        if (f->attack_phase != 1) return 0;
-        lo = 0;
-        n = p[6];
+    case WINDOW_STARTUP:
+        if (f->attack_phase != SC_ATTACK_STARTUP)
+            return 0;
+        first = 0;
+        last = attack[6];
         break;
-    case 12:
-        if (f->attack_phase != -1) return 0;
-        lo = p[7];
-        n = f->tick_count;
+    case WINDOW_RECOVERY:
+        if (f->attack_phase != SC_ATTACK_RECOVERY)
+            return 0;
+        first = attack[7];
+        last = f->tick_count;
         break;
     default:
-        lo = 0;
-        m = f->homing_window;
-        n = m;
+        first = 0;
+        window = f->homing_window;
+        last = window;
         break;
     }
-    n = (int)((float)n * scale);
-    if (f->homing_enabled == 0) return 0;
-    if (f->tick < lo || f->tick > n) return 0;
+    last = (int)((float)last * scale);
+    if (f->homing_enabled == 0)
+        return 0;
+    if (f->tick < first || f->tick > last)
+        return 0;
 
-    c = (f->frame - (float)lo) / (float)(n - lo < 1 ? 1 : n - lo);
-    inv = 1.0f - c;
+    progress = (f->frame - (float)first) / (float)(last - first < 1 ? 1 : last - first);
+    remaining = 1.0f - progress;
+    /* How the strength changes over the window. */
     switch (f->homing_ease) {
     case 0:
-        w = 1.0f;
+        ease = 1.0f;
         break;
     case 1:
         return 0;
     case 2:
-        w = inv;
+        ease = remaining;
         break;
-    case 3:
-        w = c;
+    case EASE_GROWING:
+        ease = progress;
         break;
     }
-    if (0) t = math_wrap_half_turn(t); /* SHC regalloc barrier */
+    if (0)
+        angle = math_wrap_half_turn(angle); /* SHC regalloc barrier */
     half = 0.5f;
     if (f->homing_frames == 0 || f->homing_locks_angle == 0) {
-        t = f->opponent_angle;
-        if (f->unk_7C98 == 0) t += (float)f->back_turned * half;
-        t = math_wrap_half_turn(t);
-        f->homing_angle = t;
+        angle = f->opponent_angle;
+        if (f->unk_7C98 == 0)
+            angle += (float)f->back_turned * half;
+        angle = math_wrap_half_turn(angle);
+        f->homing_angle = angle;
     } else {
-        t = f->homing_angle;
+        angle = f->homing_angle;
     }
-    t = t * f->homing_strength * w;
-    lim = max * 0.0555555555f;
-    neg = -(max * 0.0555555555f);
-    if (t > 0.0f) step = t > lim ? lim : t;
-    else step = neg > t ? neg : t;
+    angle = angle * f->homing_strength * ease;
+    max_step = max * MAX_HOMING_STEP;
+    min_step = -(max * MAX_HOMING_STEP);
+    if (angle > 0.0f)
+        step = angle > max_step ? max_step : angle;
+    else
+        step = min_step > angle ? min_step : angle;
 
+    /* How much of the step goes to the whole body; the waist gets the rest. */
     switch (f->homing_split) {
     case 0:
-        r = 0.0f;
+        turn_share = 0.0f;
         break;
     case 1:
-        r = 1.0f;
+        turn_share = 1.0f;
         break;
     case 2:
-        r = c;
+        turn_share = progress;
         break;
-    case 3:
-        r = inv;
+    case SPLIT_REMAINING:
+        turn_share = remaining;
         break;
-    case 4:
-        r = 0.25f;
+    case SPLIT_QUARTER:
+        turn_share = QUARTER;
         break;
-    case 5:
-        r = half;
+    case SPLIT_HALF:
+        turn_share = half;
         break;
-    case 6:
-        r = 0.75f;
+    case SPLIT_THREE_QUARTERS:
+        turn_share = THREE_QUARTERS;
         break;
     }
-    if (0) r = c; /* SHC regalloc barrier */
-    u = 1.0f - r;
-    f->waist_turn += u * step;
-    if (f->throw_role >= 1) f->waist_turn += half;
+    if (0)
+        turn_share = progress; /* SHC regalloc barrier */
+    waist_share = 1.0f - turn_share;
+    f->waist_turn += waist_share * step;
+    if (f->throw_role >= 1)
+        f->waist_turn += half;
     f->waist_turn = math_wrap_half_turn(f->waist_turn);
-    f->angle += r * step;
+    f->angle += turn_share * step;
     f->angle = math_wrap_half_turn(f->angle);
     f->homing_frames++;
     return 1;

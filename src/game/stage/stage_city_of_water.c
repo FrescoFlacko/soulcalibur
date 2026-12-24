@@ -1,41 +1,55 @@
 /* @unit 8c086920-8c086de0 @fill NOP:00 -round=zero -speed */
+/* Sets up and runs the City of Water. */
 #include "game/stage_task.h"
+#include "game/sc_gameplay_defs.h"
 
-typedef struct { float x, y, z, w; } Vec4;
-typedef struct { int unk_00[12]; int format; } Image;
-typedef struct { Image *image, *image2; } Pair;
-typedef struct { char unk_00[0x17afe0]; char table[4]; } Game;
-typedef struct { float xx, xy, xz, xw, yx, yy, yz, yw, zx, zy, zz, zw, x, y, z, w; } Place;
-typedef struct {                        /* the work of gondola_update */
+typedef struct {
+    float x, y, z, w;
+} Vec4;
+typedef struct {
+    int unk_00[12];
+    int format;
+} Image;
+typedef struct {
+    Image *image, *image2;
+} Pair;
+typedef struct {
+    char unk_00[0x17afe0];
+    char table[4];
+} Game;
+typedef struct {
+    float xx, xy, xz, xw, yx, yy, yz, yw, zx, zy, zz, zw, x, y, z, w;
+} Place;
+typedef struct { /* the work of gondola_update */
     int unk_000;
     float unk_004;
-    Place place;                        /* 0x08 */
-    int parameter;                      /* 0x48 */
+    Place place; /* 0x08 */
+    int parameter; /* 0x48 */
     int unk_04C[2];
-    float x, y, z;                      /* 0x54 */
-    float turn0, turn1, turn2;        /* 0x60 */
+    float x, y, z; /* 0x54 */
+    float turn0, turn1, turn2; /* 0x60 */
     int unk_06C;
-    float home_x, home_y, home_z;       /* 0x70 */
-    float mid_x, mid_y, mid_z;          /* 0x7C */
-    float phase0, phase1, phase2, phase3, phase4, phase5;    /* 0x88 */
+    float home_x, home_y, home_z; /* 0x70 */
+    float mid_x, mid_y, mid_z; /* 0x7C */
+    float phase0, phase1, phase2, phase3, phase4, phase5; /* 0x88 */
 } Drift;
-typedef struct {                        /* the work of gondola_reflection_update */
+typedef struct { /* the work of gondola_reflection_update */
     Vec3 scale;
     short unk_00C;
     char unk_00E, unk_00F;
     char unk_010, unk_011, unk_012, unk_013;
-    int *draw;                          /* 0x14 */
+    int *draw; /* 0x14 */
     int color, unk_01C;
     int unk_020[4];
-    Vec4 *points;                       /* 0x30 */
+    Vec4 *points; /* 0x30 */
     int unk_034;
-    float size;                         /* 0x38 */
+    float size; /* 0x38 */
     int unk_03C[15];
-    int ta0, ta1, ta2, ta3;             /* 0x78 */
+    int ta0, ta1, ta2, ta3; /* 0x78 */
     int unk_088[4];
-    Vec4 *to, *from;                    /* 0x98 */
-    float turn2, turn3, lift2, lift3, turn0;    /* 0xA0 */
-    float shine;                                /* 0xB4 */
+    Vec4 *to, *from; /* 0x98 */
+    float turn2, turn3, lift2, lift3, turn0; /* 0xA0 */
+    float shine; /* 0xB4 */
 } Sway;
 
 extern Task *g_task_current;
@@ -56,7 +70,12 @@ extern Task *task_create(int id, int clear, void (*run)(void), char *name);
 extern void gondola_update(void), gondola_reflection_update(void);
 #define RANDOM() ((rand() & 0x7FFF) * 0.00003051851f)
 
-/* Starts the five hanging cloths, each a body that drifts and a sheet that sways on it.
+#define IMAGE_BANK 19
+#define GONDOLA_START_HEIGHTS 5
+#define SIZE 1.03f
+#define COLOR 0x80ffffff
+
+/* Starts the five gondolas, each a boat that drifts and a reflection that sways under it.
  * Returns the end of the memory used. */
 int gondolas_create(int base, int file)
 {
@@ -70,7 +89,7 @@ int gondolas_create(int base, int file)
     Sway *sway;
     float x, y, z;
 
-    texture_load_pal4(archive_get_entry(base, 1), 1, 19, &image, g_work_ram->table);
+    texture_load_pal4(archive_get_entry(base, 1), 1, IMAGE_BANK, &image, g_work_ram->table);
     first = image.image;
     format = first->format | 0x0c91a0c0;
     second = (int)image.image2;
@@ -78,8 +97,8 @@ int gondolas_create(int base, int file)
     parameter = stage_get_texture(0);
     place = g_stage_position_list;
     points = (Vec4 *)place + 5;
-    for (i = 0; i < 5; i++) {
-        body = task_create(6, 1, gondola_update, k_task_name_gondola);
+    for (i = 0; i < GONDOLA_START_HEIGHTS; i++) {
+        body = task_create(SC_TASK_KIND_MODEL, 1, gondola_update, k_task_name_gondola);
         drift = (Drift *)(body + 1);
         body->frames = i;
         drift->parameter = parameter;
@@ -111,7 +130,8 @@ int gondolas_create(int base, int file)
         }
         place += 4;
         g_task_current = body;
-        task = task_create(4, 1, gondola_reflection_update, k_task_name_gondola_reflection);
+        task = task_create(SC_TASK_KIND_FACE, 1, gondola_reflection_update,
+                           k_task_name_gondola_reflection);
         sway = (Sway *)(task + 1);
         x = points->x;
         y = points->y;
@@ -125,13 +145,16 @@ int gondolas_create(int base, int file)
         to = (Vec4 *)end;
         sway->to = to;
         sway->points = to;
-        sway->size = 1.03f;
+        sway->size = SIZE;
         for (j = 0; j < 4; j++) {
             Vec4 *from = to + 4;
             from->x = to->x = points->x - x;
             from->y = to->y = points->y - y;
             from->z = to->z = points->z - z;
-            to->w = 1.0f; from->w = 1.0f; to++; points++;
+            to->w = 1.0f;
+            from->w = 1.0f;
+            to++;
+            points++;
         }
         sway->from = to;
         end = (int)(to + 4);
@@ -139,10 +162,10 @@ int gondolas_create(int base, int file)
         sway->unk_00E = 4;
         sway->unk_010 = 4;
         sway->draw = &sway->ta0;
-        sway->color = 0x80ffffff;
+        sway->color = COLOR;
         sway->unk_01C = 0;
-        sway->ta0 = 0x80880009;
-        sway->ta1 = 0xca400000;
+        sway->ta0 = SC_PVR_TA_POLYGON;
+        sway->ta1 = SC_PVR_ISP_SPRITE;
         sway->ta2 = format;
         sway->ta3 = second;
         sway->turn2 = RANDOM();
@@ -167,26 +190,34 @@ void stage_city_of_water_update(void)
 {
     int n;
     task_run_all();
-    for (n = (syTmrGetCount() + syTmrGenGetCount()) & 127; n > 0; n--) {
+    for (n = (syTmrGetCount() + syTmrGenGetCount()) & SC_ROLL_128; n > 0; n--) {
         rand();
         rand_lfsr();
     }
 }
 
+#define TASK_POOL_SIZE 200
+#define WATER_FIRST_TEXTURE 70
+#define WATER_FRAMES 16
+#define WATER_STEP 0.3734f
+#define WATER_RANGE 0.1f
+#define WATER_RATE 0.005f
+
 /* Starts the stage's effects; returns the end of the memory used. */
 int stage_city_of_water_setup(int memory, int file)
 {
     int first;
-    float s, c;
+    float sine, c;
     first = archive_get_entry(file, 0);
     texture_free_stage_pages();
     wind_init_rotating_moderate();
-    memory = task_pool_init(memory, 200);
+    memory = task_pool_init(memory, TASK_POOL_SIZE);
     file = gondolas_create(file, memory);
-    s = math_sin_turns(-0.03f);
+    sine = math_sin_turns(-0.03f);
     c = math_get_last_cos();
-    s *= 0.0023f;
+    sine *= 0.0023f;
     c *= 0.0023f;
-    water_create(first, 70, 16, s, c, 0.3734f, 0.1f, 0.005f, 0.0f, 0x20000000, 0);
+    water_create(first, WATER_FIRST_TEXTURE, WATER_FRAMES, sine, c, WATER_STEP, WATER_RANGE,
+                 WATER_RATE, 0.0f, SC_PVR_BLEND_OPAQUE, 0);
     return file;
 }

@@ -142,8 +142,8 @@ void njSetCheapShadowMode(void)
     kmSetCheapShadowMode();
 }
 
-#define CLIP(n, type, r) \
-    if (n) \
+#define CLIP(n, type, r)                                                                         \
+    if (n)                                                                                       \
     kmSetUserClipping(&_nj_vertex_buffer_, type, (Sint32)r[0].x, (Sint32)r[0].y, (Sint32)r[1].x, \
                       (Sint32)r[1].y)
 

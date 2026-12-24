@@ -1,5 +1,13 @@
 /* @unit 8c068240-8c068480 -round=zero -speed */
+/* Draws a part of the title logo. */
 #include "game/sh4_math.h"
+#include "game/sc_ui_defs.h"
+
+#define QACR0 (*(unsigned *)0xFF000038)
+#define QACR1 (*(unsigned *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
 
 typedef struct {
     unsigned cmd, isp, tsp, tex, col, pad[3];
@@ -20,50 +28,65 @@ extern unsigned g_title_logo_texture_word;
 extern Vec4 g_title_logo_sprite_rects[2];
 extern unsigned render_pack_uv16(float, float);
 
+/* Draws a part of the title logo as a sprite of the given size: the main part, or with a negative size the part
+ * next to it. The low byte of blend is the palette, 0 for the usual one.
+ *
+ * At its normal size and fully opaque it goes into the punch-through list, otherwise into the translucent one; it
+ * is filtered only when it is scaled. */
 void title_draw_logo_sprite(float x, float y, float z, float size, unsigned color, unsigned blend)
 {
-    unsigned level, filter, *list;
-    Header *h;
-    Sprite *v;
+    unsigned palette, filter, *list;
+    Header *header;
+    Sprite *sprite;
     Vec4 *shape;
-    int n;
-    float dx, w, hgt, x1, x2, y1, y2;
+    int list_no;
+    float offset, half_width, half_height, left, right, top, bottom;
 
-    if (size == 0.0f || size == -0.0f) return;
-    level = blend & 0xff;
+    if (size == 0.0f || size == -0.0f)
+        return;
+    palette = blend & 0xff;
     blend &= ~0xff;
-    if (!level) level = 15;
-    if (!blend) blend = 0x94000000;
+    if (!palette)
+        palette = 15;
+    if (!blend)
+        blend = SC_BLEND_ALPHA;
     if (color >> 24 == 255 && size == 1.0f) {
-        blend = 0x94000000;
-        n = 4;
+        blend = SC_BLEND_ALPHA;
+        list_no = 4;
     } else {
-        n = 2;
+        list_no = 2;
     }
-    list = g_vertex_buffer_desc + n;
-    for (;;) { break; } for (;;) { break; }
+    list = g_vertex_buffer_desc + list_no;
+    for (;;) {
+        break;
+    }
+    for (;;) {
+        break;
+    }
     filter = (size == 1.0f || size == -1.0f) ? 0 : 0x2000;
-    *(unsigned *)0xff000038 = *(unsigned *)0xff00003c = *list >> 24;
-    h = (Header *)((*list & 0x3ffffff) | 0xe0000000);
-    h->cmd = 0xa0800009;
-    h->isp = 0xea400000;
-    h->tsp = blend | filter | 0x9180f6;
-    h->tex = g_title_logo_texture_word | level << 21;
-    h->col = color;
-    h->pad[0] = 0;
-    prefetch(h);
-    h++;
-    v = (Sprite *)h;
+    QACR0 = QACR1 = *list >> 24;
+    header = (Header *)((*list & QUEUE_OFFSET) | STORE_QUEUE);
+    /* The header, written through the store queue. */
+    header->cmd = SC_PCW_SPRITE;
+    header->isp = 0xea400000;
+    header->tsp = blend | filter | 0x9180f6;
+    header->tex = g_title_logo_texture_word | palette << 21;
+    header->col = color;
+    header->pad[0] = 0;
+    prefetch(header);
+    header++;
+    sprite = (Sprite *)header;
+    /* Which part of the texture. */
     if (size < 0.0f) {
         shape = &g_title_logo_sprite_rects[1];
         size = -size;
-        v->uv0 = render_pack_uv16(0.0f, 0.09375f);
-        v->uv1 = render_pack_uv16(0.36328125f, 0.09375f);
-        v->uv2 = render_pack_uv16(0.36328125f, 0.14453125f);
+        sprite->uv0 = render_pack_uv16(0.0f, 0.09375f);
+        sprite->uv1 = render_pack_uv16(0.36328125f, 0.09375f);
+        sprite->uv2 = render_pack_uv16(0.36328125f, 0.14453125f);
     } else {
         shape = g_title_logo_sprite_rects;
-        v->uv0 = render_pack_uv16(0.0f, 0.0f);
-        v->uv1 = render_pack_uv16(0.62890625f, 0.0f);
+        sprite->uv0 = render_pack_uv16(0.0f, 0.0f);
+        sprite->uv1 = render_pack_uv16(0.62890625f, 0.0f);
         if (0) { /* SHC regalloc barrier */
             render_pack_uv16(0.0f, 0.0f);
             render_pack_uv16(0.0f, 0.0f);
@@ -90,49 +113,55 @@ void title_draw_logo_sprite(float x, float y, float z, float size, unsigned colo
             render_pack_uv16(30.25f, 70.75f);
             render_pack_uv16(31.25f, 71.75f);
             render_pack_uv16(32.25f, 72.75f);
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)list;
-            *(void**)shape = (void*)shape;
-            *(void**)shape = (void*)shape;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)list;
+            *(void **)shape = (void *)shape;
+            *(void **)shape = (void *)shape;
         }
-        v->uv2 = render_pack_uv16(0.62890625f, 0.0859375f);
+        sprite->uv2 = render_pack_uv16(0.62890625f, 0.0859375f);
     }
     size *= 0.5f;
-    dx = shape->z * size;
-    w = shape->x * size;
-    x += dx;
-    hgt = shape->y * size;
-    x2 = x + w;
-    x1 = x - w;
-    y2 = y + hgt;
-    y1 = y - hgt;
-    v->cmd = 0xf0000000;
-    v->z0 = v->z1 = v->z2 = z;
-    if (0) *(float*)4000 = x1; /* SHC regalloc barrier */
-    v->x0 = v->x3 = x1;
-    v->x1 = v->x2 = x2;
-    v->y0 = v->y1 = y1;
-    v->y2 = v->y3 = y2;
-    prefetch(v);
-    prefetch((unsigned *)v + 8);
-    v++;
-    { unsigned rest = 0xfc000000; rest &= *list; rest |= (unsigned)v & 0x3ffffff; *list = rest; }
+    offset = shape->z * size;
+    half_width = shape->x * size;
+    x += offset;
+    half_height = shape->y * size;
+    right = x + half_width;
+    left = x - half_width;
+    bottom = y + half_height;
+    top = y - half_height;
+    sprite->cmd = SC_TA_VERTEX_END;
+    sprite->z0 = sprite->z1 = sprite->z2 = z;
+    if (0)
+        *(float *)4000 = left; /* SHC regalloc barrier */
+    sprite->x0 = sprite->x3 = left;
+    sprite->x1 = sprite->x2 = right;
+    sprite->y0 = sprite->y1 = top;
+    sprite->y2 = sprite->y3 = bottom;
+    prefetch(sprite);
+    prefetch((unsigned *)sprite + 8);
+    sprite++;
+    {
+        unsigned rest = QUEUE_AREA;
+        rest &= *list;
+        rest |= (unsigned)sprite & QUEUE_OFFSET;
+        *list = rest;
+    }
 }

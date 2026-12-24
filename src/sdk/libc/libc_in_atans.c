@@ -3,7 +3,12 @@
 #define FLOAT_EXPONENT 0x7f800000
 #define FLOAT_FRACTION_BITS 23
 #define FLOAT_BIAS 127
-enum { CLASS_NAN = 1, CLASS_INFINITE = 2, CLASS_ZERO = 4, CLASS_NEGATIVE = 8 };
+enum {
+    CLASS_NAN = 1,
+    CLASS_INFINITE = 2,
+    CLASS_ZERO = 4,
+    CLASS_NEGATIVE = 8
+};
 extern const float _IFNANS;
 extern const float _IFONES;
 extern const float _NIFONES;
@@ -65,8 +70,8 @@ float _in_atans(float x)
     }
     if (kind & CLASS_NAN) {
         result = _IFNANS;
-    } else if ((((*(int *)&magnitude & FLOAT_EXPONENT) >> FLOAT_FRACTION_BITS) -
-                FLOAT_BIAS) >= HUGE_EXPONENT) {
+    } else if ((((*(int *)&magnitude & FLOAT_EXPONENT) >> FLOAT_FRACTION_BITS) - FLOAT_BIAS) >=
+               HUGE_EXPONENT) {
         result = _HLFPAIS;
         if (kind & CLASS_NEGATIVE) {
             result = -result;
@@ -96,14 +101,13 @@ float _in_atans(float x)
         case 2:
             result =
                 offset + atan_quarter +
-                _app_atans((_NQUOTS + reduced) /
-                           (_IFONES + _in_ldexps(reduced, QUARTER_EXPONENT)));
+                _app_atans((_NQUOTS + reduced) / (_IFONES + _in_ldexps(reduced, QUARTER_EXPONENT)));
             break;
         case 3:
         case 4:
-            result = offset + atan_half +
-                     _app_atans((_NHALFS + reduced) /
-                                (_IFONES + _in_ldexps(reduced, HALF_EXPONENT)));
+            result =
+                offset + atan_half +
+                _app_atans((_NHALFS + reduced) / (_IFONES + _in_ldexps(reduced, HALF_EXPONENT)));
             break;
         case 5:
         case 6:
@@ -112,8 +116,7 @@ float _in_atans(float x)
                                 ((three_quarters * reduced) + _IFONES));
             break;
         case 7:
-            result = offset + _QUOPAIS +
-                     _app_atans((_NIFONES + reduced) / (_IFONES + reduced));
+            result = offset + _QUOPAIS + _app_atans((_NIFONES + reduced) / (_IFONES + reduced));
             break;
         }
         if (kind & CLASS_NEGATIVE) {

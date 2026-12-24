@@ -1,6 +1,32 @@
 /* @unit 8c055e20-8c056900 -round=zero -speed */
-typedef struct { short id; char pad_002[198]; char *text[1]; } Entry;
-typedef struct { short count; char pad_002[262]; Entry *entry[1]; } Table;
+/* Art gallery: one card in full size. */
+#include "game/sc_ui_defs.h"
+
+#define FADE_FRAMES 48
+#define LINES_SHOWN 6
+#define LINE_HEIGHT 21.333333f
+#define TEXT_DEPTH 600.0f
+#define ZOOM_SPEED 0.05f
+#define MOVE_SPEED 4.0f
+#define SCROLL_SPEED 0.125f
+#define CAPTION_WIDTH 520.0f
+#define CAPTION_BOTTOM 446.0f
+#define CAPTION_COLOR 0xd0202060
+#define TEXT_COLORS 8
+
+#define AFTER_FADE_LIST 0 /* MENU.leaving */
+#define AFTER_FADE_CARD 1
+
+typedef struct {
+    short id;
+    char pad_002[198];
+    char *text[1];
+} Entry;
+typedef struct {
+    short count;
+    char pad_002[262];
+    Entry *entry[1];
+} Table;
 typedef struct {
     int state;
     int timer;
@@ -38,8 +64,16 @@ typedef struct {
     int flags;
     int hidden;
 } Window;
-typedef struct { char pad_00[0xC]; float x, y, z; char pad_18[8]; float sx, sy; } Plane;
-typedef struct { char pad_00[0xEC]; int lang; } System;
+typedef struct {
+    char pad_00[0xC];
+    float x, y, z;
+    char pad_18[8];
+    float sx, sy;
+} Plane;
+typedef struct {
+    char pad_00[0xEC];
+    int lang;
+} System;
 typedef struct {
     char pad_00000[0xD8198];
     Window window;
@@ -54,8 +88,14 @@ typedef struct {
     char *line[256];
     int kind[256];
 } Work;
-typedef struct { char pad_000000[0x2C8000]; char work[1]; } Net;
-typedef struct { int state; int unk_04; } Result;
+typedef struct {
+    char pad_000000[0x2C8000];
+    char work[1];
+} Net;
+typedef struct {
+    int state;
+    int unk_04;
+} Result;
 
 extern Menu g_mode_work;
 extern Plane g_scroll_plane;
@@ -64,7 +104,9 @@ extern System g_system;
 extern char g_mission_save[];
 extern int g_vertex_buffer_desc[];
 extern char g_text_alpha_mode;
-extern char k_fmt_card_view_text_setup[], k_fmt_gallery_text_line[], k_fmt_card_view_text_line_more[], k_fmt_card_view_scroll_up_arrow[], k_fmt_card_view_scroll_down_arrow[];
+extern char k_fmt_card_view_text_setup[], k_fmt_gallery_text_line[],
+    k_fmt_card_view_text_line_more[], k_fmt_card_view_scroll_up_arrow[],
+    k_fmt_card_view_scroll_down_arrow[];
 extern void scroll_fit_image(int, int, int);
 extern int text_wrap_lines(char *, char **, int, int);
 extern void mission_text_parse_line_colors(char **, int *, int);
@@ -88,32 +130,38 @@ extern void scroll_draw(void);
 #define PLANE g_scroll_plane
 #define WORK ((Work *)(g_work_ram->work + 0x262000))
 
+/* Shows one card in full size. The directions pan the picture, X and Y zoom it, A opens and closes the window with
+ * the card's text, and the shoulder buttons go to the next or previous owned card.
+ *
+ * MENU.win is the state of the text window, MENU.count the frames since the picture began to fade out and
+ * MENU.leaving what comes after the fade: back to the list, or another card. */
 void gallery_state_card_view(void)
 {
     float new_speed;
     float zoom;
     int j;
     int lines = MENU.picture_lines;
-    float y0;
+    float first_y;
     int left;
     Table *table = MENU.table;
-    Result res;
+    Result result;
     float y;
     int held;
-    float pos;
+    float scroll_pos;
     float x;
     int i;
-    int n;
+    int line_count;
     float wave;
     int color;
     unsigned more;
     int right;
-    register char buf[256];
+    register char buffer[256];
     Entry *entry = table->entry[MENU.cur];
     float speed;
 
     if (0 == MENU.timer) {
-        MENU.win = 0;
+        /* First frame: fit the picture and wrap the text. */
+        MENU.win = SC_WINDOW_FREE;
         scroll_fit_image(MENU.picture_w, MENU.picture_h, lines);
         PLANE.z = 100.0f;
         if (PLANE.sx > 1.0f)
@@ -130,133 +178,137 @@ void gallery_state_card_view(void)
         mission_text_parse_line_colors(WORK->line, WORK->kind, WORK->lines);
     }
     if (0 == MENU.count) {
-        if (48 < MENU.timer) {
+        /* Input, once the fade in is over. */
+        if (FADE_FRAMES < MENU.timer) {
             unsigned pressed = WORK->pressed;
-            if (pressed & 0x20) {
+            if (pressed & SC_PAD_CANCEL) {
                 switch (MENU.win) {
-                case 0:
+                case SC_WINDOW_FREE:
                     MENU.count = 1;
-                    fade_start(6, 48);
+                    fade_start(SC_FADE_TO_BLACK, FADE_FRAMES);
                     break;
-                case 2:
+                case SC_WINDOW_ACTIVE:
                     menu_window_close(MENU.handle);
-                    MENU.win = 4;
+                    MENU.win = SC_WINDOW_CLOSING;
                     break;
                 default:
                     break;
                 }
-                sound_play_se(3, 49, 0, -1);
-            } else if (pressed & 0x40) {
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_CANCEL, 0, SC_SE_VOICE_ANY);
+            } else if (pressed & SC_PAD_A) {
                 switch (MENU.win) {
-                case 0:
+                case SC_WINDOW_FREE:
                     if (entry->text) {
                         Window *w = &WORK->window;
-                        int n = WORK->lines;
-                        if (n > 6)
-                            n = 6;
+                        int line_count = WORK->lines;
+                        if (line_count > LINES_SHOWN)
+                            line_count = LINES_SHOWN;
                         w->title = 0;
                         w->item_count = 0;
                         w->items = 0;
-                        w->w = 520.0f;
-                        w->h = (n * 21 + 31 & -32) + 60;
-                        w->x = (640.0f - w->w) / 2.0f;
-                        w->y = 446.0f - w->h;
+                        w->w = CAPTION_WIDTH;
+                        w->h = (line_count * 21 + SC_ALIGN_32 & ~SC_ALIGN_32) + 60;
+                        w->x = (SC_SCREEN_WIDTH_F - w->w) / 2.0f;
+                        w->y = CAPTION_BOTTOM - w->h;
                         w->opened = 0;
                         w->draw = 0;
-                        w->color = 0xd0202060;
+                        w->color = CAPTION_COLOR;
                         w->hidden = 0;
                         w->flags = 1;
                         MENU.handle = menu_window_open(w, 0, -2, 0);
-                        MENU.win = 1;
+                        MENU.win = SC_WINDOW_OPENING;
                     }
                     break;
-                case 2:
+                case SC_WINDOW_ACTIVE:
                     menu_window_close(MENU.handle);
-                    MENU.win = 4;
-                    sound_play_se(3, 49, 0, -1);
+                    MENU.win = SC_WINDOW_CLOSING;
+                    sound_play_se(SC_SE_BANK_MENU, SC_SE_CANCEL, 0, SC_SE_VOICE_ANY);
                     break;
                 }
-            } else if (pressed & 0x88) {
-                int cur = 1 + MENU.cur;
+            } else if (pressed & SC_PAD_PAGE_RIGHT) {
+                int current = 1 + MENU.cur;
                 for (;;) {
-                    if (cur >= table->count)
-                        cur = 0;
-                    if (gallery_is_card_owned(g_mission_save, table->entry[cur]->id))
+                    if (current >= table->count)
+                        current = 0;
+                    if (gallery_is_card_owned(g_mission_save, table->entry[current]->id))
                         break;
-                    cur += 1;
+                    current += 1;
                 }
-                MENU.cur = cur;
-                MENU.card_id = table->entry[cur]->id;
+                MENU.cur = current;
+                MENU.card_id = table->entry[current]->id;
             decide:
-                MENU.refresh = MENU.leaving = 1;
-                fade_start(6, 48);
+                MENU.refresh = MENU.leaving = AFTER_FADE_CARD;
+                fade_start(SC_FADE_TO_BLACK, FADE_FRAMES);
                 MENU.count = 1;
                 if (MENU.win) {
                     menu_window_close(MENU.handle);
-                    MENU.win = 4;
+                    MENU.win = SC_WINDOW_CLOSING;
                 }
-            } else if (pressed & 0x14) {
-                int cur = MENU.cur - 1;
+            } else if (pressed & SC_PAD_PAGE_LEFT) {
+                int current = MENU.cur - 1;
                 for (;;) {
-                    if (cur < 0)
-                        cur = table->count - 1;
-                    if (gallery_is_card_owned(g_mission_save, table->entry[cur]->id))
+                    if (current < 0)
+                        current = table->count - 1;
+                    if (gallery_is_card_owned(g_mission_save, table->entry[current]->id))
                         break;
-                    cur -= 1;
+                    current -= 1;
                 }
-                MENU.cur = cur;
-                MENU.card_id = table->entry[cur]->id;
+                MENU.cur = current;
+                MENU.card_id = table->entry[current]->id;
                 if (0) /* SHC regalloc barrier */
                     MENU.card_id = 0;
                 goto decide;
             }
+            /* Zoom. */
             held = WORK->held;
-            if (0x200 & held) {
-                if ((PLANE.sx += 0.05f) > MENU.zoom_max) {
+            if (SC_PAD_X & held) {
+                if ((PLANE.sx += ZOOM_SPEED) > MENU.zoom_max) {
                     PLANE.sx = MENU.zoom_max;
                     PLANE.sy = MENU.zoom_max;
                 } else
-                    PLANE.sy += 0.05f;
-            } else if (held & 0x100) {
-                if (MENU.zoom_min > (PLANE.sx -= 0.05f)) {
+                    PLANE.sy += ZOOM_SPEED;
+            } else if (held & SC_PAD_Y) {
+                if (MENU.zoom_min > (PLANE.sx -= ZOOM_SPEED)) {
                     PLANE.sx = MENU.zoom_min;
                     PLANE.sy = MENU.zoom_min;
                 } else
-                    PLANE.sy -= 0.05f;
+                    PLANE.sy -= ZOOM_SPEED;
             }
-            left = held & 0x2000;
-            right = held & 0x1000;
-            if (2 != MENU.win) {
+            left = held & SC_PAD_UP;
+            right = held & SC_PAD_DOWN;
+            /* The directions pan the picture, or scroll the text by an eighth of a line per frame while the window
+             * is open. */
+            if (SC_WINDOW_ACTIVE != MENU.win) {
                 if (left)
-                    PLANE.y -= 4.0f;
+                    PLANE.y -= MOVE_SPEED;
                 else if (right)
-                    PLANE.y = 4.0f + PLANE.y;
-                if (0x800 & held)
-                    PLANE.x -= 4.0f;
-                else if (held & 0x400)
-                    PLANE.x = PLANE.x + 4.0f;
+                    PLANE.y = MOVE_SPEED + PLANE.y;
+                if (SC_PAD_LEFT & held)
+                    PLANE.x -= MOVE_SPEED;
+                else if (held & SC_PAD_RIGHT)
+                    PLANE.x = PLANE.x + MOVE_SPEED;
                 if (0.0f > PLANE.x)
                     PLANE.x = 0.0f;
-                else if (PLANE.x > 640.0f)
-                    PLANE.x = 640.0f;
+                else if (PLANE.x > SC_SCREEN_WIDTH_F)
+                    PLANE.x = SC_SCREEN_WIDTH_F;
                 if (PLANE.y < 0.0f)
                     PLANE.y = 0.0f;
-                else if (PLANE.y > 480.0f)
-                    PLANE.y = 480.0f;
+                else if (PLANE.y > SC_SCREEN_HEIGHT_F)
+                    PLANE.y = SC_SCREEN_HEIGHT_F;
             } else {
-                float pos = WORK->scroll;
+                float scroll_pos = WORK->scroll;
                 float base;
-                base = math_floor(pos);
-                if (pos - base == 0.0f) {
+                base = math_floor(scroll_pos);
+                if (scroll_pos - base == 0.0f) {
                     speed = 0.0f;
                     if (left) {
                         if (base > 0.0f)
-                            speed = -0.125f;
+                            speed = -SCROLL_SPEED;
                         else
                             speed = 0.0f;
                     } else if (right) {
-                        if (base + 6.0f < WORK->lines)
-                            speed = 0.125f;
+                        if (base + (float)LINES_SHOWN < WORK->lines)
+                            speed = SCROLL_SPEED;
                         else
                             speed = 0.0f;
                     }
@@ -268,20 +320,21 @@ void gallery_state_card_view(void)
             }
         }
     } else {
-        n = MENU.count++;
-        if (48 < n) {
+        /* Fading out. */
+        line_count = MENU.count++;
+        if (FADE_FRAMES < line_count) {
             switch (MENU.leaving) {
-            case 0:
-                fade_start(5, 48);
-                MENU.state = 2;
+            case AFTER_FADE_LIST:
+                fade_start(SC_FADE_FROM_BLACK, FADE_FRAMES);
+                MENU.state = SC_GALLERY_CARD_LIST;
                 break;
-            case 1:
+            case AFTER_FADE_CARD:
                 if (0 == MENU.card_id) {
                     gallery_upload_current_picture();
                     MENU.timer = -1;
                     MENU.count = -1;
-                    MENU.leaving = 0;
-                    fade_start(5, 48);
+                    MENU.leaving = AFTER_FADE_LIST;
+                    fade_start(SC_FADE_FROM_BLACK, FADE_FRAMES);
                 } else
                     MENU.unk_4C = 1;
                 break;
@@ -289,59 +342,67 @@ void gallery_state_card_view(void)
         }
     }
     if (MENU.win) {
-        res = menu_window_update(MENU.handle, 500.0f);
-        MENU.win = res.state;
-        if (2 == MENU.win) {
-            if (6 < WORK->lines)
+        result = menu_window_update(MENU.handle, 500.0f);
+        MENU.win = result.state;
+        if (SC_WINDOW_ACTIVE == MENU.win) {
+            if (LINES_SHOWN < WORK->lines)
                 more = 4;
             else
                 more = 0;
             if (more)
                 kmSetUserClipping(g_vertex_buffer_desc, 2, 0, 9, 19, 12);
+            /* The text, clipped to the window: seven rows, the last one only partly visible. */
             kmSetUserClipping(g_vertex_buffer_desc, 4, 0, 9, 19, 12);
             x = 8.0f + WORK->window.x;
-            pos = WORK->scroll;
-            y = WORK->window.y - (pos - math_floor(pos)) * 21.0f + 30.0f;
-            y0 = y;
+            scroll_pos = WORK->scroll;
+            y = WORK->window.y - (scroll_pos - math_floor(scroll_pos)) * 21.0f + 30.0f;
+            first_y = y;
             i = (int)WORK->scroll;
-            color = i % 8;
-            text_set_color(0xffe8e8e8);
-            text_set_depth(600.0f);
+            color = i % TEXT_COLORS;
+            text_set_color(SC_COLOR_WHITE);
+            text_set_depth(TEXT_DEPTH);
             text_printf(k_fmt_card_view_text_setup);
-            for (j = 0; j < 7; j++, y += 21.333333f) {
+            for (j = 0; j < LINES_SHOWN + 1; j++, y += LINE_HEIGHT) {
                 if (i >= WORK->lines)
                     break;
                 if (!more || 1 != j) {
                     g_text_alpha_mode = more;
                     if (1 == WORK->kind[i])
-                        text_printf_centered(320.0f, y, text_copy_line(buf, WORK->line[i]));
+                        text_printf_centered(SC_SCREEN_CENTER_X, y,
+                                             text_copy_line(buffer, WORK->line[i]));
                     else
-                        text_printf(k_fmt_gallery_text_line, x, y, text_copy_line(buf, WORK->line[i]));
+                        text_printf(k_fmt_gallery_text_line, x, y,
+                                    text_copy_line(buffer, WORK->line[i]));
                 }
-                if (++color >= 8)
+                if (++color >= TEXT_COLORS)
                     color = 0;
                 i++;
             }
             if (more) {
-                y = y0;
+                /* With scrolling text the second row is drawn on its own, with other alpha settings. */
+                y = first_y;
                 i = (int)WORK->scroll;
-                color = i % 8;
+                color = i % TEXT_COLORS;
                 i++;
-                if (++color >= 8)
+                if (++color >= TEXT_COLORS)
                     color = 0;
-                y += 21.333333f;
+                y += LINE_HEIGHT;
                 g_text_alpha_mode = 4;
                 if (WORK->kind[i] == 1)
-                    text_printf_centered(320.0f, y, text_copy_line(buf, WORK->line[i]));
+                    text_printf_centered(SC_SCREEN_CENTER_X, y,
+                                         text_copy_line(buffer, WORK->line[i]));
                 else
-                    text_printf(k_fmt_card_view_text_line_more, x, y, text_copy_line(buf, WORK->line[i]));
+                    text_printf(k_fmt_card_view_text_line_more, x, y,
+                                text_copy_line(buffer, WORK->line[i]));
             }
             y = WORK->window.y + 6.0f;
+            /* Arrows for text above and below. */
             wave = MENU.timer >> 2 & 3;
             if (WORK->scroll > 0.0f)
-                text_printf(k_fmt_card_view_scroll_up_arrow, 320.0f, y - wave, 600.0f);
-            if (6.0f + WORK->scroll < WORK->lines)
-                text_printf(k_fmt_card_view_scroll_down_arrow, 320.0f, y + wave + 156.0f, 600.0f);
+                text_printf(k_fmt_card_view_scroll_up_arrow, 320.0f, y - wave, TEXT_DEPTH);
+            if ((float)LINES_SHOWN + WORK->scroll < WORK->lines)
+                text_printf(k_fmt_card_view_scroll_down_arrow, 320.0f, y + wave + 156.0f,
+                            TEXT_DEPTH);
         }
     }
     scroll_draw();

@@ -1,5 +1,7 @@
 /* @unit 8c0d9960-8c0d9da0 -round=zero -speed */
+/* Opening: creates clouds and the lines of speed around the middle of the screen. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     Vec4 v[4];
@@ -42,40 +44,42 @@ extern void demo_speed_lines_update(void);
 void opening_spawn_clouds_task(void)
 {
     int i;
-    Task *t;
+    Task *task;
     int kind;
-    int n;
+    int count;
 
-    t = g_task_current;
+    task = g_task_current;
     kind = 1;
-    n = ((int) (rand_lfsr_unit() * 3.0f)) + 9;
-    if (!t->frames) {
+    count = ((int)(rand_lfsr_unit() * 3.0f)) + 9;
+    if (!task->frames) {
         int half;
         /* debug print, compiled out */
-        if (0) debug_print_stub(0, t);
+        if (0)
+            debug_print_stub(0, task); /* SHC regalloc barrier */
         i = 0;
-        half = n / 2;
-        for (; i < n; i++) {
-            CloudTask *q = (CloudTask *) task_create(0, 1, opening_draw_cloud_task, g_opening_cloud_task_name);
-            register CloudWork *w = &q->w;
-            float s = (rand_lfsr_unit() * 4.0f) + 8.0f;
-            float d = s * 2.0f;
-            float nd = -d;
-            w->v[0].x = nd;
+        half = count / 2;
+        for (; i < count; i++) {
+            CloudTask *cloud_task = (CloudTask *)task_create(
+                SC_TASK_KIND_NO_DRAW, 1, opening_draw_cloud_task, g_opening_cloud_task_name);
+            register CloudWork *w = &cloud_task->w;
+            float size = (rand_lfsr_unit() * 4.0f) + 8.0f;
+            float reach = size * 2.0f;
+            float neg_reach = -reach;
+            w->v[0].x = neg_reach;
             w->v[0].y = 0.0f;
-            w->v[0].z = -s;
+            w->v[0].z = -size;
             w->v[0].w = 1.0f;
-            w->v[1].x = d;
+            w->v[1].x = reach;
             w->v[1].y = 0.0f;
-            w->v[1].z = -s;
+            w->v[1].z = -size;
             w->v[1].w = 1.0f;
-            w->v[2].x = nd;
+            w->v[2].x = neg_reach;
             w->v[2].y = 0.0f;
-            w->v[2].z = s;
+            w->v[2].z = size;
             w->v[2].w = 1.0f;
-            w->v[3].x = d;
+            w->v[3].x = reach;
             w->v[3].y = 0.0f;
-            w->v[3].z = s;
+            w->v[3].z = size;
             w->v[3].w = 1.0f;
             if (i < half)
                 w->x = (-(rand_lfsr_unit() * 20.0f)) - 15.0f;
@@ -83,7 +87,8 @@ void opening_spawn_clouds_task(void)
                 w->x = (rand_lfsr_unit() * 20.0f) + 15.0f;
             w->z = (rand_lfsr_unit() * 20.0f) - 10.0f;
             /* debug print, compiled out */
-            if (0) debug_print_stub(0, w->z, w->x, 20.0f);
+            if (0)
+                debug_print_stub(0, w->z, w->x, 20.0f); /* SHC regalloc barrier */
             w->y = (rand_lfsr_unit() * 20.0f) + 60.0f;
             w->rot_x = -g_camera_pitch;
             w->rot_y = w->rot_z = 0.0f;
@@ -93,48 +98,49 @@ void opening_spawn_clouds_task(void)
                 kind = 1;
         }
     }
-    t->frames++;
+    task->frames++;
 }
 
 void opening_spawn_speed_lines_task(void)
 {
-    SpeedLineTask *t = (SpeedLineTask *)g_task_current;
-    SpeedLineTask *q;
-    SpeedLine *p, *s0;
+    SpeedLineTask *spawner = (SpeedLineTask *)g_task_current;
+    SpeedLineTask *group;
+    SpeedLine *line, *lines;
     int i, j;
-    float a;
-    float s, c;
+    float angle;
+    float sine, cosine;
 
-    if (t->spawned == 0) {
+    if (spawner->spawned == 0) {
         for (i = 0; i < 80; i++) {
-            q = (SpeedLineTask *)task_create(0, 1, demo_speed_lines_update, g_opening_speed_line_task_name);
-            if (q) {
-                s0 = q->s;
-                p = s0;
+            group = (SpeedLineTask *)task_create(SC_TASK_KIND_NO_DRAW, 1, demo_speed_lines_update,
+                                                 g_opening_speed_line_task_name);
+            if (group) {
+                lines = group->s;
+                line = lines;
                 j = 0;
                 while (j < 3) {
-                    a = (float)(rand() & 0x7fff) * (1.0f / 32767.0f);
-                    fsca((int)(a * 65536.0f), &s, &c);
-                    p->x = c * 800.0f;
-                    p->y = s * 800.0f;
-                    p->z = 0.011f;
-                    p->color = 0xd4d4d4;
-                    p->angle = a;
-                    p++;
+                    angle = (float)(rand() & SC_RAND_MAX) * (1.0f / 32767.0f);
+                    fsca((int)(angle * SC_ANGLE_UNITS), &sine, &cosine);
+                    line->x = cosine * 800.0f;
+                    line->y = sine * 800.0f;
+                    line->z = 0.011f;
+                    line->color = 0xd4d4d4;
+                    line->angle = angle;
+                    line++;
                     j++;
                 }
-                p->unk_1C = 0;
-                p->length = (float)rand_lfsr() / 327.68f + 100.0f;
-                p->unk_20 = 0;
-                p->phase = rand_lfsr_unit();
+                line->unk_1C = 0;
+                line->length = (float)rand_lfsr() / 327.68f + 100.0f;
+                line->unk_20 = 0;
+                line->phase = rand_lfsr_unit();
                 if (i < 40)
-                    p->speed = -((float)rand_lfsr() / 1092.2667f) + 30.0f;
+                    line->speed = -((float)rand_lfsr() / 1092.2667f) + 30.0f;
                 else
-                    p->speed = -((float)rand_lfsr() / 3276.8f) + 10.0f;
-                p->alpha = -(rand_lfsr_unit() * 160.0f) + 255.0f;
-                q->frames = 0;
+                    line->speed = -((float)rand_lfsr() / 3276.8f) + 10.0f;
+                line->alpha = -(rand_lfsr_unit() * 160.0f) + SC_COLOR_MAX_F;
+                group->frames = 0;
             }
         }
     }
-    t->spawned++;
+    spawner->spawned++;
 }

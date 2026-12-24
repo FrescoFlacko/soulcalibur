@@ -1,8 +1,10 @@
 /* @unit 8c1027ac-8c1028ac @fill 00 @shc 5.1r08 -noextra */
 extern void *mem_copy_aligned(void *dst, const void *src, unsigned int size); /* memcpy */
 extern void _power(int power, short *exponent, unsigned char *mantissa);
-extern void _div64(short *exponent, unsigned char *mantissa, short other_exponent, unsigned char *other);
-extern void _mult64(short *exponent, unsigned char *mantissa, short other_exponent, const unsigned char *other);
+extern void _div64(short *exponent, unsigned char *mantissa, short other_exponent,
+                   unsigned char *other);
+extern void _mult64(short *exponent, unsigned char *mantissa, short other_exponent,
+                    const unsigned char *other);
 extern void _setsbit(unsigned char *value, int size, int bit);
 extern int _rsfts(unsigned char *value, int size, short shift);
 extern int _rnd(unsigned char *value, int bits);

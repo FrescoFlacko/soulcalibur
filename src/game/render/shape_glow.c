@@ -1,33 +1,43 @@
 /* @unit 8c040480-8c040880 -round=zero -speed */
+/* Draws a shape with a light reflected on it. */
 #include "game/model_draw.h"
+#include "game/sc_ui_defs.h"
+
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
 
 extern void math_load_mtx_product(Matrix *, Matrix *);
 extern void math_load_scaled_mtx_product(Matrix *, Matrix *);
 extern int render_project_points_test_view(int, Point *, int, float);
 
 /* Works out where the picture of the light falls on a group. */
-int model_calc_shape_glow(Group *group, Matrix *joint, float size) {
+int model_calc_shape_glow(Group *group, Matrix *joint, float size)
+{
     Matrix turn;
     float w;
-    Matrix m;
+    Matrix scaled_eye;
     int shown;
     Drawing *draw;
     draw = &g_render_state;
-    m.xx = draw->eye.xx * size;
-    m.yx = draw->eye.yx * size;
-    m.zx = draw->eye.zx * size;
-    m.xy = draw->eye.xy * size;
-    m.yy = draw->eye.yy * size;
-    m.zy = draw->eye.zy * size;
-    m.xz = draw->eye.xz * 1.0f;
-    m.yz = draw->eye.yz * 1.0f;
-    m.zz = draw->eye.zz * 1.0f;
-    m.w0 = m.w1 = m.w2 = m.w = m.x = m.y = m.z = 0.0f;
+    scaled_eye.xx = draw->eye.xx * size;
+    scaled_eye.yx = draw->eye.yx * size;
+    scaled_eye.zx = draw->eye.zx * size;
+    scaled_eye.xy = draw->eye.xy * size;
+    scaled_eye.yy = draw->eye.yy * size;
+    scaled_eye.zy = draw->eye.zy * size;
+    scaled_eye.xz = draw->eye.xz * 1.0f;
+    scaled_eye.yz = draw->eye.yz * 1.0f;
+    scaled_eye.zz = draw->eye.zz * 1.0f;
+    scaled_eye.w0 = scaled_eye.w1 = scaled_eye.w2 = scaled_eye.w = scaled_eye.x = scaled_eye.y =
+        scaled_eye.z = 0.0f;
     turn.w0 = (turn.w1 = (turn.w2 = (turn.w = (turn.x = (turn.y = (turn.z = 0.0f))))));
     math_load_scaled_mtx_product(&draw->view, joint);
     shown = render_project_points_test_view(draw->scale, group->points, group->first, 1.0f);
     if (shown) {
-        Light *lit; int i; Point *point;
+        Light *lit;
+        int i;
+        Point *point;
         turn.xx = joint->xx;
         turn.yx = joint->yx;
         turn.zx = joint->zx;
@@ -37,21 +47,32 @@ int model_calc_shape_glow(Group *group, Matrix *joint, float size) {
         turn.xz = joint->xz;
         turn.yz = joint->yz;
         turn.zz = joint->zz;
-        math_load_mtx_product(&m, &turn);
-        lit = draw->lit + 1; point = group->points + group->first; lit[-1].u = lit[-1].v = 0.0f; i = 0; while (i < group->count) {
-            _builtin_ftrv((float *) point, (float *) lit);
+        math_load_mtx_product(&scaled_eye, &turn);
+        lit = draw->lit + 1;
+        point = group->points + group->first;
+        lit[-1].u = lit[-1].v = 0.0f;
+        i = 0;
+        while (i < group->count) {
+            _builtin_ftrv((float *)point, (float *)lit);
             w = lit->w > 0.125f ? 1.0f / lit->w : 8.0f;
-            lit->u *= w; lit->v *= w;
-            lit++; point++; i++;
+            lit->u *= w;
+            lit->v *= w;
+            lit++;
+            point++;
+            i++;
         }
     }
     return shown;
 }
 
-typedef struct { short point, light; int unk_04; } Corner;
+typedef struct {
+    short point, light;
+    int unk_04;
+} Corner;
 
 /* Draws a group that the light shines on. */
-int model_draw_shape_group_glow(Shape *shape, int which, float size, unsigned int color) {
+int model_draw_shape_group_glow(Shape *shape, int which, float size, unsigned int color)
+{
     Matrix *joint;
     Group *group;
     Drawing *draw = &g_render_state;
@@ -68,7 +89,7 @@ int model_draw_shape_group_glow(Shape *shape, int which, float size, unsigned in
     list = (252 > (color >> 24)) ? (2) : (0);
     free = &draw->lists[list];
     strip = group->strips;
-    to = (int *)(((QACR0 = QACR1 = *free >> 24), *free & 0x3ffffff) | 0xe0000000);
+    to = (int *)(((QACR0 = QACR1 = *free >> 24), *free & QUEUE_OFFSET) | STORE_QUEUE);
     word = shape->textures[1].word;
     to[0] = word[0] & (~1);
     to[1] = word[1];
@@ -80,28 +101,29 @@ int model_draw_shape_group_glow(Shape *shape, int which, float size, unsigned in
     to[7] = to[15] = 0;
     while (strip->count) {
         while (strip->count) {
-            Corner *at = (Corner *) (1 + strip);
-            to[0] = (to[8] = 0xe0000000);
+            Corner *at = (Corner *)(1 + strip);
+            to[0] = (to[8] = SC_TA_VERTEX);
             for (;;) {
-                float *p = (float *) (((Point *) draw->scale) + (at->point & 0x3fff));
-                Light *l = draw->lit + (at->light & 0x3fff);
-                *(1 + to) = ((int *) p)[0];
-                to[2] = ((int *) p)[1];
-                to[3] = ((int *) p)[2];
-                ((float *) to)[4] = (p[0] * 0.0015625f) - l->u;
-                ((float *) to)[5] = (p[1] * 0.0020833334f) - l->v;
-                if (0) ((float *) to)[4] = 0.0015625f; /* SHC regalloc barrier */
+                float *glow_uv = (float *)(((Point *)draw->scale) + (at->point & 0x3fff));
+                Light *light = draw->lit + (at->light & 0x3fff);
+                *(1 + to) = ((int *)glow_uv)[0];
+                to[2] = ((int *)glow_uv)[1];
+                to[3] = ((int *)glow_uv)[2];
+                ((float *)to)[4] = (glow_uv[0] * 0.0015625f) - light->u;
+                ((float *)to)[5] = (glow_uv[1] * 0.0020833334f) - light->v;
+                if (0)
+                    ((float *)to)[4] = 0.0015625f; /* SHC regalloc barrier */
                 if ((at++)->light < 0)
                     break;
                 _builtin_prefetch(to);
                 to += 8;
             }
-            to[0] = 0xf0000000;
+            to[0] = SC_TA_VERTEX_END;
             _builtin_prefetch(to);
             to += 8;
-            strip = (Strip *) at;
+            strip = (Strip *)at;
         }
         strip += 1;
     }
-    *free = ((int)to & 0x3ffffff) + (*free & 0xfc000000);
+    *free = ((int)to & QUEUE_OFFSET) + (*free & QUEUE_AREA);
 }

@@ -46,12 +46,12 @@ void syChainDeleteHandler(unsigned long chain)
                     } else {
                         SY_CHAIN_EVENT event = ((i) << 4);
                         if (((event) >> 8) == 0xa) {
-                            (*(Uint32 *)0xa05f6920) &=
-                                ~(1 << (((Uint8)(event) >> 5) + 12));
+                            (*(Uint32 *)0xa05f6920) &= ~(1 << (((Uint8)(event) >> 5) + 12));
                         } else if (((event) >> 8) == 0xb) {
                             (*(Uint32 *)0xa05f6924) &= ~(1 << ((Uint8)(event) >> 5));
                         }
-                        (*(Uint32 *)((Uint32)_builtin_get_vbr() + 0x200 + (((((i) << 4)) - 0x200) >> 3))) = (Uint32)syIntBrkRteRte;
+                        (*(Uint32 *)((Uint32)_builtin_get_vbr() + 0x200 +
+                                     (((((i) << 4)) - 0x200) >> 3))) = (Uint32)syIntBrkRteRte;
                     }
                 }
                 break;

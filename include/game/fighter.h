@@ -517,10 +517,22 @@ struct Model {
     char pad_0018[0xA8];
     Header header;
     char pad_00D0[0xC8];
-    union { signed char b_0198; unsigned char c_0198; } body_draw_mode;
-    union { signed char b_0199; unsigned char c_0199; } body_shadow_mode;
-    union { signed char b_019A; unsigned char c_019A; } weapon_draw_mode;
-    union { signed char b_019B; unsigned char c_019B; } weapon_shadow_mode;
+    union {
+        signed char b_0198;
+        unsigned char c_0198;
+    } body_draw_mode;
+    union {
+        signed char b_0199;
+        unsigned char c_0199;
+    } body_shadow_mode;
+    union {
+        signed char b_019A;
+        unsigned char c_019A;
+    } weapon_draw_mode;
+    union {
+        signed char b_019B;
+        unsigned char c_019B;
+    } weapon_shadow_mode;
     char pad_019C[0x4];
     short body_part_count;
     char pad_01A2[0x4];
@@ -530,14 +542,20 @@ struct Model {
     char pad_01AE[0x2];
     int weapon_part_mask;
     char pad_01B4[0x18];
-    union { signed char b_01CC; short s_01CC; } flash_shade;
+    union {
+        signed char b_01CC;
+        short s_01CC;
+    } flash_shade;
     char pad_01CE[0x2];
     struct Fighter *skin;
     Pose *cur;
     Pose *prev;
     Mtx mtx_1DC;
     char pad_021C[0x14];
-    union { int value; signed char byte[4]; } color;
+    union {
+        int value;
+        signed char byte[4];
+    } color;
     Vec3 view;
     char pad_0240[0x8];
     signed char tint_u;

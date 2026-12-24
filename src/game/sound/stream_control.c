@@ -1,7 +1,14 @@
 /* @unit 8c0a8ba0-8c0a9ae0 @fill NOP:00 -round=zero -speed */
+/* Sound streams from the disc: start, refill, pause, stop, volume, pan and loop points. */
 #include "game/stream.h"
+#include "game/sc_ui_defs.h"
 
-typedef struct { int unk[6]; int flags; } PstmStat;
+#define SECTOR_MASK 2047 /* a disc sector has 2048 bytes */
+
+typedef struct {
+    int unk[6];
+    int flags;
+} PstmStat;
 
 extern int g_sound_test_active;
 extern void sdPstmStop(void *port);
@@ -17,7 +24,8 @@ extern void syMalloc_default_free(void *p);
 extern int syTmrGetCount(void);
 extern void file_queue_resume_paused(void);
 extern void sound_test_clear_waveform(void);
-extern int file_queue_add(void *file, int offset, char *buffer, int size, int *done, int *error, int retries, int arg);
+extern int file_queue_add(void *file, int offset, char *buffer, int size, int *done, int *error,
+                          int retries, int arg);
 extern void file_queue_feed_paused(void);
 extern void stream_on_transfer_done(Stream *s);
 extern void sound_test_analyze_samples(char *left, char *right, int samples);
@@ -28,152 +36,164 @@ extern void sdPstmIsTransferWaveData(void *port, int channel, int size, int *rea
 extern void sdPstmTransferWaveData(void *port, int channel, void *block);
 extern int sdPstmPlay(void *port, int format, int pitch, int time);
 
-void stream_on_transfer_done(Stream *s)
+void stream_on_transfer_done(Stream *stream)
 {
-    s->transfers++;
+    stream->transfers++;
 }
 
 /* Start reading the first two blocks of every channel. */
-int stream_start(Stream *s, int play_time)
+int stream_start(Stream *stream, int play_time)
 {
     int size, total, offset, i, state;
     int result;
     void *file;
 
-    if (s == 0)
+    if (stream == 0)
         return 1;
-    state = s->state;
-    if (state != 2 && state != 5)
+    state = stream->state;
+    if (state != SC_STREAM_OPEN && state != SC_STREAM_STOPPED)
         return 7;
-    size = s->block_size;
-    if (s->channel[0].bank_size < size) {
-        size = s->channel[0].bank_size;
-        s->block_size = size;
+    size = stream->block_size;
+    if (stream->channel[0].bank_size < size) {
+        size = stream->channel[0].bank_size;
+        stream->block_size = size;
     }
-    sdPstmIsTransferWaveData(s->port, 0, size, &result);
+    sdPstmIsTransferWaveData(stream->port, 0, size, &result);
     if (result != 1)
         return 8;
-    s->play_time = play_time;
-    offset = (s->offset + 2047) & ~2047;
+    stream->play_time = play_time;
+    offset = (stream->offset + SECTOR_MASK) & ~SECTOR_MASK;
     total = size * 2;
-    if (offset + total >= s->end) {
-        if (s->loop == 1)
-            offset = (s->start + 2047) & ~2047;
+    if (offset + total >= stream->end) {
+        if (stream->loop == 1)
+            offset = (stream->start + SECTOR_MASK) & ~SECTOR_MASK;
         else
             offset = 0;
     }
-    s->offset = total + offset;
-    s->position = offset;
-    s->current = 0;
-    s->previous = 0;
-    s->buffer_offset = 0;
-    s->reads[0] = 1;
-    s->reads[1] = s->channels + 1;
-    s->bank_offset = 0;
-    s->filled[1] = s->filled[0] = size;
-    s->waiting = 1;
-    s->transfers = s->channels;
-    for (i = 0; i < s->channels; i++) {
-        file = s->channel[i].file;
-        file_queue_add(file, offset, s->channel[i].buffer, total, s->reads, s->reads, 2, 0);
+    stream->offset = total + offset;
+    stream->position = offset;
+    stream->current = 0;
+    stream->previous = 0;
+    stream->buffer_offset = 0;
+    stream->reads[0] = 1;
+    stream->reads[1] = stream->channels + 1;
+    stream->bank_offset = 0;
+    stream->filled[1] = stream->filled[0] = size;
+    stream->waiting = 1;
+    stream->transfers = stream->channels;
+    for (i = 0; i < stream->channels; i++) {
+        file = stream->channel[i].file;
+        file_queue_add(file, offset, stream->channel[i].buffer, total, stream->reads, stream->reads,
+                       2, 0);
     }
-    s->state = 3;
+    stream->state = SC_STREAM_PLAYING;
 }
 
-void stream_service(Stream *s)
+/* Keeps one stream running; called again and again. There are two buffers of 16 KB per channel: while one is sent
+ * to the sound chip in pieces of up to 4 KB, the other is filled from the disc. */
+void stream_service(Stream *stream)
 {
     PstmStat stat;
     int ready;
     int current, next, size, left, i, format, error, length, offset;
 
-    if (s->callback_on == 1 && s->callback)
-        s->callback(s);
-    if (!s->waiting) {
-        sdPstmGetStat(s->port, 0, &stat);
+    if (stream->callback_on == 1 && stream->callback)
+        stream->callback(stream);
+    if (!stream->waiting) {
+        sdPstmGetStat(stream->port, 0, &stat);
         if (!(stat.flags & 1))
             return;
     }
-    current = s->current;
-    if (s->reads[current] == s->channels + 1 && s->transfers == s->channels) {
-        size = s->filled[current];
+    current = stream->current;
+    /* The current buffer is read and the last piece is sent. */
+    if (stream->reads[current] == stream->channels + 1 && stream->transfers == stream->channels) {
+        size = stream->filled[current];
+        /* It is used up: change to the other one. */
         if (!size) {
-            s->current ^= 1;
-            s->buffer_offset = (s->position & 2047) + s->current * 0x4000;
+            stream->current ^= 1;
+            stream->buffer_offset = (stream->position & SECTOR_MASK) + stream->current * 0x4000;
         } else {
-            if (!s->waiting) {
-                left = s->channel[0].bank_size - s->bank_offset;
+            if (!stream->waiting) {
+                left = stream->channel[0].bank_size - stream->bank_offset;
                 if (size > 4096)
                     size = 4096;
                 if (left < size)
                     size = left;
-                sdPstmIsTransferWaveData(s->port, 0, size, &ready);
+                sdPstmIsTransferWaveData(stream->port, 0, size, &ready);
                 if (ready != 1)
                     return;
             }
-            s->transfers = 0;
-            for (i = 0; i < s->channels; i++) {
-                sdMemBlkSetPrm(s->channel[i].block, s->channel[i].buffer + s->buffer_offset, size, stream_on_transfer_done, s);
-                sdPstmTransferWaveData(s->port, i, s->channel[i].block);
+            stream->transfers = 0;
+            for (i = 0; i < stream->channels; i++) {
+                sdMemBlkSetPrm(stream->channel[i].block,
+                               stream->channel[i].buffer + stream->buffer_offset, size,
+                               stream_on_transfer_done, stream);
+                sdPstmTransferWaveData(stream->port, i, stream->channel[i].block);
             }
             if (g_sound_test_active && size == 4096)
-                sound_test_analyze_samples(s->channel[0].buffer + s->buffer_offset, s->channel[1].buffer + s->buffer_offset, 2048);
-            if (s->waiting) {
-                if (s->bits == 4)
+                sound_test_analyze_samples(stream->channel[0].buffer + stream->buffer_offset,
+                                           stream->channel[1].buffer + stream->buffer_offset, 2048);
+            /* The first piece is there: start to play. */
+            if (stream->waiting) {
+                if (stream->bits == 4)
                     format = 2;
-                else if (s->bits == 8)
+                else if (stream->bits == 8)
                     format = 0;
                 else
                     format = 1;
-                error = sdPstmPlay(s->port, format, s->pitch, s->play_time);
+                error = sdPstmPlay(stream->port, format, stream->pitch, stream->play_time);
                 if (error)
-                    s->state = 5;
+                    stream->state = SC_STREAM_STOPPED;
                 else {
-                    s->waiting = 0;
-                    s->start_time = syTmrGetCount();
+                    stream->waiting = 0;
+                    stream->start_time = syTmrGetCount();
                 }
             }
-            s->buffer_offset += size;
-            s->bank_offset += size;
-            if (s->bank_offset == s->channel[0].bank_size)
-                s->bank_offset = 0;
-            s->position += size;
-            if (s->position == s->end) {
-                if (s->loop == 1) {
-                    s->position = s->start;
-                    s->start_time = syTmrGetCount() + syTmrMicroToCount(34000);
+            /* Go on, and loop or stop at the end. */
+            stream->buffer_offset += size;
+            stream->bank_offset += size;
+            if (stream->bank_offset == stream->channel[0].bank_size)
+                stream->bank_offset = 0;
+            stream->position += size;
+            if (stream->position == stream->end) {
+                if (stream->loop == 1) {
+                    stream->position = stream->start;
+                    stream->start_time = syTmrGetCount() + syTmrMicroToCount(34000);
                 } else
-                    s->state = 6;
+                    stream->state = SC_STREAM_ENDED;
             }
-            s->filled[current] -= size;
-            if (current != s->previous) {
-                s->reads[s->previous] = 0;
-                s->previous = current;
+            stream->filled[current] -= size;
+            if (current != stream->previous) {
+                stream->reads[stream->previous] = 0;
+                stream->previous = current;
             }
         }
     }
-    next = s->current ^ 1;
-    if (!s->reads[next]) {
-        offset = s->offset;
-        length = s->block_size - (offset & 2047);
-        if (offset + length >= s->end)
-            length = s->end - offset;
-        s->reads[next]++;
-        for (i = 0; i < s->channels; i++)
-            file_queue_add(s->channel[i].file, offset & -2048, s->channel[i].buffer + next * 0x4000, length + 2047,
-                         &s->reads[next], &s->reads[next], 2, 0);
+    /* Fill the other buffer. */
+    next = stream->current ^ 1;
+    if (!stream->reads[next]) {
+        offset = stream->offset;
+        length = stream->block_size - (offset & SECTOR_MASK);
+        if (offset + length >= stream->end)
+            length = stream->end - offset;
+        stream->reads[next]++;
+        for (i = 0; i < stream->channels; i++)
+            file_queue_add(stream->channel[i].file, offset & -2048,
+                           stream->channel[i].buffer + next * 0x4000, length + SECTOR_MASK,
+                           &stream->reads[next], &stream->reads[next], 2, 0);
         file_queue_feed_paused();
-        s->offset += length;
-        if (s->offset == s->end && s->loop == 1)
-            s->offset = s->start;
-        s->filled[next] = length;
+        stream->offset += length;
+        if (stream->offset == stream->end && stream->loop == 1)
+            stream->offset = stream->start;
+        stream->filled[next] = length;
     }
 }
 
-void stream_finish(Stream *s)
+void stream_finish(Stream *stream)
 {
-    s->state = 5;
-    sdPstmStop(s->port);
-    s->offset = 0;
+    stream->state = SC_STREAM_STOPPED;
+    sdPstmStop(stream->port);
+    stream->offset = 0;
     file_queue_resume_paused();
     if (g_sound_test_active)
         sound_test_clear_waveform();
@@ -185,123 +205,123 @@ void stream_update_all(void)
 
     for (i = 0; i < STREAMS; i++) {
         switch (g_streams[i].state) {
-        case 3:
+        case SC_STREAM_PLAYING:
             stream_service(&g_streams[i]);
             break;
-        case 6:
+        case SC_STREAM_ENDED:
             stream_finish(&g_streams[i]);
             break;
         }
     }
 }
 
-int stream_pause(Stream *s)
+int stream_pause(Stream *stream)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    s->state = 5;
-    sdPstmStop(s->port);
+    stream->state = SC_STREAM_STOPPED;
+    sdPstmStop(stream->port);
     file_queue_resume_paused();
     return 0;
 }
 
-int stream_stop(Stream *s)
+int stream_stop(Stream *stream)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    s->state = 5;
-    sdPstmStop(s->port);
-    s->offset = 0;
+    stream->state = SC_STREAM_STOPPED;
+    sdPstmStop(stream->port);
+    stream->offset = 0;
     file_queue_resume_paused();
     if (g_sound_test_active)
         sound_test_clear_waveform();
     return 0;
 }
 
-int stream_close(Stream *s)
+int stream_close(Stream *stream)
 {
     int i;
 
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    if (s->copies > 0)
+    if (stream->copies > 0)
         return 10;
-    for (i = 0; i < s->channels; i++) {
-        if (s->allocated == 1)
-            syMalloc_default_free(s->channel[i].buffer);
-        s->channel[i].unk_08 = 0;
-        s->channel[i].unk_0C = 0;
-        sdMemBlkDestroy(s->channel[i].block);
+    for (i = 0; i < stream->channels; i++) {
+        if (stream->allocated == 1)
+            syMalloc_default_free(stream->channel[i].buffer);
+        stream->channel[i].unk_08 = 0;
+        stream->channel[i].unk_0C = 0;
+        sdMemBlkDestroy(stream->channel[i].block);
     }
-    s->port = 0;
-    s->state = 0;
-    s->channels = 1;
-    s->position = 0;
-    s->volume = 104;
-    s->rate = 44100;
-    s->pitch = 0;
-    s->block_size = 0x1000;
-    s->loop = 0;
-    if (s->owner_copies)
-        (*s->owner_copies)--;
+    stream->port = 0;
+    stream->state = SC_STREAM_FREE;
+    stream->channels = 1;
+    stream->position = 0;
+    stream->volume = 104;
+    stream->rate = 44100;
+    stream->pitch = 0;
+    stream->block_size = 0x1000;
+    stream->loop = 0;
+    if (stream->owner_copies)
+        (*stream->owner_copies)--;
     return 0;
 }
 
-int stream_set_base_volume(Stream *s, int vol)
+int stream_set_base_volume(Stream *stream, int vol)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
     if (vol < 0 || vol > 127)
         return 11;
-    s->volume = vol;
-    sdPstmSetBaseVol(s->port, vol);
+    stream->volume = vol;
+    sdPstmSetBaseVol(stream->port, vol);
     return 0;
 }
 
-int stream_set_volume(Stream *s, int vol, int time)
+int stream_set_volume(Stream *stream, int vol, int time)
 {
     int i;
 
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
     if (vol < -127 || vol > 127)
         return 11;
     if (time < 0 || time > 32767)
         return 12;
-    for (i = 0; i < s->channels; i++)
-        sdPstmSetVol(s->port, i, vol, time);
+    for (i = 0; i < stream->channels; i++)
+        sdPstmSetVol(stream->port, i, vol, time);
     return 0;
 }
 
-int stream_set_pan(Stream *s, int pan, int time)
+int stream_set_pan(Stream *stream, int pan, int time)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
     if (pan < -127 || pan > 127)
         return 13;
     if (time < 0 || time > 32767)
         return 12;
-    sdPstmSetPan(s->port, s->channel[0].id, pan, time);
+    sdPstmSetPan(stream->port, stream->channel[0].id, pan, time);
     return 0;
 }
 
-int stream_set_fx_send(Stream *s, int channel, int fx_level, int level)
+int stream_set_fx_send(Stream *stream, int channel, int fx_level, int level)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
     if (channel < 0 || channel > 15)
         return 14;
@@ -309,158 +329,158 @@ int stream_set_fx_send(Stream *s, int channel, int fx_level, int level)
         fx_level = 0;
     if (fx_level > 127)
         fx_level = 127;
-    sdPstmSetFxCh(s->port, channel, fx_level);
+    sdPstmSetFxCh(stream->port, channel, fx_level);
     if (level < -127)
         level = -127;
     if (level > 127)
         level = 127;
-    sdPstmSetFxLev(s->port, level);
+    sdPstmSetFxLev(stream->port, level);
     return 0;
 }
 
-int stream_set_direct_level(Stream *s, int level)
+int stream_set_direct_level(Stream *stream, int level)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
     if (level < -127)
         level = -127;
     if (level > 127)
         level = 127;
-    return sdPstmSetDrctLev(s->port, level);
+    return sdPstmSetDrctLev(stream->port, level);
 }
 
-int stream_set_loop(Stream *s, int loop)
+int stream_set_loop(Stream *stream, int loop)
 {
     int result;
 
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    if (s->state != 3)
+    if (stream->state != SC_STREAM_PLAYING)
         return 0;
     result = 0;
     if (loop) {
-        if (s->offset < s->loop_end) {
-            s->start = s->loop_start;
-            s->end = s->loop_end;
-            s->loop = loop;
+        if (stream->offset < stream->loop_end) {
+            stream->start = stream->loop_start;
+            stream->end = stream->loop_end;
+            stream->loop = loop;
         } else
             result = -1;
     } else {
-        s->start = 0;
-        s->end = s->size;
-        s->loop = loop;
+        stream->start = 0;
+        stream->end = stream->size;
+        stream->loop = loop;
     }
     return result;
 }
 
-int stream_set_block_size(Stream *s, int size)
+int stream_set_block_size(Stream *stream, int size)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
     size &= ~0x8ff;
-    if (size > s->channel[0].bank_size)
+    if (size > stream->channel[0].bank_size)
         return 18;
-    s->block_size = size;
+    stream->block_size = size;
     return 0;
 }
 
-int stream_set_position(Stream *s, int sample)
+int stream_set_position(Stream *stream, int sample)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    if (sample > s->size * 8 / s->bits)
+    if (sample > stream->size * 8 / stream->bits)
         return 16;
-    s->position = sample * s->bits / 8 & -32;
+    stream->position = sample * stream->bits / 8 & -32;
     return 0;
 }
 
-int stream_set_loop_start(Stream *s, int sample)
+int stream_set_loop_start(Stream *stream, int sample)
 {
     float samples;
 
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    if (sample > s->size * 8 / s->bits)
+    if (sample > stream->size * 8 / stream->bits)
         return 16;
-    sample = sample * s->bits / 8 & -32;
-    s->start = sample;
-    samples = (s->end - sample) * 8 / s->bits;
-    s->length = (unsigned int)((samples / (float)s->rate + 0.017f) / 0.00028f);
+    sample = sample * stream->bits / 8 & -32;
+    stream->start = sample;
+    samples = (stream->end - sample) * 8 / stream->bits;
+    stream->length = (unsigned int)((samples / (float)stream->rate + 0.017f) / 0.00028f);
     return 0;
 }
 
-int stream_set_loop_end(Stream *s, int sample)
+int stream_set_loop_end(Stream *stream, int sample)
 {
     float samples;
 
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    if (sample > s->size * 8 / s->bits)
+    if (sample > stream->size * 8 / stream->bits)
         return 16;
-    sample = sample * s->bits / 8 & -32;
-    s->end = sample;
-    samples = (sample - s->start) * 8 / s->bits;
-    s->length = (unsigned int)((samples / (float)s->rate + 0.017f) / 0.00028f);
+    sample = sample * stream->bits / 8 & -32;
+    stream->end = sample;
+    samples = (sample - stream->start) * 8 / stream->bits;
+    stream->length = (unsigned int)((samples / (float)stream->rate + 0.017f) / 0.00028f);
     return 0;
 }
 
-int stream_reset_loop_end(Stream *s)
+int stream_reset_loop_end(Stream *stream)
 {
     float samples;
 
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    s->end = s->size;
-    samples = (s->end - s->start) * 8 / s->bits;
-    s->length = (unsigned int)((samples / (float)s->rate + 0.017f) / 0.00028f);
+    stream->end = stream->size;
+    samples = (stream->end - stream->start) * 8 / stream->bits;
+    stream->length = (unsigned int)((samples / (float)stream->rate + 0.017f) / 0.00028f);
     return 0;
 }
 
-int stream_set_callback(Stream *s, void (*callback)(Stream *s))
+int stream_set_callback(Stream *stream, void (*callback)(Stream *stream))
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    if (callback && s->callback)
+    if (callback && stream->callback)
         return 17;
-    s->callback = callback;
+    stream->callback = callback;
     if (!callback) {
-        s->callback_on = 0;
-        sdPstmResetPrm(s->port);
+        stream->callback_on = 0;
+        sdPstmResetPrm(stream->port);
     }
     return 0;
 }
 
-int stream_enable_callback(Stream *s, int mode)
+int stream_enable_callback(Stream *stream, int mode)
 {
-    if (!s)
+    if (!stream)
         return 1;
-    if (!s->state)
+    if (!stream->state)
         return 3;
-    s->callback_on = mode;
+    stream->callback_on = mode;
     if (mode == 1)
-        s->time = syTmrGetCount();
+        stream->time = syTmrGetCount();
     else
-        s->time = 0;
+        stream->time = 0;
     return 0;
 }
 
-int stream_get_state(Stream *s)
+int stream_get_state(Stream *stream)
 {
-    return s->state;
+    return stream->state;
 }

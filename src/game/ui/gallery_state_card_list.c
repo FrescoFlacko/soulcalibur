@@ -1,4 +1,34 @@
 /* @unit 8c054ca0-8c055e20 -round=zero -speed */
+/* Art gallery: the list of cards in a set. */
+#include "game/sc_ui_defs.h"
+
+#define FADE_FRAMES 48
+#define CARDS_PER_ROW 8
+#define CARD_STEP_X 78
+#define CARD_STEP_Y 76
+#define CARD_LEFT 15
+#define CARD_TOP 64
+#define SCREEN_LEFT 8.0f /* the dialog stays inside these */
+#define SCREEN_RIGHT 632.0f
+#define EXIT_FRAMES 30
+#define EXIT_FADE_FRAMES 16
+#define BGM_FADE_FRAMES 256
+#define LEVEL_NORMAL 128 /* brightness of a card that is not chosen */
+#define TOO_DEAR_COLOR 0xffe80000
+#define CHOICE_COLOR_OFF 0xff8b8b8b
+#define BACKGROUND_DARK 0xff606060
+#define CARD_FRAME_WIDTH 72.0f
+#define CARD_FRAME_HEIGHT 56.0f
+#define DIALOG_FONT 4
+
+#define LIST_CHOOSE 0 /* MENU.step */
+#define LIST_ASK 1 /* the "buy it?" window is open */
+#define LIST_SHOW_CARD 2 /* the new card is shown */
+#define LIST_CLOSE_WINDOW 3
+#define LIST_LEAVE 4 /* for the list of sets */
+#define LIST_OPEN_CARD 5 /* in full size */
+#define LIST_UNLOCKED 6 /* the purchase also unlocked something */
+
 typedef struct {
     short id;
     char pad_02[2];
@@ -13,7 +43,12 @@ typedef struct {
     char name[4][64];
     Page *page[1];
 } Entry;
-typedef struct { int count; int unk_4; int background; Entry *entry[1]; } Album;
+typedef struct {
+    int count;
+    int unk_4;
+    int background;
+    Entry *entry[1];
+} Album;
 typedef struct {
     int state;
     int timer;
@@ -49,7 +84,10 @@ typedef struct {
     char pad_100[0x12C - 0x100];
     int dialog;
 } Menu;
-typedef struct { int unk_00; int coins; } Flags;
+typedef struct {
+    int unk_00;
+    int coins;
+} Flags;
 typedef struct {
     int title;
     int item_count;
@@ -83,16 +121,41 @@ typedef struct {
     short order[0x3EC];
     char line[32][128];
 } Work;
-typedef struct { char pad_000000[0x2C8000]; char work[1]; } Net;
-typedef struct { int state; int unk_04; } Result;
-typedef struct { int unk_00; int unk_04; unsigned choice; } Dialog;
-typedef struct { float unk_00; float x, y; int no; int is_new; } Card;
-typedef struct { char pad_00[0x20]; float x, y; char pad_28[0x18]; Card card; } Task;
+typedef struct {
+    char pad_000000[0x2C8000];
+    char work[1];
+} Net;
+typedef struct {
+    int state;
+    int unk_04;
+} Result;
+typedef struct {
+    int unk_00;
+    int unk_04;
+    unsigned choice;
+} Dialog;
+typedef struct {
+    float unk_00;
+    float x, y;
+    int no;
+    int is_new;
+} Card;
+typedef struct {
+    char pad_00[0x20];
+    float x, y;
+    char pad_28[0x18];
+    Card card;
+} Task;
 
 extern Menu g_mode_work;
 extern Net *g_work_ram;
 extern Flags g_mission_save;
-typedef struct { char pad_00[0xAC]; char blink; char pad_B0[0xEC - 0xAD]; int lang; } System;
+typedef struct {
+    char pad_00[0xAC];
+    char blink;
+    char pad_B0[0xEC - 0xAD];
+    int lang;
+} System;
 extern System g_system;
 extern int g_task_current;
 extern short g_scroll_plane;
@@ -100,8 +163,10 @@ extern float g_scroll_plane_depth;
 extern unsigned g_scroll_plane_color;
 extern char *g_gallery_menu_texts[][4];
 extern int g_gallery_buy_menu_rows[];
-extern char *g_gallery_card_bought_formats[], *g_gallery_card_available_formats[], *g_gallery_card_too_expensive_formats[];
-extern char k_task_name_gallery_card_get[], k_fmt_card_number_and_name[], k_fmt_card_caption_setup[], k_fmt_card_list_unknown[], k_fmt_card_number_unknown[];
+extern char *g_gallery_card_bought_formats[], *g_gallery_card_available_formats[],
+    *g_gallery_card_too_expensive_formats[];
+extern char k_task_name_gallery_card_get[], k_fmt_card_number_and_name[],
+    k_fmt_card_caption_setup[], k_fmt_card_list_unknown[], k_fmt_card_number_unknown[];
 extern char k_fmt_card_number[], k_fmt_card_price[], k_fmt_card_price_unit[];
 extern void text_printf_centered(float x, float y, char *fmt, ...);
 extern void text_printf(char *fmt, ...);
@@ -141,6 +206,10 @@ extern void scroll_draw(void);
 #define FLAGS g_mission_save
 #define LANG (g_system.lang - 1)
 
+/* Shows the cards of one set as thumbnails, eight to a row, and sells the ones the player lacks. A card has its
+ * own price; the entry after the last card is a random one at the price of the set.
+ *
+ * MENU.step is one of LIST_*. */
 void gallery_state_card_list(void)
 {
     Entry *entry = MENU.entry;
@@ -148,46 +217,49 @@ void gallery_state_card_list(void)
     int i;
 
     if (MENU.timer == 0) {
+        /* First frame: background picture and fade. */
         if (MENU.reload_background && MENU.album->background) {
             texture_set_page(0);
             g_scroll_plane = 0;
-            scroll_load_texture(640, 480, 0x903, 0, BASE);
-            scroll_fit_image(640, 480, 0);
+            scroll_load_texture(SC_SCREEN_WIDTH, SC_SCREEN_HEIGHT, SC_TEXTURE_YUV, 0, BASE);
+            scroll_fit_image(SC_SCREEN_WIDTH, SC_SCREEN_HEIGHT, 0);
             g_scroll_plane_depth = 100.0f;
             MENU.reload_background = 0;
         }
         MENU.rows = entry->count;
-        MENU.step = 0;
-        fade_start(5, 48);
+        MENU.step = LIST_CHOOSE;
+        fade_start(SC_FADE_FROM_BLACK, FADE_FRAMES);
         WORK->unk_D8220 = 0;
     }
-    text_set_color(0xffe8e8e8);
-    text_set_font(4);
+    text_set_color(SC_COLOR_WHITE);
+    text_set_font(DIALOG_FONT);
     text_set_depth(600.0f);
     text_set_proportional(1);
-    text_printf_centered(320.0f, 32.0f, WORK->line[29]);
+    text_printf_centered(SC_SCREEN_CENTER_X, 32.0f, WORK->line[29]);
     text_set_proportional(0);
     switch (MENU.step) {
-    case 4:
-        if (MENU.count++ > 48)
-            MENU.state = 1;
+    case LIST_LEAVE:
+        if (MENU.count++ > FADE_FRAMES)
+            MENU.state = SC_GALLERY_CATEGORY_LIST;
         break;
-    case 5:
-        if (MENU.count++ > 48) {
+    case LIST_OPEN_CARD:
+        if (MENU.count++ > FADE_FRAMES) {
             if (MENU.card_id == 0) {
                 gallery_upload_current_picture();
-                MENU.state = 3;
-                if (0) MENU.ask = 0; /* dead reference: orders the registers */
-                fade_start(5, 48);
+                MENU.state = SC_GALLERY_CARD_VIEW;
+                if (0)
+                    MENU.ask = 0; /* SHC regalloc barrier */
+                fade_start(SC_FADE_FROM_BLACK, FADE_FRAMES);
             } else
                 MENU.unk_4C = 1;
         }
         break;
-    case 0:
-        if (MENU.timer > 48) {
+    case LIST_CHOOSE:
+        if (MENU.timer > FADE_FRAMES) {
+            /* A or X: open an owned card, or ask whether to buy it. B leaves. */
             int held = WORK->held;
 
-            if (held & 0x240) {
+            if (held & SC_PAD_DECIDE) {
                 int price;
                 Page *page = entry->page[MENU.cur];
 
@@ -195,25 +267,26 @@ void gallery_state_card_list(void)
                     price = entry->price;
                 else {
                     if (gallery_is_card_owned(&FLAGS, page->id)) {
-                        MENU.step = 5;
+                        MENU.step = LIST_OPEN_CARD;
                         MENU.card_id = page->id;
-                        fade_start(6, 48);
-                        sound_play_se(3, 37, 0, 5);
+                        fade_start(SC_FADE_TO_BLACK, FADE_FRAMES);
+                        sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_1P, 0, SC_SE_VOICE_DECIDE_1P);
                         break;
                     }
                     price = page->price;
                 }
-                if (MENU.ask == 0 && price <= FLAGS.coins) {
+                if (MENU.ask == SC_WINDOW_FREE && price <= FLAGS.coins) {
                     Window *w = &WORK->window;
-                    int cur = MENU.cur;
-                    int a = strlen(g_gallery_menu_texts[1][LANG]);
-                    int b = strlen(g_gallery_menu_texts[2][LANG]);
+                    int current = MENU.cur;
+                    int length1 = strlen(g_gallery_menu_texts[1][LANG]);
+                    int length2 = strlen(g_gallery_menu_texts[2][LANG]);
                     int x, y;
 
-                    w->w = (a > b ? a : b) * 12 + 16;
-                    x = cur % 8 * 78 + 51 - w->w / 2.0f;
-                    y = cur / 8;
-                    y = y * 76 + 116;
+                    w->w = (length1 > length2 ? length1 : length2) * 12 + 16;
+                    /* Put the window under the card, kept inside the screen. */
+                    x = current % CARDS_PER_ROW * CARD_STEP_X + 51 - w->w / 2.0f;
+                    y = current / CARDS_PER_ROW;
+                    y = y * CARD_STEP_Y + 116;
                     w->title = 0;
                     w->item_count = 2;
                     w->items = g_gallery_buy_menu_rows;
@@ -222,109 +295,114 @@ void gallery_state_card_list(void)
                     w->h = -1.0f;
                     w->opened = 0;
                     w->draw = 0;
-                    w->color = 0xff000000;
+                    w->color = SC_COLOR_BLACK;
                     w->hidden = 0;
                     w->flags = 0;
-                    if (w->x < 8.0f)
-                        w->x = 8.0f;
-                    else if (w->x + w->w > 632.0f)
-                        w->x = 632.0f - w->w;
+                    if (w->x < SCREEN_LEFT)
+                        w->x = SCREEN_LEFT;
+                    else if (w->x + w->w > SCREEN_RIGHT)
+                        w->x = SCREEN_RIGHT - w->w;
                     MENU.dialog = menu_window_open(w, 0, -2, 0);
-                    MENU.ask = 1;
+                    MENU.ask = SC_WINDOW_OPENING;
                     MENU.answer = 0;
-                    MENU.step = 1;
+                    MENU.step = LIST_ASK;
                     _builtin_strcpy(WORK->line[28], g_gallery_menu_texts[1][LANG]);
                     _builtin_strcpy(WORK->line[27], g_gallery_menu_texts[2][LANG]);
                 } else
-                    sound_play_se(3, 50, 0, -1);
+                    sound_play_se(SC_SE_BANK_MENU, SC_SE_REFUSED, 0, SC_SE_VOICE_ANY);
                 break;
-            } else if (held & 0x20) {
-                MENU.step = 4;
+            } else if (held & SC_PAD_CANCEL) {
+                MENU.step = LIST_LEAVE;
                 MENU.unk_48 = 1;
                 MENU.leaving = MENU.unk_48;
-                sound_play_se(3, 49, 0, -1);
-                fade_start(6, 48);
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_CANCEL, 0, SC_SE_VOICE_ANY);
+                fade_start(SC_FADE_TO_BLACK, FADE_FRAMES);
                 break;
             }
         }
         {
+            /* Move the cursor; every direction wraps round. */
             int pressed = WORK->pressed;
 
-            if (pressed & 0x2000) {
-                if ((MENU.cur -= 8) < 0) {
-                    while ((MENU.cur += 8) < MENU.rows)
+            if (pressed & SC_PAD_UP) {
+                if ((MENU.cur -= CARDS_PER_ROW) < 0) {
+                    while ((MENU.cur += CARDS_PER_ROW) < MENU.rows)
                         ;
-                    MENU.cur -= 8;
+                    MENU.cur -= CARDS_PER_ROW;
                 }
                 moved = 1;
-            } else if (pressed & 0x1000) {
-                if ((MENU.cur += 8) >= MENU.rows) {
-                    while ((MENU.cur -= 8) >= 0)
+            } else if (pressed & SC_PAD_DOWN) {
+                if ((MENU.cur += CARDS_PER_ROW) >= MENU.rows) {
+                    while ((MENU.cur -= CARDS_PER_ROW) >= 0)
                         ;
-                    MENU.cur += 8;
+                    MENU.cur += CARDS_PER_ROW;
                 }
                 moved = 1;
             }
-            if (pressed & 0x400) {
+            if (pressed & SC_PAD_RIGHT) {
                 if (++MENU.cur >= MENU.rows)
                     MENU.cur = 0;
                 moved = 1;
-            } else if (pressed & 0x800) {
+            } else if (pressed & SC_PAD_LEFT) {
                 if (--MENU.cur < 0)
                     MENU.cur = MENU.rows - 1;
                 moved = 1;
             }
             if (moved)
-                sound_play_se(3, 35, 0, 3);
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_CURSOR_1P, 0, SC_SE_VOICE_CURSOR_1P);
         }
         break;
-    case 1: {
+    case LIST_ASK: {
         int held = WORK->held;
 
-        if (MENU.ask == 2) {
-            if (held & 0x20) {
+        if (MENU.ask == SC_WINDOW_ACTIVE) {
+            if (held & SC_PAD_CANCEL) {
                 menu_window_close(MENU.dialog);
-                sound_play_se(3, 49, 0, -1);
-                MENU.step = 3;
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_CANCEL, 0, SC_SE_VOICE_ANY);
+                MENU.step = LIST_CLOSE_WINDOW;
                 break;
             }
-            if (held & 0x240) {
+            if (held & SC_PAD_DECIDE) {
                 if (MENU.answer == 0) {
                     int done = 0;
                     int is_new;
-                    int no;
+                    int card_index;
                     Page *page;
                     Task *task;
 
+                    /* This card at its own price... */
                     if (MENU.cur != entry->count) {
                         page = entry->page[MENU.cur];
                         gallery_set_card_owned(&FLAGS, page->id, 1);
                         done = mission_grant_rewards(page);
                         FLAGS.coins -= page->price;
                         WORK->seen[MENU.cur] = 1;
-                        no = MENU.cur;
+                        card_index = MENU.cur;
                         is_new = 0;
                     } else {
-                        int n = rand() & 3;
+                        /* ...or a random one. One time in four, or when none is owned yet, it is sure to be new;
+                         * otherwise it is one the player already has. */
+                        int missing = rand() & 3;
 
-                        if (n == 0 || gallery_count_owned_in_set(entry) == 0) {
-                            n = entry->count - gallery_count_owned_in_set(entry);
-                            n = rand() % n;
+                        if (missing == 0 || gallery_count_owned_in_set(entry) == 0) {
+                            missing = entry->count - gallery_count_owned_in_set(entry);
+                            missing = rand() % missing;
                             for (i = 0;; i++) {
-                                if (0) g_scroll_plane_depth = i; /* dead reference: orders the registers */
+                                if (0)
+                                    g_scroll_plane_depth = i; /* SHC regalloc barrier */
                                 if (!gallery_is_card_owned(&FLAGS, entry->page[i]->id)) {
-                                    if (--n < 0)
+                                    if (--missing < 0)
                                         break;
                                 }
                             }
                             is_new = 0;
                             done = mission_grant_rewards(entry->page[i]);
                         } else {
-                            n = gallery_count_owned_in_set(entry);
-                            n = rand() % n;
+                            missing = gallery_count_owned_in_set(entry);
+                            missing = rand() % missing;
                             for (i = 0;; i++) {
                                 if (gallery_is_card_owned(&FLAGS, entry->page[i]->id)) {
-                                    if (--n < 0)
+                                    if (--missing < 0)
                                         break;
                                 }
                             }
@@ -334,71 +412,75 @@ void gallery_state_card_list(void)
                         WORK->seen[i] = 1;
                         gallery_set_card_owned(&FLAGS, page->id, 1);
                         FLAGS.coins -= entry->price;
-                        no = i;
+                        card_index = i;
                     }
                     g_task_current = MENU.task;
-                    task = task_create(8, 1, gallery_card_get_task, k_task_name_gallery_card_get);
+                    task = task_create(SC_TASK_KIND_SELF_DRAWN, 1, gallery_card_get_task,
+                                       k_task_name_gallery_card_get);
                     if (task) {
                         Card *card = &task->card;
 
-                        task->x = MENU.cur % 8 * 78 + 15;
-                        task->y = MENU.cur / 8 * 76 + 64;
-                        card->x = no % 8 * 78 + 15;
-                        card->y = no / 8 * 76 + 64;
-                        card->no = no;
+                        task->x = MENU.cur % CARDS_PER_ROW * CARD_STEP_X + CARD_LEFT;
+                        task->y = MENU.cur / CARDS_PER_ROW * CARD_STEP_Y + CARD_TOP;
+                        /* The card flies from the place of the cursor to its own. */
+                        card->x = card_index % CARDS_PER_ROW * CARD_STEP_X + CARD_LEFT;
+                        card->y = card_index / CARDS_PER_ROW * CARD_STEP_Y + CARD_TOP;
+                        card->no = card_index;
                         card->is_new = is_new;
                     }
-                    sprintf(WORK->line[30], g_gallery_card_bought_formats[LANG], page->id, page->name[LANG]);
+                    sprintf(WORK->line[30], g_gallery_card_bought_formats[LANG], page->id,
+                            page->name[LANG]);
                     MENU.leaving = 0;
                     if (done == 0)
-                        MENU.step = 2;
+                        MENU.step = LIST_SHOW_CARD;
                     else
-                        MENU.step = 6;
+                        MENU.step = LIST_UNLOCKED;
                     MENU.purchased = 1;
-                    sound_play_se(3, 37, 0, 5);
+                    sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_1P, 0, SC_SE_VOICE_DECIDE_1P);
                 } else {
                     menu_window_close(MENU.dialog);
-                    sound_play_se(3, 49, 0, -1);
-                    MENU.step = 3;
+                    sound_play_se(SC_SE_BANK_MENU, SC_SE_CANCEL, 0, SC_SE_VOICE_ANY);
+                    MENU.step = LIST_CLOSE_WINDOW;
                 }
                 break;
             }
-            if (held & 0x2000) {
-                Dialog *d = menu_window_get(MENU.dialog);
-                d->choice = MENU.answer = 0;
-            } else if (held & 0x1000) {
-                Dialog *d = menu_window_get(MENU.dialog);
-                d->choice = MENU.answer = 1;
+            if (held & SC_PAD_UP) {
+                Dialog *dialog = menu_window_get(MENU.dialog);
+                dialog->choice = MENU.answer = 0;
+            } else if (held & SC_PAD_DOWN) {
+                Dialog *dialog = menu_window_get(MENU.dialog);
+                dialog->choice = MENU.answer = 1;
             }
         }
         break;
     }
-    case 2:
-        if (MENU.leaving++ > 30 && WORK->unk_D8220 == 0) {
+    case LIST_SHOW_CARD:
+        if (MENU.leaving++ > EXIT_FRAMES && WORK->unk_D8220 == 0) {
             menu_window_close(MENU.dialog);
             MENU.leaving = 0;
-            MENU.step = 3;
+            MENU.step = LIST_CLOSE_WINDOW;
         }
         break;
-    case 3:
-        if (MENU.ask == 0)
-            MENU.step = 0;
+    case LIST_CLOSE_WINDOW:
+        if (MENU.ask == SC_WINDOW_FREE)
+            MENU.step = LIST_CHOOSE;
         break;
-    case 6:
-        if (MENU.leaving++ == 30) {
-            fade_start(6, 16);
-            midi_fade_out(256);
+    case LIST_UNLOCKED:
+        if (MENU.leaving++ == EXIT_FRAMES) {
+            fade_start(SC_FADE_TO_BLACK, EXIT_FADE_FRAMES);
+            midi_fade_out(BGM_FADE_FRAMES);
             menu_window_close(MENU.dialog);
-        } else if (MENU.leaving > 46)
-            MENU.state = 4;
+        } else if (MENU.leaving > EXIT_FRAMES + EXIT_FADE_FRAMES)
+            MENU.state = SC_GALLERY_UNLOCK_MESSAGE;
         break;
     }
+    /* The cursor moved: write the caption (name, or price) again. */
     if (MENU.refresh) {
         MENU.refresh = 0;
         moved = 1;
     }
     if (moved) {
-        char buf[128];
+        char buffer[128];
         Page *page = entry->page[MENU.cur];
 
         if (MENU.cur == entry->count)
@@ -406,103 +488,117 @@ void gallery_state_card_list(void)
         else {
             if (!gallery_is_card_owned(&FLAGS, page->id)) {
                 if (FLAGS.coins >= page->price)
-                    sprintf(buf, g_gallery_card_available_formats[LANG], page->id, page->price);
+                    sprintf(buffer, g_gallery_card_available_formats[LANG], page->id, page->price);
                 else
-                    sprintf(buf, g_gallery_card_too_expensive_formats[LANG], page->id, page->price);
+                    sprintf(buffer, g_gallery_card_too_expensive_formats[LANG], page->id,
+                            page->price);
             } else
-                sprintf(buf, k_fmt_card_number_and_name, page->id, *page->name);
+                sprintf(buffer, k_fmt_card_number_and_name, page->id, *page->name);
         }
-        _builtin_strcpy(WORK->line[30], buf);
+        _builtin_strcpy(WORK->line[30], buffer);
     }
-    text_printf(k_fmt_card_caption_setup, 20.0f, 380.0f, 600.0f, 0xffe8e8e8);
+    text_printf(k_fmt_card_caption_setup, 20.0f, 380.0f, 600.0f, SC_COLOR_WHITE);
     text_printf(WORK->line[30]);
     menu_draw_bevel_box(12.0f, 372.0f, 616.0f, 34.0f, 500.0f, 0xc0008080);
+    /* The thumbnails. A card bought on this visit pulses, the chosen one is framed. */
     for (i = 0; i < MENU.rows; i++) {
-        int x = i % 8 * 78 + 15;
-        int y = i / 8 * 76 + 64;
+        int x = i % CARDS_PER_ROW * CARD_STEP_X + CARD_LEFT;
+        int y = i / CARDS_PER_ROW * CARD_STEP_Y + CARD_TOP;
         unsigned color;
         unsigned level;
-        float fx, fy;
+        float center_x, center_y;
 
         if (MENU.cur == i) {
-            color = 0xffe8e800;
-            level = 255;
-            menu_draw_bevel_box(x - 4, y - 4, 72.0f, 56.0f, 400.0f, 0);
+            color = SC_COLOR_YELLOW;
+            level = SC_COLOR_MAX;
+            menu_draw_bevel_box(x - 4, y - 4, CARD_FRAME_WIDTH, CARD_FRAME_HEIGHT, 400.0f, 0);
         } else if (WORK->seen[i]) {
-            int a;
+            int length1;
 
-            color = 0xffe8e8e8;
-            a = (unsigned char)(g_system.blink << 3);
-            if (a & 128)
-                a = 255 - a;
-            level = a + 128;
+            color = SC_COLOR_WHITE;
+            length1 = (unsigned char)(g_system.blink << 3);
+            if (length1 & 128)
+                length1 = 255 - length1;
+            level = length1 + LEVEL_NORMAL;
         } else {
-            color = 0xffe8e8e8;
-            level = 128;
+            color = SC_COLOR_WHITE;
+            level = LEVEL_NORMAL;
         }
-        fx = x + 32;
-        fy = y + 52;
+        center_x = x + 32;
+        center_y = y + 52;
         if (i == entry->count) {
             if (i != MENU.cur)
                 gallery_draw_card_thumbnail(x, y, -1, level, 200.0f, 1.0f);
             else {
-                gallery_draw_card_thumbnail(x, y, (unsigned)MENU.timer / 2 % entry->count, 128, 200.0f, 1.0f);
-                text_printf_centered(fx, y + 7, k_fmt_card_list_unknown, (int)level << 16 | (int)level << 8 | (int)level | 0xff000000);
+                gallery_draw_card_thumbnail(x, y, (unsigned)MENU.timer / 2 % entry->count, 128,
+                                            200.0f, 1.0f);
+                text_printf_centered(center_x, y + 7, k_fmt_card_list_unknown,
+                                     (int)level << 16 | (int)level << 8 | (int)level |
+                                         SC_COLOR_OPAQUE);
             }
-            text_printf_centered(fx, fy, k_fmt_card_number_unknown, 600.0f, color);
+            text_printf_centered(center_x, center_y, k_fmt_card_number_unknown, 600.0f, color);
         } else if (gallery_is_card_owned(&FLAGS, entry->page[i]->id)) {
             gallery_draw_card_thumbnail(x, y, i, level, 200.0f, 1.0f);
-            text_printf_centered(fx, fy, k_fmt_card_number, 600.0f, color, entry->page[i]->id);
+            text_printf_centered(center_x, center_y, k_fmt_card_number, 600.0f, color,
+                                 entry->page[i]->id);
         } else {
             gallery_draw_card_thumbnail(x, y, -1, level, 200.0f, 1.0f);
-            text_printf_centered(fx, fy, k_fmt_card_number, 600.0f, color, entry->page[i]->id);
+            text_printf_centered(center_x, center_y, k_fmt_card_number, 600.0f, color,
+                                 entry->page[i]->id);
             if (MENU.cur == i) {
-                unsigned rgb;
+                unsigned price_color;
 
-                if (0) y = level; /* dead reference: orders the registers */
-                rgb = FLAGS.coins >= entry->page[i]->price ? 0xff00e8e8 : 0xffe80000;
-                if (0) rgb = x + y; /* dead reference: orders the registers */
-                menu_draw_bevel_box(x - 4, y - 4, 72.0f, 56.0f, 700.0f, 0xff000000);
-                text_printf_centered(fx, y + 8, k_fmt_card_price, 800.0f, rgb, entry->page[i]->price);
-                text_printf_centered(fx, (y + 8) + 21.0f, k_fmt_card_price_unit, 800.0f, rgb);
+                if (0)
+                    y = level; /* SHC regalloc barrier */
+                price_color = FLAGS.coins >= entry->page[i]->price ? SC_COLOR_CYAN : TOO_DEAR_COLOR;
+                if (0)
+                    price_color = x + y; /* SHC regalloc barrier */
+                menu_draw_bevel_box(x - 4, y - 4, CARD_FRAME_WIDTH, CARD_FRAME_HEIGHT, 700.0f,
+                                    SC_COLOR_BLACK);
+                text_printf_centered(center_x, y + 8, k_fmt_card_price, 800.0f, price_color,
+                                     entry->page[i]->price);
+                text_printf_centered(center_x, (y + 8) + 21.0f, k_fmt_card_price_unit, 800.0f,
+                                     price_color);
             }
         }
     }
     gallery_draw_points();
     gallery_draw_card_count(gallery_count_owned_in_set(entry), entry->count, 2);
-    g_scroll_plane_color = 0xff606060;
+    g_scroll_plane_color = BACKGROUND_DARK;
     scroll_draw();
+    /* The two answers of the window. */
     if (MENU.ask) {
-        Result r;
+        Result result;
 
-        r = menu_window_update(MENU.dialog, 700.0f);
-        MENU.ask = r.state;
-        if (0) text_printf_centered(0.0f, 0.0f, 0); /* dead reference: orders the registers */
-        if (MENU.ask == 2) {
+        result = menu_window_update(MENU.dialog, 700.0f);
+        MENU.ask = result.state;
+        if (0)
+            text_printf_centered(0.0f, 0.0f, 0); /* SHC regalloc barrier */
+        if (MENU.ask == SC_WINDOW_ACTIVE) {
             Window *w = &WORK->window;
-            float x, y, y2;
+            float x, y, text_y;
 
-            text_set_font(4);
+            text_set_font(DIALOG_FONT);
             text_set_proportional(0);
             text_set_depth(800.0f);
             x = w->x + w->w / 2.0f;
             y = w->y + 12.0f;
-            y2 = y + 19.0f;
-if (MENU.answer == 0) {
-if (!(MENU.leaving & 4)) {
-text_set_color(0xffe8e800);
-} else {
-text_set_color(0xffe80000);
-}
-text_printf_centered(x, y, WORK->line[28]);
-text_set_color(0xff8b8b8b);
-text_printf_centered(x, y2, WORK->line[27]);
-} else {
-text_set_color(0xff8b8b8b);
-text_printf_centered(x, y, WORK->line[28]);
-text_set_color(0xffe8e800);
-text_printf_centered(x, y2, WORK->line[27]);
-}
+            text_y = y + 19.0f;
+            if (MENU.answer == 0) {
+                if (!(MENU.leaving & 4)) {
+                    text_set_color(SC_COLOR_YELLOW);
+                } else {
+                    text_set_color(0xffe80000);
+                }
+                text_printf_centered(x, y, WORK->line[28]);
+                text_set_color(CHOICE_COLOR_OFF);
+                text_printf_centered(x, text_y, WORK->line[27]);
+            } else {
+                text_set_color(CHOICE_COLOR_OFF);
+                text_printf_centered(x, y, WORK->line[28]);
+                text_set_color(SC_COLOR_YELLOW);
+                text_printf_centered(x, text_y, WORK->line[27]);
+            }
         }
     }
 }

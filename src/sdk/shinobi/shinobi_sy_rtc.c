@@ -1,9 +1,12 @@
 /* @unit 8c0fe100-8c0fe6fc @fill 00 @shc 5.1r13 -noextra */
 typedef unsigned int SYCHAIN;
-extern SYCHAIN syChainAddHandler(int event, void (*handler)(void *), unsigned int priority, void *arg);
+extern SYCHAIN syChainAddHandler(int event, void (*handler)(void *), unsigned int priority,
+                                 void *arg);
 extern void syChainDeleteHandler(SYCHAIN chain);
-extern int syG2Read(void *address, void *buffer, int width, int count, int source_mode, int dest_mode);
-extern int syG2Write(void *buffer, void *address, int width, int count, int source_mode, int dest_mode);
+extern int syG2Read(void *address, void *buffer, int width, int count, int source_mode,
+                    int dest_mode);
+extern int syG2Write(void *buffer, void *address, int width, int count, int source_mode,
+                     int dest_mode);
 #define SYD_CHAIN_EVENT_IML6_VBLANK 0x0900
 #define SYE_G2_DATA_WIDTH_32BIT 4
 #define SYE_G2_ADR_MODE_ADD 1
@@ -70,9 +73,8 @@ int syRtcInit(void)
     sygRtcCount = syRtcGetCountForce();
     sygRtcStat = SYD_RTC_STAT_ACTIVE;
     syRtcExecServer();
-        sygRtcChain =
-        syChainAddHandler(SYD_CHAIN_EVENT_IML6_VBLANK,
-                          (void (*)(void *))syRtcExecServer, SERVER_PRI, NULL);
+    sygRtcChain = syChainAddHandler(SYD_CHAIN_EVENT_IML6_VBLANK, (void (*)(void *))syRtcExecServer,
+                                    SERVER_PRI, NULL);
     return SYD_RTC_ERR_OK;
 }
 
@@ -122,7 +124,7 @@ int syRtcSetDate(const SYS_RTC_DATE *date)
         if (err == SYD_RTC_ERR_OK) {
             err = syRtcAicaSetDateHi((count >> RTC_HALF_BITS) & RTC_HALF_MASK);
             if (err == SYD_RTC_ERR_OK) {
-                                read = syRtcGetCountForce();
+                read = syRtcGetCountForce();
                 if (read == count || read == count + 1) {
                     sygRtcCount = read;
                     err = SYD_RTC_ERR_OK;
@@ -165,7 +167,9 @@ int syRtcCompareDate(const SYS_RTC_DATE *date1, const SYS_RTC_DATE *date2)
     return order;
 }
 
-typedef struct { unsigned int entry[12]; } DaysBeforeTable;
+typedef struct {
+    unsigned int entry[12];
+} DaysBeforeTable;
 extern const DaysBeforeTable k_rtc_days_before_month_encode;
 
 void syRtcDateToCount(const SYS_RTC_DATE *date, unsigned int *count)
@@ -182,8 +186,7 @@ void syRtcDateToCount(const SYS_RTC_DATE *date, unsigned int *count)
     }
     days += days_before[date->month - 1];
     days += date->day - 1;
-    *count = ((((((days * 24) + date->hour) * 60) + date->minute) * 60) +
-              date->second);
+    *count = ((((((days * 24) + date->hour) * 60) + date->minute) * 60) + date->second);
 }
 
 extern const DaysBeforeTable k_rtc_days_before_month_decode;
@@ -279,7 +282,7 @@ unsigned int syRtcGetCountForce(void)
 
     ready = 0;
     do {
-    result = syRtcAicaGetCount(&first);
+        result = syRtcAicaGetCount(&first);
         if (result == 0) {
             ready = 1;
         }
@@ -306,12 +309,11 @@ int syRtcAicaGetCount(unsigned int *count)
 {
     unsigned int halves[2];
 
-    if (syG2Read(RTC_HI, halves, SYE_G2_DATA_WIDTH_32BIT, 2,
-                 SYE_G2_ADR_MODE_ADD, SYE_G2_ADR_MODE_ADD) != 0) {
+    if (syG2Read(RTC_HI, halves, SYE_G2_DATA_WIDTH_32BIT, 2, SYE_G2_ADR_MODE_ADD,
+                 SYE_G2_ADR_MODE_ADD) != 0) {
         return -1;
     }
-    *count = ((halves[0] << RTC_HALF_BITS) & ~RTC_HALF_MASK) |
-             (halves[1] & RTC_HALF_MASK);
+    *count = ((halves[0] << RTC_HALF_BITS) & ~RTC_HALF_MASK) | (halves[1] & RTC_HALF_MASK);
     syRtcDbgWriteLog(halves[0]);
     syRtcDbgWriteLog(halves[1]);
     return 0;
@@ -322,34 +324,30 @@ int syRtcAicaSetWriteFlag(void)
     unsigned short enable;
 
     enable = 1;
-    syG2Write(&enable, RTC_WRITE_ENABLE, SYE_G2_DATA_WIDTH_32BIT, 1,
-              SYE_G2_ADR_MODE_FIX, SYE_G2_ADR_MODE_FIX);
+    syG2Write(&enable, RTC_WRITE_ENABLE, SYE_G2_DATA_WIDTH_32BIT, 1, SYE_G2_ADR_MODE_FIX,
+              SYE_G2_ADR_MODE_FIX);
     return 0;
 }
 
 int syRtcAicaSetDateLo(unsigned int value)
 {
-    syG2Write(&value, RTC_LO, SYE_G2_DATA_WIDTH_32BIT, 1, SYE_G2_ADR_MODE_FIX,
-              SYE_G2_ADR_MODE_FIX);
+    syG2Write(&value, RTC_LO, SYE_G2_DATA_WIDTH_32BIT, 1, SYE_G2_ADR_MODE_FIX, SYE_G2_ADR_MODE_FIX);
     return 0;
 }
 
 int syRtcAicaSetDateHi(unsigned int value)
 {
-    syG2Write(&value, RTC_HI, SYE_G2_DATA_WIDTH_32BIT, 1, SYE_G2_ADR_MODE_FIX,
-              SYE_G2_ADR_MODE_FIX);
+    syG2Write(&value, RTC_HI, SYE_G2_DATA_WIDTH_32BIT, 1, SYE_G2_ADR_MODE_FIX, SYE_G2_ADR_MODE_FIX);
     return 0;
 }
 
 unsigned char syRtcMakeDayOfWeek(unsigned short year, unsigned char month, unsigned char day)
 {
-        if (month <= 2) {
+    if (month <= 2) {
         year--;
         month += 12;
     }
-    return ((year / 4) + (((month * 13) + 8) / 5) + year + day +
-            CENTURY_TERMS) %
-           7;
+    return ((year / 4) + (((month * 13) + 8) / 5) + year + day + CENTURY_TERMS) % 7;
 }
 
 unsigned char syRtcMakeAgeOfMoon(SYS_RTC_DATE *date)

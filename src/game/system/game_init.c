@@ -1,5 +1,7 @@
 /* @unit 8c032d60-8c0332a0 @fill NOP:00 -round=zero -speed */
+/* Start values of the options, the game state and the pads, at power-on and for a new session. */
 #include "game/game_state.h"
+#include "game/sc_ui_defs.h"
 
 extern Fighter g_fighters[2];
 extern System g_system;
@@ -70,7 +72,7 @@ void game_init_state(void)
 {
     register int i;
     int lang;
-    register Fighter *f;
+    register Fighter *fighter;
 
     g_system.attract_count = 0;
     g_system.sound_ready = (g_system.frame = 0);
@@ -85,26 +87,26 @@ void game_init_state(void)
     g_system.unk_0208 = 0;
     g_system.unk_01F8 = 0;
     g_match.stage_count = stage_count_data();
-    g_match.stage_id = 1;
+    g_match.stage_id = SC_STAGE_TAKAMATSU_CASTLE;
     g_match.current_stage = stage_get_data(1);
-    f = g_fighters;
-    for (i = 0; i < 2; i++, f++) {
-        f->side = i;
-        f->player_number = 1 + i;
-        f->character = 1;
-        f->costume = 0;
-        f->model = &g_fighter_models[i];
+    fighter = g_fighters;
+    for (i = 0; i < 2; i++, fighter++) {
+        fighter->side = i;
+        fighter->player_number = 1 + i;
+        fighter->character = SC_CHAR_MITSURUGI;
+        fighter->costume = 0;
+        fighter->model = &g_fighter_models[i];
         model_flip_pose_buffers(i, 0);
-        f->root_matrix = (f->last_root_matrix = &f->model->cur->root[1]);
-        f->pose_matrices = (f->last_pose_matrices = (MtxPair *) f->model->cur);
-        f->opponent_side = 1 - i;
-        f->opponent = &g_fighters[f->opponent_side];
+        fighter->root_matrix = (fighter->last_root_matrix = &fighter->model->cur->root[1]);
+        fighter->pose_matrices = (fighter->last_pose_matrices = (MtxPair *)fighter->model->cur);
+        fighter->opponent_side = 1 - i;
+        fighter->opponent = &g_fighters[fighter->opponent_side];
         if (i == 0)
-            f->hud_text_x = 140.0f;
+            fighter->hud_text_x = 140.0f;
         else
-            f->hud_text_x = 500.0f;
-        fighter_invalidate_loaded_files(f);
-        vibration_cancel(f);
+            fighter->hud_text_x = 500.0f;
+        fighter_invalidate_loaded_files(fighter);
+        vibration_cancel(fighter);
     }
     game_reset_session();
     match_init(0);
@@ -129,11 +131,13 @@ void input_assign_pads(int swap)
     g_match.pad[2] = (unsigned short *)&g_match.gamepad_held;
 }
 
+/* Puts the game back to the state in which no match is being played: stops all sound and effects, and clears the
+ * match, both fighters, the drawing settings and the clocks. */
 void game_reset_session(void)
 {
-    Fighter *f;
-    GameState *gs;
-    Fighter *p;
+    Fighter *fighter;
+    GameState *match;
+    Fighter *first_fighter;
     int i;
 
     kmSetAutoSortMode(1);
@@ -146,34 +150,34 @@ void game_reset_session(void)
     camera_reset();
     input_assign_pads(0);
     mission_clear_effects();
-    gs = &g_match;
-    gs->pad[3] = (p = g_fighters)->gamepad_held;
+    match = &g_match;
+    match->pad[3] = (first_fighter = g_fighters)->gamepad_held;
     g_camera_state.unk_00AC = 0;
-    gs->rule = 0;
-    gs->scene = 1;
-    gs->cleared_characters = (void *) save_count_cleared_characters();
-    f = p;
-    for (i = 0; i < 2; i++, f++) {
-        fighter_invalidate_loaded_files(f);
-        f->control_type = 1;
-        f->continue_state = 0;
-        f->join_locked = 0;
-        f->style = -1;
-        f->active = 0;
-        f->unk_86B0 = 0;
-        f->locked_style = (f->unk_86B4 = 0);
-        f->mission_glow = 0;
-        f->round_wins = 0;
-        f->rounds_survived = (f->rounds_since_entry = 0);
-        fighter_clear_win_streak(f);
+    match->rule = SC_RULE_NONE;
+    match->scene = SC_SCENE_FIGHT;
+    match->cleared_characters = (void *)save_count_cleared_characters();
+    fighter = first_fighter;
+    for (i = 0; i < 2; i++, fighter++) {
+        fighter_invalidate_loaded_files(fighter);
+        fighter->control_type = SC_CONTROL_CPU;
+        fighter->continue_state = 0;
+        fighter->join_locked = 0;
+        fighter->style = -1;
+        fighter->active = 0;
+        fighter->unk_86B0 = 0;
+        fighter->locked_style = (fighter->unk_86B4 = 0);
+        fighter->mission_glow = 0;
+        fighter->round_wins = 0;
+        fighter->rounds_survived = (fighter->rounds_since_entry = 0);
+        fighter_clear_win_streak(fighter);
         g_system.skin_override[i] = 0;
         g_system.fighter_alpha[i] = 0xff;
         g_system.fighter_shade[i] = 0;
-        vibration_cancel(f);
-        opponent_select_next(f, -1);
+        vibration_cancel(fighter);
+        opponent_select_next(fighter, -1);
     }
-    g_system.demo_kind = 0;
-    g_system.play_kind = 0;
+    g_system.demo_kind = SC_DEMO_NONE;
+    g_system.play_kind = SC_PLAY_ATTRACT;
     g_system.scene_brightness = (g_system.brightness = 1.0f);
     g_system.dim_level = 0.0f;
     g_system.pause_allowed = 0;
@@ -181,15 +185,15 @@ void game_reset_session(void)
     g_system.face_detail = 0;
     g_system.unk_0188 = 0;
     g_system.stage_draw_flags = 3;
-    gs->replay_recording = 0;
-    gs->stage_number = 0;
-    gs->inferno_side = -1;
-    gs->inferno_forced = 0;
-    gs->inferno_level = 0.0f;
-    gs->forced_boss_opponent = 0;
+    match->replay_recording = 0;
+    match->stage_number = 0;
+    match->inferno_side = -1;
+    match->inferno_forced = 0;
+    match->inferno_level = 0.0f;
+    match->forced_boss_opponent = 0;
     hud_hide_info_panel();
-    game_time_set(gs->total_time, 0, 0, 0);
-    game_time_set(gs->saved_total_time, 0, 0, 0);
+    game_time_set(match->total_time, 0, 0, 0);
+    game_time_set(match->saved_total_time, 0, 0, 0);
     round_call_cancel();
     g_sound_test_active = 0;
     if (g_system.settings_changed == 0)

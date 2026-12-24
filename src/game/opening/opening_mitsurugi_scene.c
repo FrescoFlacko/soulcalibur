@@ -1,5 +1,8 @@
 /* @unit 8c0cd480-8c0cd9a0 -round=zero -speed */
+/* Opening: Mitsurugi's scene with its light, and the scene in which the camera follows the
+   fighter. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     short key0_hue;
@@ -44,21 +47,21 @@ typedef struct {
 
 void opening_update_tracking_scene(void)
 {
-    register SceneState *s = &g_opening_state;
-    Task *t = g_task_current;
+    register SceneState *scene = &g_opening_state;
+    Task *task = g_task_current;
     SceneWork *w = g_task_current_work;
     register int sel = w->sel;
-    register int frame = s->slot[w->sel].frame;
+    register int frame = scene->slot[w->sel].frame;
 
-    if (t->param != s->cur) {
-        task_destroy(t, 0);
+    if (task->param != scene->cur) {
+        task_destroy(task, SC_TASK_END);
     }
     if (w->fighter == 0) {
         opening_pose_fighter_1p(sel, frame, 0);
     } else {
         opening_pose_fighter_2p(sel, frame, 0);
     }
-    s->slot[sel].frame++;
+    scene->slot[sel].frame++;
 }
 
 void opening_reset_mitsurugi_light(void)
@@ -72,88 +75,94 @@ void opening_reset_mitsurugi_light(void)
     g_opening_mitsurugi_light.key5_level = 0;
 }
 
-void opening_update_mitsurugi_light(int n)
+void opening_update_mitsurugi_light(int frame)
 {
-    StageLightKeys *d;
+    StageLightKeys *keys;
 
-    if (n > 159)
-        n = 159;
-    d = &g_opening_mitsurugi_light;
-    d->key0_saturation += 11;
-    d->key5_level = ((unsigned int)n * 4096 + 50) / 100;
-    stage_light_set(d);
+    if (frame > 159)
+        frame = 159;
+    keys = &g_opening_mitsurugi_light;
+    keys->key0_saturation += 11;
+    keys->key5_level = ((unsigned int)frame * 4096 + 50) / 100;
+    stage_light_set(keys);
     stage_light_update(g_stage_light_sets);
 }
 
 void opening_init_mitsurugi_scene(void)
 {
-    Task *t;
+    Task *task;
     SceneWork *w;
-    Fighter *p;
+    Fighter *fighter;
     SceneState *s = &g_opening_state;
 
     opening_mitsurugi_camera_init();
-    p = &g_fighters[SEL.fighter];
-    p->px = p->py = p->pz = 0.0f;
-    p->rx = p->ry = p->rz = 0.0f;
-    t = task_create(0, 1, opening_update_mitsurugi_scene, g_opening_mitsurugi_scene_task_name);
-    w = (SceneWork *)(t + 1);
-    t->wait = 355;
-    t->state = 2;
-    t->param = s->cur;
-    t->frames = 0;
+    fighter = &g_fighters[SEL.fighter];
+    fighter->px = fighter->py = fighter->pz = 0.0f;
+    fighter->rx = fighter->ry = fighter->rz = 0.0f;
+    task = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_update_mitsurugi_scene,
+                       g_opening_mitsurugi_scene_task_name);
+    w = (SceneWork *)(task + 1);
+    task->wait = SC_OPENING_SCENE_FRAMES;
+    task->state = SC_TASK_RUNS_FOR_TIME;
+    task->param = s->cur;
+    task->frames = 0;
     w->fighter = SEL.fighter;
     w->sel = s->cur;
     S32(w, 0x10) = 0;
     SEL.frame = 0;
     opening_claim_scene_side(w->sel);
-    fade_start(0, 0);
+    fade_start(SC_FADE_NONE, 0);
     opening_reset_mitsurugi_light();
     wind_clear();
 }
 
+/* Runs Mitsurugi's scene: he moves before rows of letters in random colours; cherry petals start to fall at frame
+ * 250, and the light goes down from frame 280. */
 void opening_update_mitsurugi_scene(void)
 {
-    SceneState *s;
-    Task *t;
-    CloseUpWork *w;
+    SceneState *state;
+    Task *task;
+    CloseUpWork *work;
     int frame;
-    Fighter *p;
+    Fighter *fighter;
     int i;
     int sel;
     SceneCam *cam;
-    char *q;
-    Task *n;
+    char *image;
+    Task *child;
     Task *k;
     int u;
     int y;
-    PetalWork *pw;
+    PetalWork *letters;
     Vec4 v;
 
-    s = &g_opening_state;
-    t = g_task_current;
-    w = (CloseUpWork *)g_task_current_work;
-    frame = s->slot[w->sel].frame;
-    p = &g_fighters[w->fighter];
-    sel = w->sel;
+    state = &g_opening_state;
+    task = g_task_current;
+    work = (CloseUpWork *)g_task_current_work;
+    frame = state->slot[work->sel].frame;
+    fighter = &g_fighters[work->fighter];
+    sel = work->sel;
     if (frame == 0) {
-        cam = &s->cam[3];
-        q = cam->image_data;
-        palette_load(q + 20, 256, 16, 0x18000);
+        cam = &state->cam[3];
+        image = cam->image_data;
+        palette_load(image + 20, 256, 16, SC_PALETTE_OPAQUE);
         if (0) /* SHC regalloc barrier */
-            debug_print_stub(0, t);
-        while (0) ; /* SHC regalloc barrier */
-        n = task_create(0, 1, opening_draw_mitsurugi_background_task, g_opening_mitsurugi_background_task_name);
+            debug_print_stub(0, task);
+        while (0)
+            ; /* SHC regalloc barrier */
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_draw_mitsurugi_background_task,
+                            g_opening_mitsurugi_background_task_name);
         if (0) /* SHC regalloc barrier */
-            n++;
+            child++;
         if (0) { /* SHC regalloc barrier */
             u = g_stage_light_sets[0];
             y = g_stage_light_sets[1];
         }
-        k = n;
-        pw = (PetalWork *)(n + 1);
+        k = child;
+        /* A random letter and colour for each place. */
+        letters = (PetalWork *)(child + 1);
         k->wait = 353;
-        k->state = 2;
+        k->state = SC_TASK_RUNS_FOR_TIME;
         i = 0;
         if (0) { /* SHC regalloc barrier */
             debug_print_stub(0, u, y);
@@ -162,44 +171,46 @@ void opening_update_mitsurugi_scene(void)
             k->state = 0;
         }
         for (; i < 64; i++) {
-            pw->a[i] = rand_lfsr() % 3;
-            pw->b[i] = rand() & 3;
+            letters->a[i] = rand_lfsr() % 3;
+            letters->b[i] = rand() & 3;
         }
-        n->param = s->cur;
-        n->frames = 0;
+        child->param = state->cur;
+        child->frames = 0;
         if (0) /* SHC regalloc barrier */
-            n++;
+            child++;
         v = g_opening_mitsurugi_wind;
         wind_init_from_vector(&v);
     }
     if (frame == 250) {
         v = g_opening_mitsurugi_petal_area;
-        stage_petals_create_in_area(s->tex[3], 16, 0, 100, &v, g_opening_mitsurugi_petal_spawn_triangle);
+        stage_petals_create_in_area(state->tex[3], 16, 0, 100, &v,
+                                    g_opening_mitsurugi_petal_spawn_triangle);
     }
-    if (t->param != s->cur)
-        task_destroy(t, 1);
+    /* The movie went on to another scene, or was stopped. */
+    if (task->param != state->cur)
+        task_destroy(task, SC_TASK_END_TREE);
     if (0) /* SHC regalloc barrier */
         debug_print_stub(0, frame);
-    model_set_weapon_color(p->side, 0.0f, 0.0f, 0.0f);
-    camera_play_track(p, frame);
-    t->frames++;
+    model_set_weapon_color(fighter->side, 0.0f, 0.0f, 0.0f);
+    camera_play_track(fighter, frame);
+    task->frames++;
     if (frame > 0) {
-        if (w->fighter == 0)
+        if (work->fighter == 0)
             opening_pose_fighter_1p(sel, frame, 0);
         else
             opening_pose_fighter_2p(sel, frame, 0);
-        p->active = 1;
+        fighter->active = 1;
     } else {
-        p->active = 0;
+        fighter->active = 0;
     }
-    s->slot[sel].frame++;
+    state->slot[sel].frame++;
     wind_update_steady();
-    p->wind = g_wind_vector;
+    fighter->wind = g_wind_vector;
     g_system_scene_brightness = 1.0f;
     if (frame > 280) {
-        opening_update_mitsurugi_light(w->depth);
-        w->depth += 3;
+        opening_update_mitsurugi_light(work->depth);
+        work->depth += 3;
     }
     if (frame == 350)
-        fade_start(6, 5);
+        fade_start(SC_FADE_TO_BLACK, 5);
 }

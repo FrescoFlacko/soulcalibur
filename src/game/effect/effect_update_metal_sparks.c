@@ -1,34 +1,53 @@
 /* @unit 8c0af880-8c0afc60 -round=zero -speed */
+/* Moves and draws the sparks of metal on metal. */
 #include <machine.h>
+#include "game/sc_ui_defs.h"
 
-typedef struct { float x, y, z, w; } Vec4;
+#define QACR0 (*(unsigned int *)0xFF000038)
+#define QACR1 (*(unsigned int *)0xFF00003C)
+#define STORE_QUEUE 0xE0000000 /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000 /* the bits kept in the write pointer */
 
-typedef struct { float x, y, z; int landed; } Speed;
+typedef struct {
+    float x, y, z, w;
+} Vec4;
+
+typedef struct {
+    float x, y, z;
+    int landed;
+} Speed;
 
 typedef struct Node {
     struct Node *prev;
     struct Node *next;
-    Speed speed;                    /* 0x08 */
-    Vec4 place[2];                  /* 0x18 */
+    Speed speed; /* 0x08 */
+    Vec4 place[2]; /* 0x18 */
 } Node;
 
-typedef struct { float m[4][4]; } Mtx;
+typedef struct {
+    float m[4][4];
+} Mtx;
 
 typedef struct {
     Node *free;
     Node *used;
     Node *tail;
     Node node[64];
-    void *owner;                    /* 0xE0C */
-    Mtx turn;                       /* 0xE10 */
-    Mtx place;                      /* 0xE50 */
-    int count;                      /* 0xE90 */
+    void *owner; /* 0xE0C */
+    Mtx turn; /* 0xE10 */
+    Mtx place; /* 0xE50 */
+    int count; /* 0xE90 */
     int active;
 } Trail;
 
-typedef struct { unsigned int color[2]; } Shade;
+typedef struct {
+    unsigned int color[2];
+} Shade;
 
-typedef struct { float x, y, unk_08, z; } Place;
+typedef struct {
+    float x, y, unk_08, z;
+} Place;
 
 extern int g_system_game_frame, g_system_paused, g_system_effects_alternate, g_system_tick_parity;
 extern Vec4 g_metal_spark_velocities[2][64];
@@ -38,12 +57,12 @@ extern Shade g_effect_hue_colors[];
 
 typedef struct {
     int unk_000[4];
-    float unk_010;                  /* 0x010 */
-    float unk_014, width, height;   /* 0x018 */
+    float unk_010; /* 0x010 */
+    float unk_014, width, height; /* 0x018 */
     char unk_020[0x54 - 0x20];
-    float view[4][4];               /* 0x054 */
+    float view[4][4]; /* 0x054 */
     char unk_094[0x6F4 - 0x94];
-    char *list;                     /* 0x6F4 */
+    char *list; /* 0x6F4 */
 } Graphics;
 
 extern Graphics g_render_state;
@@ -57,7 +76,7 @@ int effect_update_metal_sparks(Trail *list)
 {
     register Node *node;
     Node *spare;
-    Node **hold;                    /* keeps `spare` in memory */
+    Node **hold; /* keeps `spare` in memory */
     register Node *next;
     register Node *prev;
     register Node *other;
@@ -117,8 +136,8 @@ int effect_update_metal_sparks(Trail *list)
     math_mtx_mul(view, g_render_state.view, &list->place);
     ld_ext((float *)view);
     start = (unsigned int *)(g_render_state.list + 8);
-    *((unsigned int *)0xFF000038) = (*((unsigned int *)0xFF00003C) = *start >> 24);
-    quad = (void *)((*start & 0x3FFFFFF) | 0xE0000000);
+    QACR0 = (QACR1 = *start >> 24);
+    quad = (void *)((*start & QUEUE_OFFSET) | STORE_QUEUE);
     node = list->used;
     while (node) {
         place = &node->place[side];
@@ -153,7 +172,7 @@ int effect_update_metal_sparks(Trail *list)
                     continue;
                 } else {
                     speed->landed = 1;
-                    speed->y = -(speed->y * 1600.0f) / 4096.0f;
+                    speed->y = -(speed->y * 1600.0f) / SC_FIXED_ONE;
                     last->y = 0.0f;
                     place->y = 0.0f;
                 }
@@ -167,8 +186,8 @@ int effect_update_metal_sparks(Trail *list)
         node = node->next;
     }
     if (!g_system_effects_alternate || (((int *)list)[-2] & 1) == g_system_tick_parity) {
-        word = 0xFC000000;
-        *start = (word & *start) | ((unsigned int)quad & 0x3FFFFFF);
+        word = QUEUE_AREA;
+        *start = (word & *start) | ((unsigned int)quad & QUEUE_OFFSET);
     }
     if (!list->active && !list->count)
         return -1;

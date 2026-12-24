@@ -1,4 +1,10 @@
 /* @unit 8c0631c0-8c0639a0 @fill NOP -round=zero -speed */
+/* Plain shapes on the screen: boxes, gradients, outlines and lines. */
+#include "game/sc_ui_defs.h"
+
+#define STORE_QUEUE 0xE0000000          /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF          /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000           /* the bits kept in the write pointer */
 
 #define prefetch(p) _builtin_prefetch(p)
 #define QACR0 (*(unsigned *)0xff000038)
@@ -52,7 +58,7 @@ static float rsqrt2_asm(float x, float y)
 }
 
 #pragma inline_asm(copy32_asm)
-static void copy32_asm(void *src, void *dst)
+static void copy32_asm(void *source, void *dest)
 {
     FSCHG
     FMOV @R4+, DR0
@@ -74,181 +80,184 @@ float math_inverse_length_2d(float x, float y)
 
 void render_fill_box(Box *box, unsigned color, int list)
 {
-    register unsigned **tbl;
-    unsigned *sq;
-    unsigned cur;
-    Header *h;
-    Sprite *s;
+    register unsigned **table;
+    unsigned *write_place;
+    unsigned current;
+    Header *header;
+    Sprite *sprite;
     float x, y;
 
-    tbl = &g_vertex_buffer_desc;
-    sq = *tbl + list;
-    cur = *sq;
-    QACR0 = QACR1 = cur >> 24;
-    h = (Header *)((cur & 0x03ffffff) | 0xe0000000);
-    copy32_asm(&g_render_box_header, h);
-    h->color = color;
-    prefetch(h);
+    table = &g_vertex_buffer_desc;
+    write_place = *table + list;
+    current = *write_place;
+    QACR0 = QACR1 = current >> 24;
+    header = (Header *)((current & QUEUE_OFFSET) | STORE_QUEUE);
+    copy32_asm(&g_render_box_header, header);
+    header->color = color;
+    prefetch(header);
 
-    s = (Sprite *)(h + 1);
-    s->z0 = s->z1 = s->z2 = box->z;
+    sprite = (Sprite *)(header + 1);
+    sprite->z0 = sprite->z1 = sprite->z2 = box->z;
     x = box->x;
-    s->x0 = s->x3 = x;
-    s->x1 = s->x2 = x + box->w;
+    sprite->x0 = sprite->x3 = x;
+    sprite->x1 = sprite->x2 = x + box->w;
     y = box->y;
-    s->y0 = s->y1 = y;
-    s->y2 = s->y3 = y + box->h;
-    s->pcw = 0xf0000000;
-    prefetch(s);
-    prefetch((char *)s + 32);
-    *sq = cur + 96;
+    sprite->y0 = sprite->y1 = y;
+    sprite->y2 = sprite->y3 = y + box->h;
+    sprite->pcw = SC_TA_VERTEX_END;
+    prefetch(sprite);
+    prefetch((char *)sprite + SC_CACHE_LINE);
+    *write_place = current + 96;
 }
 
+/* Draws a box with a colour at each corner. mode is the polygon list (0 opaque, 2 translucent), with a clipping
+ * mode in its upper half; blend is the pair of blend factors, 0 for the usual one of the list. */
 void render_gradient_box(Box *box, unsigned *colors, unsigned mode, unsigned blend)
 {
-    unsigned gouraud;
-    unsigned *sq;
-    Header *h;
-    Vertex *v0;
-    float x0, y0, x1, y1;
+    unsigned clip;
+    unsigned *list;
+    Header *header;
+    Vertex *vertex;
+    float x0, y0, right, bottom;
 
-    gouraud = mode >> 16;
-    if (gouraud != 0) {
-        if (gouraud == 1) {
-            gouraud = 0x00020000;
+    clip = mode >> 16;
+    if (clip != 0) {
+        if (clip == 1) {
+            clip = 0x00020000;
         } else {
-            gouraud = 0x00030000;
+            clip = 0x00030000;
         }
         mode &= 7;
     }
     if (blend == 0) {
         if (mode == 0) {
-            blend = 0x20000000;
+            blend = SC_BLEND_OPAQUE;
         } else {
-            blend = 0x94000000;
+            blend = SC_BLEND_ALPHA;
         }
     }
 
-    sq = g_vertex_buffer_desc + mode;
-    QACR0 = QACR1 = *sq >> 24;
-    h = (Header *)((*sq & 0x03ffffff) | 0xe0000000);
-    h->pcw = gouraud | 0x80880002;
-    h->isp = 0xc8800000;
-    h->tsp = blend | 0x009020c0;
-    h->tcw = 0;
-    prefetch(h);
+    list = g_vertex_buffer_desc + mode;
+    QACR0 = QACR1 = *list >> 24;
+    /* The header, written through the store queue. */
+    header = (Header *)((*list & QUEUE_OFFSET) | STORE_QUEUE);
+    header->pcw = clip | 0x80880002;
+    header->isp = 0xc8800000;
+    header->tsp = blend | 0x009020c0;
+    header->tcw = 0;
+    prefetch(header);
 
     x0 = box->x;
     y0 = box->y;
-    x1 = x0 + box->w;
-    y1 = y0 + box->h;
+    right = x0 + box->w;
+    bottom = y0 + box->h;
     if (0) box->y = y0; /* SHC regalloc barrier */
-    h++;
-    v0 = (Vertex *)h;
-    v0[0].pcw = v0[1].pcw = 0xe0000000;
-    v0[0].z = v0[1].z = box->z;
+    header++;
+    vertex = (Vertex *)header;
+    vertex[0].pcw = vertex[1].pcw = SC_TA_VERTEX;
+    vertex[0].z = vertex[1].z = box->z;
 
-    v0->x = x0;
-    v0->y = y0;
-    v0->color = *colors++;
-    prefetch(v0);
-    v0++;
+    vertex->x = x0;
+    vertex->y = y0;
+    vertex->color = *colors++;
+    prefetch(vertex);
+    vertex++;
 
-    v0->x = x1;
-    v0->y = y0;
-    v0->color = *colors++;
-    prefetch(v0);
-    v0++;
+    vertex->x = right;
+    vertex->y = y0;
+    vertex->color = *colors++;
+    prefetch(vertex);
+    vertex++;
 
-    v0->x = x0;
-    v0->y = y1;
-    v0->color = *colors++;
-    prefetch(v0);
-    v0++;
+    vertex->x = x0;
+    vertex->y = bottom;
+    vertex->color = *colors++;
+    prefetch(vertex);
+    vertex++;
 
-    v0->pcw = 0xf0000000;
-    v0->x = x1;
-    v0->y = y1;
-    v0->color = *colors;
-    prefetch(v0);
-    v0++;
+    vertex->pcw = SC_TA_VERTEX_END;
+    vertex->x = right;
+    vertex->y = bottom;
+    vertex->color = *colors;
+    prefetch(vertex);
+    vertex++;
 
     {
-        register unsigned mask = 0xfc000000;
-        *sq = (*sq & mask) | ((unsigned)v0 & 0x03ffffff);
+        register unsigned mask = QUEUE_AREA;
+        *list = (*list & mask) | ((unsigned)vertex & QUEUE_OFFSET);
     }
 }
 
-void render_line(register Vec3 *p0, Vec3 *p1, unsigned color, int list)
+void render_line(register Vec3 *start, Vec3 *end, unsigned color, int list)
 {
-    unsigned **tbl;
-    register unsigned *sq;
-    register unsigned cur;
-    register Header *h;
-    register Sprite *s;
+    unsigned **table;
+    register unsigned *write_place;
+    register unsigned current;
+    register Header *header;
+    register Sprite *sprite;
     float dx, dy, inv;
     float x, y;
 
-    tbl = &g_vertex_buffer_desc;
-    sq = *tbl + list;
-    cur = *sq;
-    QACR0 = QACR1 = cur >> 24;
-    h = (Header *)((cur & 0x03ffffff) | 0xe0000000);
-    copy32_asm(&g_render_box_header, h);
-    h->color = color;
-    prefetch(h);
+    table = &g_vertex_buffer_desc;
+    write_place = *table + list;
+    current = *write_place;
+    QACR0 = QACR1 = current >> 24;
+    header = (Header *)((current & QUEUE_OFFSET) | STORE_QUEUE);
+    copy32_asm(&g_render_box_header, header);
+    header->color = color;
+    prefetch(header);
 
-    s = (Sprite *)(h + 1);
-    s->z0 = s->z1 = s->z2 = p0->z;
-    dy = p1->x - p0->x;
-    dx = p0->y - p1->y;
+    sprite = (Sprite *)(header + 1);
+    sprite->z0 = sprite->z1 = sprite->z2 = start->z;
+    dy = end->x - start->x;
+    dx = start->y - end->y;
     inv = rsqrt2_asm(dx, dy);
     dx *= inv;
     dy = dy * inv;
 
-    y = p0->y;
-    x = p0->x;
-    s->x0 = x - dx;
-    s->y0 = y - dy;
-    s->x3 = dx + x;
-    s->y3 = dy + y;
+    y = start->y;
+    x = start->x;
+    sprite->x0 = x - dx;
+    sprite->y0 = y - dy;
+    sprite->x3 = dx + x;
+    sprite->y3 = dy + y;
 
-    x = p1->x;
-    y = p1->y;
-    s->x1 = x - dx;
-    s->y1 = y - dy;
-    s->x2 = dx + x;
-    s->y2 = dy + y;
+    x = end->x;
+    y = end->y;
+    sprite->x1 = x - dx;
+    sprite->y1 = y - dy;
+    sprite->x2 = dx + x;
+    sprite->y2 = dy + y;
 
-    s->pcw = 0xf0000000;
-    prefetch(s);
-    prefetch((char *)s + 32);
-    *sq = cur + 96;
+    sprite->pcw = SC_TA_VERTEX_END;
+    prefetch(sprite);
+    prefetch((char *)sprite + SC_CACHE_LINE);
+    *write_place = current + 96;
 }
 
-void render_line_wide(Vec3 *p0, Vec3 *p1, unsigned color, int list, register int width)
+void render_line_wide(Vec3 *start, Vec3 *end, unsigned color, int list, register int width)
 {
-    unsigned **tbl;
-    register unsigned *sq;
-    register unsigned cur;
-    register Header *h;
-    register Sprite *s;
+    unsigned **table;
+    register unsigned *write_place;
+    register unsigned current;
+    register Header *header;
+    register Sprite *sprite;
     float dx, dy, inv;
     float x, y;
 
-    tbl = &g_vertex_buffer_desc;
-    sq = *tbl + list;
-    cur = *sq;
-    QACR0 = QACR1 = cur >> 24;
-    h = (Header *)((cur & 0x03ffffff) | 0xe0000000);
-    copy32_asm(&g_render_box_header, h);
-    h->color = color;
-    prefetch(h);
+    table = &g_vertex_buffer_desc;
+    write_place = *table + list;
+    current = *write_place;
+    QACR0 = QACR1 = current >> 24;
+    header = (Header *)((current & QUEUE_OFFSET) | STORE_QUEUE);
+    copy32_asm(&g_render_box_header, header);
+    header->color = color;
+    prefetch(header);
 
-    s = (Sprite *)(h + 1);
-    s->z0 = s->z1 = s->z2 = p0->z;
-    dy = p1->x - p0->x;
-    dx = p0->y - p1->y;
+    sprite = (Sprite *)(header + 1);
+    sprite->z0 = sprite->z1 = sprite->z2 = start->z;
+    dy = end->x - start->x;
+    dx = start->y - end->y;
     if (width > 1) {
         width = width >> 1;
     } else {
@@ -258,84 +267,86 @@ void render_line_wide(Vec3 *p0, Vec3 *p1, unsigned color, int list, register int
     dx *= inv;
     dy = dy * inv;
 
-    y = p0->y;
-    x = p0->x;
-    if (0) s->x0 = x; /* SHC regalloc barrier */
-    s->x0 = x - dx;
-    s->y0 = y - dy;
-    s->x3 = dx + x;
-    s->y3 = dy + y;
+    y = start->y;
+    x = start->x;
+    if (0) sprite->x0 = x; /* SHC regalloc barrier */
+    sprite->x0 = x - dx;
+    sprite->y0 = y - dy;
+    sprite->x3 = dx + x;
+    sprite->y3 = dy + y;
 
-    x = p1->x;
-    y = p1->y;
-    s->x1 = x - dx;
-    s->y1 = y - dy;
-    s->x2 = dx + x;
-    s->y2 = dy + y;
-    if (0) s->x2 = p0->x; /* SHC regalloc barrier */
+    x = end->x;
+    y = end->y;
+    sprite->x1 = x - dx;
+    sprite->y1 = y - dy;
+    sprite->x2 = dx + x;
+    sprite->y2 = dy + y;
+    if (0) sprite->x2 = start->x; /* SHC regalloc barrier */
 
-    s->pcw = 0xf0000000;
-    prefetch(s);
-    prefetch((char *)s + 32);
-    *sq = cur + 96;
+    sprite->pcw = SC_TA_VERTEX_END;
+    prefetch(sprite);
+    prefetch((char *)sprite + SC_CACHE_LINE);
+    *write_place = current + 96;
 }
 
 void render_box_outline(Box *box, unsigned color, int list)
 {
-    Box tmp;
+    Box edge;
 
-    tmp.x = box->x;
-    tmp.y = box->y;
-    tmp.z = box->z;
-    tmp.w = box->w;
-    tmp.h = 1.0f;
-    render_fill_box(&tmp, color, list);
+    edge.x = box->x;
+    edge.y = box->y;
+    edge.z = box->z;
+    edge.w = box->w;
+    edge.h = 1.0f;
+    render_fill_box(&edge, color, list);
 
-    tmp.y = box->y + box->h - 1.0f;
-    render_fill_box(&tmp, color, list);
+    edge.y = box->y + box->h - 1.0f;
+    render_fill_box(&edge, color, list);
 
-    tmp.y = box->y;
-    tmp.w = 1.0f;
-    tmp.h = box->h;
-    render_fill_box(&tmp, color, list);
+    edge.y = box->y;
+    edge.w = 1.0f;
+    edge.h = box->h;
+    render_fill_box(&edge, color, list);
 
-    tmp.x += box->w - 1.0f;
-    render_fill_box(&tmp, color, list);
+    edge.x += box->w - 1.0f;
+    render_fill_box(&edge, color, list);
 }
 
-unsigned render_submit_packet(unsigned **table, void *src, int list, unsigned size)
+unsigned render_submit_packet(unsigned **table, void *source, int list, unsigned size)
 {
-    unsigned *sq;
-    unsigned cur;
-    unsigned char *dst;
-    int is64;
+    unsigned *write_place;
+    unsigned current;
+    unsigned char *dest;
+    int two_blocks;
 
-    sq = *table + list;
-    cur = *sq;
-    QACR0 = QACR1 = cur >> 24;
-    dst = (unsigned char *)((cur & 0x03ffffff) | 0xe0000000);
-    copy32_asm(src, dst);
-    is64 = size & 64;
-    if (is64) {
-        copy32_asm((unsigned char *)src + 32, dst + 32);
+    write_place = *table + list;
+    current = *write_place;
+    QACR0 = QACR1 = current >> 24;
+    dest = (unsigned char *)((current & QUEUE_OFFSET) | STORE_QUEUE);
+    copy32_asm(source, dest);
+    two_blocks = size & 64;
+    if (two_blocks) {
+        copy32_asm((unsigned char *)source + 32, dest + 32);
     }
-    prefetch(dst);
-    if (is64) {
-        prefetch(dst + 32);
+    prefetch(dest);
+    if (two_blocks) {
+        prefetch(dest + SC_CACHE_LINE);
     }
-    return cur + size;
+    return current + size;
 }
 
-void render_line_gradient(Vec3 *p0, Vec3 *p1, unsigned color0, unsigned color1, unsigned blend, int width)
+/* Draws a line of the given width from p0 to p1, as a thin quad that blends from color0 to color1. It is opaque if
+ * both colours are. A negative width, -1 - width, uses the depth of both ends instead of only the first. */
+void render_line_gradient(Vec3 *from, Vec3 *to, unsigned color0, unsigned color1, unsigned blend, int width)
 {
     int z_mode;
     int list;
-    unsigned *sq;
-    Header *h;
-    Vertex *v0;
-    float dx, dy, inv;
-    register float scale;
-    float x0, y0, x1, y1;
+    unsigned *buffer;
+    Header *header;
+    Vertex *vertex;
+    float across_x, across_y, length_scale;
+    register float half_width;
+    float start_x, start_y, end_x, end_y;
 
     z_mode = 0;
     if (width < 0) {
@@ -344,81 +355,82 @@ void render_line_gradient(Vec3 *p0, Vec3 *p1, unsigned color0, unsigned color1, 
     }
     if ((color0 >> 24) == 0xff && (color1 >> 24) == 0xff) {
         list = 0;
-        blend = 0x20000000;
+        blend = SC_BLEND_OPAQUE;
     } else {
         list = 2;
         if (blend == 0) {
-            blend = 0x94000000;
+            blend = SC_BLEND_ALPHA;
         }
     }
 
-    sq = g_vertex_buffer_desc + list;
-    QACR0 = QACR1 = *sq >> 24;
-    h = (Header *)((*sq & 0x03ffffff) | 0xe0000000);
-    h->pcw = 0x80840002;
-    h->isp = 0xc8000000;
-    h->tsp = blend | 0x0091a0c0;
-    h->tcw = 0;
-    prefetch(h);
+    buffer = g_vertex_buffer_desc + list;
+    QACR0 = QACR1 = *buffer >> 24;
+    header = (Header *)((*buffer & QUEUE_OFFSET) | STORE_QUEUE);
+    header->pcw = 0x80840002;
+    header->isp = SC_ISP_DEPTH_GEQUAL;
+    header->tsp = blend | 0x0091a0c0;
+    header->tcw = 0;
+    prefetch(header);
 
-    h++;
-    v0 = (Vertex *)h;
-    v0[0].pcw = v0[1].pcw = 0xe0000000;
-    v0[0].color = color0;
-    v0[1].color = color1;
+    header++;
+    vertex = (Vertex *)header;
+    vertex[0].pcw = vertex[1].pcw = SC_TA_VERTEX;
+    vertex[0].color = color0;
+    vertex[1].color = color1;
     if (z_mode) {
-        v0[0].z = p0->z;
-        v0[1].z = p1->z;
+        vertex[0].z = from->z;
+        vertex[1].z = to->z;
     } else {
-        v0[0].z = v0[1].z = p0->z;
+        vertex[0].z = vertex[1].z = from->z;
     }
 
-    dy = p1->x - p0->x;
-    dx = p0->y - p1->y;
+    /* Half the width, at a right angle to the line. */
+    across_y = to->x - from->x;
+    across_x = from->y - to->y;
     if (width > 1) {
         width >>= 1;
-        scale = (float)width;
+        half_width = (float)width;
     } else if (width == 1) {
-        scale = 1.0f;
+        half_width = 1.0f;
     } else {
-        scale = 0.5f;
+        half_width = 0.5f;
     }
 
-    inv = rsqrt2_asm(dx, dy) * scale;
-    dx *= inv;
-    dy = dy * inv;
+    length_scale = rsqrt2_asm(across_x, across_y) * half_width;
+    across_x *= length_scale;
+    across_y = across_y * length_scale;
 
-    y0 = p0->y;
-    x0 = p0->x;
-    v0->x = x0 - dx;
-    v0->y = y0 - dy;
-    prefetch(v0);
-    v0++;
+    start_y = from->y;
+    start_x = from->x;
+    vertex->x = start_x - across_x;
+    vertex->y = start_y - across_y;
+    prefetch(vertex);
+    vertex++;
 
-    x1 = p1->x;
-    y1 = p1->y;
-    v0->x = x1 - dx;
-    v0->y = y1 - dy;
-    prefetch(v0);
-    v0++;
+    end_x = to->x;
+    end_y = to->y;
+    vertex->x = end_x - across_x;
+    vertex->y = end_y - across_y;
+    prefetch(vertex);
+    vertex++;
 
-    v0->x = dx + x0;
-    v0->y = dy + y0;
-    prefetch(v0);
-    v0++;
+    vertex->x = across_x + start_x;
+    vertex->y = across_y + start_y;
+    prefetch(vertex);
+    vertex++;
 
-    v0->pcw = 0xf0000000;
-    v0->x = dx + x1;
-    v0->y = dy + y1;
-    prefetch(v0);
-    v0++;
+    vertex->pcw = SC_TA_VERTEX_END;
+    vertex->x = across_x + end_x;
+    vertex->y = across_y + end_y;
+    prefetch(vertex);
+    vertex++;
     if (0) { /* SHC regalloc barrier */
-        v0->x = p0->x + x0 + y0;
-        v0->color = width;
+        vertex->x = from->x + start_x + start_y;
+        vertex->color = width;
     }
 
     {
-        register unsigned mask = 0xfc000000;
-        *sq = (*sq & mask) | ((unsigned)v0 & 0x03ffffff);
+        register unsigned mask = QUEUE_AREA;
+        *buffer = (*buffer & mask) | ((unsigned)vertex & QUEUE_OFFSET);
     }
 }

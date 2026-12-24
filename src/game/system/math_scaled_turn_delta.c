@@ -1,4 +1,5 @@
 /* @unit 8c0cccc0-8c0ccd80 -round=zero -speed */
+/* Difference of two angles, and a time split into minutes, seconds and hundredths. */
 #include "game/raw_access.h"
 
 typedef struct {
@@ -9,38 +10,40 @@ typedef struct {
     short unk_0A;
 } SplitTime;
 
-float math_scaled_turn_delta(float a, float b, float c)
+float math_scaled_turn_delta(float from, float to, float scale)
 {
-    int n;
-    float d, e;
+    int whole;
+    float unused1, unused2;
 
-    a = fabs(a);
-    b = fabs(b);
-    n = (int)(b - a);
-    if ((float)n >= 0.5f) {
-        n -= 1.0f;
-    } else if ((float)n <= -0.5f) {
-        n += 1.0f;
+    from = fabs(from);
+    to = fabs(to);
+    whole = (int)(to - from);
+    if ((float)whole >= 0.5f) {
+        whole -= 1.0f;
+    } else if ((float)whole <= -0.5f) {
+        whole += 1.0f;
     }
-    return (float)n * c;
+    return (float)whole * scale;
 }
 
-void math_split_time(SplitTime *t, int val)
+void math_split_time(SplitTime *split_time, int ticks)
 {
-    struct { int v; } cs;
-    int p;
+    struct {
+        int v;
+    } left;
+    int hundredths;
     int sec;
-    int a;
-    int b;
+    int rest;
+    int part;
 
-    p = val / 4096;
-    t->min = p / 6000;
-    cs.v = p = p - p / 6000 * 6000;
-    sec = p / 100;
-    t->sec = sec;
-    a = cs.v;
-    b = a - sec * 100;
-    t->cs = b;
-    t->raw = val;
-    t->unk_0A = 0;
+    hundredths = ticks / 4096;
+    split_time->min = hundredths / 6000;
+    left.v = hundredths = hundredths - hundredths / 6000 * 6000;
+    sec = hundredths / 100;
+    split_time->sec = sec;
+    rest = left.v;
+    part = rest - sec * 100;
+    split_time->cs = part;
+    split_time->raw = ticks;
+    split_time->unk_0A = 0;
 }

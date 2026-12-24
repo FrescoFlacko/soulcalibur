@@ -22,8 +22,8 @@ typedef struct {
     Uint8 normally;
 } KDS_LCDINFO;
 extern const KDS_DEVICEINFO *kdGetDeviceInfo(Sint32 device);
-extern Sint32 kdSetBlockWrite(Sint32 device, Sint32 func, Sint32 pt, Sint32 phase,
-                       Sint32 block, const void *src, Sint32 size);
+extern Sint32 kdSetBlockWrite(Sint32 device, Sint32 func, Sint32 pt, Sint32 phase, Sint32 block,
+                              const void *src, Sint32 size);
 extern Sint32 kdDevGetLCDInfo(KDS_LCDINFO *sinfo, const KDS_DEVICEINFO *info);
 extern const Uint8 pdgLcdNo[24];
 extern void pdVmsLcdBltAsm(void *dst, const void *src);

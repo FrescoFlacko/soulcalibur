@@ -135,7 +135,8 @@ typedef struct {
     Sint32 pad18[2];
 } SD_BANK;
 
-extern Sint32 sdMemBlkCreate(), sdMemBlkDestroy(), sdSndMemAllocateBank(), sdMemBlkSetPrm(), sdBankDownload();
+extern Sint32 sdMemBlkCreate(), sdMemBlkDestroy(), sdSndMemAllocateBank(), sdMemBlkSetPrm(),
+    sdBankDownload();
 
 Sint32 sdMultiUnitDownload(SD_MEMBLK *unit)
 {

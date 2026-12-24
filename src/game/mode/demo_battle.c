@@ -1,4 +1,5 @@
 /* @unit 8c036ba0-8c036c20 -round=zero -speed */
+/* Starts and runs the attract fight. */
 #include "game/fighter.h"
 
 extern System g_system;

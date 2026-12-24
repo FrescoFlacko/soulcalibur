@@ -1,5 +1,7 @@
 /* @unit 8c0a8a80-8c0a8ba0 -round=zero -speed */
+/* Copies a sound stream. */
 #include "game/stream.h"
+#include "game/sc_ui_defs.h"
 
 extern void sdMemBlkCreate(void *block);
 
@@ -10,7 +12,7 @@ Stream *stream_duplicate(Stream *source)
     Stream *copy;
 
     for (i = 0; i < STREAMS; i++)
-        if (g_streams[i].state == 0)
+        if (g_streams[i].state == SC_STREAM_FREE)
             break;
     if (i == STREAMS)
         return 0;
@@ -37,6 +39,6 @@ Stream *stream_duplicate(Stream *source)
     copy->rate = source->rate;
     copy->pitch = source->pitch;
     copy->bits = source->bits;
-    copy->state = 1;
+    copy->state = SC_STREAM_ALLOCATED;
     return copy;
 }

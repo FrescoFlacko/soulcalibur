@@ -1,4 +1,5 @@
 /* @unit 8c0f6e40-8c0f7060 -round=zero -speed */
+/* Results: the bouts of a team battle, in order, from the wins of both teams. */
 typedef struct {
     int mode;
     int count;
@@ -24,65 +25,78 @@ typedef struct {
 extern ResultsWork *g_results_work;
 extern TeamWork g_battle_mode_work;
 
-void results_build_team_bouts(void) {
-    int idx[2];
+/* Works out the bouts of a team battle in order from who beat whom, for the results screen.
+ *
+ * members[] is the member of each team who fights next and beaten_by[] the opponent each member lost to. If both lost
+ * to each other the bout was a draw and both teams send the next member; otherwise the loser's team does. The
+ * battle ends when a team has no member left. ratio is the second side's share of all damage, or -1 if there was
+ * none. */
+void results_build_team_bouts(void)
+{
+    int members[2];
     int i;
-    int next[2];
-    int num[2];
-    int n = 0;
-    num[0] = g_battle_mode_work.count[0];
-    num[1] = g_battle_mode_work.count[1];
-    idx[0] = 0;
-    idx[1] = n;
+    int lost_to[2];
+    int team_size[2];
+    int bout = 0;
+    team_size[0] = g_battle_mode_work.count[0];
+    team_size[1] = g_battle_mode_work.count[1];
+    members[0] = 0;
+    members[1] = bout;
     for (;;) {
-        if (0) /* SHC regalloc barrier */ g_results_work->ratio = g_battle_mode_work.damage[1] / (g_battle_mode_work.damage[0] + (*(g_battle_mode_work.damage + 1)));
-        next[0] = g_battle_mode_work.beaten_by[0][idx[0]];
-        next[1] = g_battle_mode_work.beaten_by[1][idx[1]];
-        if ((next[0] == idx[1]) && (next[1] == idx[0])) {
-            g_results_work->winner[n] = -1;
-            g_results_work->picks[n][0] = idx[0];
-            g_results_work->picks[n][1] = idx[1];
-            idx[0]++;
-            ++idx[1];
-            ++n;
-        }
-        else
-        {
+        if (0) /* SHC regalloc barrier */
+            g_results_work->ratio =
+                g_battle_mode_work.damage[1] /
+                (g_battle_mode_work.damage[0] + (*(g_battle_mode_work.damage + 1)));
+        lost_to[0] = g_battle_mode_work.beaten_by[0][members[0]];
+        lost_to[1] = g_battle_mode_work.beaten_by[1][members[1]];
+        if ((lost_to[0] == members[1]) && (lost_to[1] == members[0])) {
+            g_results_work->winner[bout] = -1;
+            g_results_work->picks[bout][0] = members[0];
+            g_results_work->picks[bout][1] = members[1];
+            members[0]++;
+            ++members[1];
+            ++bout;
+        } else {
             for (i = 0; i < 2;) {
-                int k;
-                k = 1 - i;
-                if (next[k] == idx[i]) {
-        if (0) /* SHC regalloc barrier */ i = 0;
-                    g_results_work->winner[n] = i;
-                    g_results_work->picks[n][0] = idx[0];
-                    g_results_work->picks[n][1] = idx[1];
-                    ++n;
+                int other;
+                other = 1 - i;
+                if (lost_to[other] == members[i]) {
+                    if (0) /* SHC regalloc barrier */
+                        i = 0;
+                    g_results_work->winner[bout] = i;
+                    g_results_work->picks[bout][0] = members[0];
+                    g_results_work->picks[bout][1] = members[1];
+                    ++bout;
                     i = 2;
-                    idx[k]++;
+                    members[other]++;
                 }
                 i++;
             }
         }
-        if ((idx[0] >= num[0]) && (idx[1] >= num[1])) {
+        if ((members[0] >= team_size[0]) && (members[1] >= team_size[1])) {
             g_results_work->result = -1;
             break;
         }
-        if (idx[0] >= num[0]) {
+        if (members[0] >= team_size[0]) {
             g_results_work->result = 1;
             break;
         }
-        if (0) /* SHC regalloc barrier */ i++;
-        if (idx[1] >= num[1]) {
+        if (0) /* SHC regalloc barrier */
+            i++;
+        if (members[1] >= team_size[1]) {
             g_results_work->result = 0;
             break;
         }
     }
-        if (0) /* SHC regalloc barrier */ num[0] = g_battle_mode_work.count[0];
-    g_results_work->count = n;
-        if (0) /* SHC regalloc barrier */ g_results_work->result = -1;
+    if (0) /* SHC regalloc barrier */
+        team_size[0] = g_battle_mode_work.count[0];
+    g_results_work->count = bout;
+    if (0) /* SHC regalloc barrier */
+        g_results_work->result = -1;
     g_results_work->cur = 0;
     if ((g_battle_mode_work.damage[0] + g_battle_mode_work.damage[1]) == 0.0f)
         g_results_work->ratio = -1.0f;
     else
-        g_results_work->ratio = g_battle_mode_work.damage[1] / (g_battle_mode_work.damage[0] + (*(g_battle_mode_work.damage + 1)));
+        g_results_work->ratio = g_battle_mode_work.damage[1] /
+                                (g_battle_mode_work.damage[0] + (*(g_battle_mode_work.damage + 1)));
 }

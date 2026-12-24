@@ -1,5 +1,7 @@
 /* @unit 8c0d41c0-8c0d4540 -round=zero -speed */
+/* Opening: runs Taki's scene, frame by frame: camera, poses and what appears around them. */
 #include "game/opening_scene.h"
+#include "game/sc_ui_defs.h"
 
 typedef struct {
     char pad_000[0x16C];
@@ -18,86 +20,92 @@ extern void stage_petals_create_in_area(int tex, int a, int b, int c, Vec4 *v, v
 extern void wind_update_steady(void);
 extern int opening_setup_human_step(int fighter);
 
+/* Runs Taki's scene: from frame 30 to 300 a second fighter stands behind her, half transparent. */
 void opening_update_taki_scene(void)
 {
-    SceneState *s = &g_opening_state;
-    Task *t = g_task_current;
-    SceneWork *w = g_task_current_work;
-    int frame = s->slot[w->sel].frame;
-    int sel = w->sel;
-    Fighter *p = &g_fighters[w->fighter];
-    Fighter *o = p->opponent;
-    Task *n;
-    int time = t->frames;
+    SceneState *state = &g_opening_state;
+    Task *task = g_task_current;
+    SceneWork *work = g_task_current_work;
+    int frame = state->slot[work->sel].frame;
+    int sel = work->sel;
+    Fighter *fighter = &g_fighters[work->fighter];
+    Fighter *ghost = fighter->opponent;
+    Task *child;
+    int time = task->frames;
     SceneCam *cam;
-    char *q;
+    char *image;
     Vec4 color;
-    int step = w->step;
+    int step = work->step;
 
     if (frame == 0) {
         camera_start_track(16);
-        cam = &s->cam[0];
-        q = cam->image_data;
-        palette_load(q + 20, 256, 256, 0x18000);
-        cam = &s->cam[4];
-        q = cam->image_data;
-        palette_load(q + 20, 496, 16, 0x18000);
+        cam = &state->cam[0];
+        image = cam->image_data;
+        palette_load(image + 20, 256, 256, SC_PALETTE_OPAQUE);
+        cam = &state->cam[4];
+        image = cam->image_data;
+        palette_load(image + 20, 496, 16, SC_PALETTE_OPAQUE);
         color = g_opening_taki_wind;
         wind_init_from_vector(&color);
-        n = task_create(0, 1, opening_draw_taki_background_task, g_opening_taki_background_task_name);
-        n->wait = 352;
-        n->state = 2;
-        n->param = 0;
-        n->frames = 0;
+        child = task_create(SC_TASK_KIND_NO_DRAW, 1, opening_draw_taki_background_task,
+                            g_opening_taki_background_task_name);
+        child->wait = 352;
+        child->state = SC_TASK_RUNS_FOR_TIME;
+        child->param = 0;
+        child->frames = 0;
     }
     if (frame == 10) {
         color = g_opening_taki_petal_area;
-        stage_petals_create_in_area(s->tex[4], 31, 0, 4, &color, g_opening_taki_petal_spawn_triangle);
+        stage_petals_create_in_area(state->tex[4], 31, 0, 4, &color,
+                                    g_opening_taki_petal_spawn_triangle);
     }
     wind_update_steady();
-    p->wind = g_wind_vector;
-    if (frame >= 4 && w->step == 0) {
-        s->setup_current_slot = 1;
-        if (opening_setup_human_step(o->side) == 0) {
-            s->setup_current_slot = 0;
-            w->step = 1;
-            o->px = 0.0f;
-            o->py = 0.0f;
-            o->pz = 0.0f;
-            o->rx = 0.0f;
-            o->ry = 0.0f;
-            o->rz = 0.0f;
+    fighter->wind = g_wind_vector;
+    /* Load the second fighter, one step per frame. */
+    if (frame >= 4 && work->step == 0) {
+        state->setup_current_slot = 1;
+        if (opening_setup_human_step(ghost->side) == 0) {
+            state->setup_current_slot = 0;
+            work->step = 1;
+            ghost->px = 0.0f;
+            ghost->py = 0.0f;
+            ghost->pz = 0.0f;
+            ghost->rx = 0.0f;
+            ghost->ry = 0.0f;
+            ghost->rz = 0.0f;
         }
     }
-    if (t->param != s->cur)
-        task_destroy(t, 1);
-    if (s->stop_requested) {
-        s->stop_requested = 0;
-        task_destroy(t, 1);
+    /* The movie went on to another scene, or was stopped. */
+    if (task->param != state->cur)
+        task_destroy(task, SC_TASK_END_TREE);
+    if (state->stop_requested) {
+        state->stop_requested = 0;
+        task_destroy(task, SC_TASK_END_TREE);
     }
-    t->frames++;
+    task->frames++;
+    /* The two poses. */
     if (frame > 30 && frame < 300) {
-        o->active = 1;
-        g_system.fighter_alpha[o->side] = 128;
-        opening_pose_fighter(o, 95, 6, frame + 1, 0);
+        ghost->active = 1;
+        g_system.fighter_alpha[ghost->side] = 128;
+        opening_pose_fighter(ghost, 95, 6, frame + 1, 0);
     } else {
-        o->active = 0;
-        g_system.fighter_alpha[o->side] = 255;
-        s->side_in_use[o->side].in_use = 0;
-        s->weapon_in_use[o->side].in_use = 0;
+        ghost->active = 0;
+        g_system.fighter_alpha[ghost->side] = 255;
+        state->side_in_use[ghost->side].in_use = 0;
+        state->weapon_in_use[ghost->side].in_use = 0;
     }
     if (frame == 300) {
-        s->side_in_use[o->side].in_use = 0;
-        s->weapon_in_use[o->side].in_use = 0;
-        o->active = 0;
+        state->side_in_use[ghost->side].in_use = 0;
+        state->weapon_in_use[ghost->side].in_use = 0;
+        ghost->active = 0;
     }
-    s->motion_1p_stopped = 0;
+    state->motion_1p_stopped = 0;
     if (frame > 4) {
-        p->active = 1;
-        opening_pose_fighter(p, 21, 6, frame + 1, 0);
+        fighter->active = 1;
+        opening_pose_fighter(fighter, 21, 6, frame + 1, 0);
     }
-    camera_play_track(p, TASK_FRAMES(t));
-    s->slot[sel].frame++;
+    camera_play_track(fighter, TASK_FRAMES(task));
+    state->slot[sel].frame++;
     if (frame == 345)
-        fade_start(6, 10);
+        fade_start(SC_FADE_TO_BLACK, 10);
 }

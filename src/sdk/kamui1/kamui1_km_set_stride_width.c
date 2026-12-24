@@ -73,9 +73,9 @@ U32 kmtex_calc_small_vq_size(KmSurface *surface);
 #define DMA_QUEUE_FULL 256
 #define MIPMAP16_START 4
 #define IS_SMALL_VQ(s) (((s)->type & 0xffff) == SURFACE_SMALL_VQ)
-#define IS_TWIDDLED_CHAIN(s) \
-    (((s)->flags & FLAG_TWIDDLED) && ((s)->flags & FLAG_MIPMAP) && \
-     !((s)->flags & FLAG_VQ) && !((s)->flags & FLAG_PALETTE))
+#define IS_TWIDDLED_CHAIN(s)                                                                  \
+    (((s)->flags & FLAG_TWIDDLED) && ((s)->flags & FLAG_MIPMAP) && !((s)->flags & FLAG_VQ) && \
+     !((s)->flags & FLAG_PALETTE))
 typedef struct {
     unsigned char version_to_tsp_size[0x9c];
     int palette_mode;
@@ -85,9 +85,9 @@ extern U32 kmiReadRegister(int offset);
 extern void kmiWriteRegister(int offset, U32 value);
 extern int kmiTXalloc(U32 size, KmSurface *surface); /* allocate */
 extern int kmiABSalloc(U32 size, KmSurface *surface); /* allocate at an address */
-extern int kmiVQalloc(KmSurface *surface);           /* allocate small VQ */
-extern int kmiFBfree(int address);                  /* free */
-extern int kmiVQFBfree(KmSurface *surface);           /* free small VQ */
+extern int kmiVQalloc(KmSurface *surface); /* allocate small VQ */
+extern int kmiFBfree(int address); /* free */
+extern int kmiVQFBfree(KmSurface *surface); /* free small VQ */
 extern int kmiFBgetfreemem(int *bank0, int *bank1, int *vq, int *largest);
 extern void kmiFBSortQueue(void);
 extern int kmiFBGarbageCollect(void);
@@ -135,7 +135,8 @@ int kmCreateTextureSurface(KmSurface *surface, int width, int height, int type)
 }
 
 /* two surfaces of one description */
-int kmCreateCombinedTextureSurface(KmSurface *first, KmSurface *second, int width, int height, int type)
+int kmCreateCombinedTextureSurface(KmSurface *first, KmSurface *second, int width, int height,
+                                   int type)
 {
     int status;
 
@@ -304,8 +305,8 @@ int kmLoadTexturePart(KmSurface *surface, U32 *texture, U32 offset, U32 size)
 }
 
 /* a rectangle of a 16-bit untwiddled texture */
-int kmLoadRectangleTexturePart(KmSurface *surface, U32 *texture, U32 width, U32 height, U32 to_x, U32 to_y,
-                 U32 from_x, U32 from_y, U32 from_width)
+int kmLoadRectangleTexturePart(KmSurface *surface, U32 *texture, U32 width, U32 height, U32 to_x,
+                               U32 to_y, U32 from_x, U32 from_y, U32 from_width)
 {
     U32 target;
     U32 row;

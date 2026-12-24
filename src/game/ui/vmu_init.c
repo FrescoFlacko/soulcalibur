@@ -1,4 +1,5 @@
 /* @unit 8c0c0360-8c0c0400 -round=zero -speed */
+/* Memory unit: starts the backup library; is it ready or busy? */
 #include "game/raw_access.h"
 
 typedef struct {
@@ -18,28 +19,28 @@ extern int buStat(int drive);
 void vmu_init(void)
 {
     int i;
-    VmuState *p;
+    VmuState *vmu_state;
 
     g_vmu_init_done = 0;
     buInit(122, 255, g_vmu_backup_work, vmu_on_init_done);
-    p = g_vmu_state;
+    vmu_state = g_vmu_state;
     for (i = 0; i < 8; i++) {
-        p->done = 0;
-        p++;
+        vmu_state->done = 0;
+        vmu_state++;
     }
     while (g_vmu_init_done == 0)
         ;
 }
 
-int vmu_is_ready(int n)
+int vmu_is_ready(int unit)
 {
-    return g_vmu_state[n].status;
+    return g_vmu_state[unit].status;
 }
 
-int vmu_is_busy(int n)
+int vmu_is_busy(int unit)
 {
-    int d = g_vmu_drive_numbers[n];
+    int drive = g_vmu_drive_numbers[unit];
 
-    d = buStat(d) == 0 ? 0 : 1;
-    return d;
+    drive = buStat(drive) == 0 ? 0 : 1;
+    return drive;
 }

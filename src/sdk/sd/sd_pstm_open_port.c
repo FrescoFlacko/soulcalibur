@@ -116,9 +116,19 @@ typedef struct {
 extern SD_SYS_WRK *sdgWrkPtr;
 extern void sdSysErrTrap();
 typedef char *va_list;
-#define va_start(ap, param) ((ap) = ((unsigned int)((char *)&(param) + sizeof(param)) % 4u ? (char *)&(param) + sizeof(param) + (4u - sizeof(param) % 4u) : (char *)&(param) + sizeof(param)))
-#define va_arg(ap, type) ((ap) = ((unsigned int)((ap) + sizeof(type)) % 4u ? (ap) + sizeof(type) + (4u - sizeof(type) % 4u) : (ap) + sizeof(type)), *(type *)((unsigned int)((ap) - sizeof(type)) % 4u ? (ap) - sizeof(type) - (4u - sizeof(type) % 4u) : (ap) - sizeof(type)))
-extern Sint32 sdModuleOpenPort(), sdPstmSetUseCh(SD_HANDLE *, Sint8), sdPstmSetBaseVol(SD_HANDLE *, Sint8);
+#define va_start(ap, param)                                                     \
+    ((ap) = ((unsigned int)((char *)&(param) + sizeof(param)) % 4u              \
+                 ? (char *)&(param) + sizeof(param) + (4u - sizeof(param) % 4u) \
+                 : (char *)&(param) + sizeof(param)))
+#define va_arg(ap, type)                                            \
+    ((ap) = ((unsigned int)((ap) + sizeof(type)) % 4u               \
+                 ? (ap) + sizeof(type) + (4u - sizeof(type) % 4u)   \
+                 : (ap) + sizeof(type)),                            \
+     *(type *)((unsigned int)((ap) - sizeof(type)) % 4u             \
+                   ? (ap) - sizeof(type) - (4u - sizeof(type) % 4u) \
+                   : (ap) - sizeof(type)))
+extern Sint32 sdModuleOpenPort(), sdPstmSetUseCh(SD_HANDLE *, Sint8),
+    sdPstmSetBaseVol(SD_HANDLE *, Sint8);
 
 Sint32 sdPstmOpenPort(SD_HANDLE **handle, Sint8 num, ...)
 {
@@ -143,7 +153,7 @@ Sint32 sdPstmOpenPort(SD_HANDLE **handle, Sint8 num, ...)
     for (i = 0; i < num; i++) {
         bank[i] = va_arg(ap, Sint32);
         if (bank[i] < 0 || bank[i] > 15) {
-range:
+        range:
             err = 0x3000001;
             ret = err;
             goto end;

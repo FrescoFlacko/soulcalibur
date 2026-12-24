@@ -1,5 +1,11 @@
 /* @unit 8c063de0-8c0641b4 @fill NOP -round=zero -speed */
+/* A textured rectangle with blending; also a colour split and fast memory copies. */
 #include "umachine.h"
+#include "game/sc_ui_defs.h"
+
+#define STORE_QUEUE 0xE0000000          /* the store queues, which write to the graphics chip */
+#define QUEUE_OFFSET 0x3FFFFFF          /* address bits a store queue keeps */
+#define QUEUE_AREA 0xFC000000           /* the bits kept in the write pointer */
 
 #define QACR0 (*(unsigned int *)0xff000038)
 #define QACR1 (*(unsigned int *)0xff00003c)
@@ -40,7 +46,7 @@ typedef struct {
 } SqSprite;
 
 #pragma inline_asm(copy32_once)
-static void copy32_once(void *src, void *dst)
+static void copy32_once(void *source, void *dest)
 {
     FSCHG
     FMOV @R4+,DR0
@@ -56,7 +62,7 @@ static void copy32_once(void *src, void *dst)
 }
 
 #pragma inline_asm(copy32_loop)
-static void copy32_loop(void *src, void *dst, unsigned int blocks)
+static void copy32_loop(void *source, void *dest, unsigned int blocks)
 {
     FSCHG
     MOV #0,R0
@@ -81,99 +87,99 @@ L9901:
 
 void color_split_over_range(unsigned int color, unsigned int *out_base, unsigned int *out_off)
 {
-    unsigned char in_col[4];
-    unsigned char base_col[4];
-    unsigned char off_col[4];
-    unsigned char *pi;
-    register unsigned char *pb;
-    register unsigned char *po;
+    unsigned char in_color[4];
+    unsigned char base_color[4];
+    unsigned char off_color[4];
+    unsigned char *in;
+    register unsigned char *base;
+    register unsigned char *over;
     int i;
 
-    *(unsigned int *)in_col = color;
-    pi = in_col;
-    pb = base_col;
-    po = off_col;
+    *(unsigned int *)in_color = color;
+    in = in_color;
+    base = base_color;
+    over = off_color;
     for (i = 3; i > 0; i--) {
-        unsigned int c = *pi++;
-        if (c & 0x80) {
-            *pb = 0xff;
-            *po = (unsigned char)(c + 0x80);
+        unsigned int channel = *in++;
+        if (channel & 0x80) {
+            *base = 0xff;
+            *over = (unsigned char)(channel + 0x80);
         } else {
-            *pb = (unsigned char)(c << 1);
-            *po = 0;
+            *base = (unsigned char)(channel << 1);
+            *over = 0;
         }
-        pb++;
-        po = po + 1;
+        base++;
+        over = over + 1;
     }
-    *pb = *pi;
-    *po = 0;
-    *out_base = *(unsigned int *)base_col;
-    *out_off = *(unsigned int *)off_col;
-    if (0) { *out_base = i; *pb = 0xff; *po = 0; } /* SHC regalloc barrier */
+    *base = *in;
+    *over = 0;
+    *out_base = *(unsigned int *)base_color;
+    *out_off = *(unsigned int *)off_color;
+    if (0) { *out_base = i; *base = 0xff; *over = 0; } /* SHC regalloc barrier */
 }
 
-void render_textured_sprite(unsigned int color, unsigned int list, TexDesc *tex, float x, float y, float z)
+void render_textured_sprite(unsigned int color, unsigned int list, TexDesc *texture, float x, float y, float z)
 {
-    register unsigned int tsp;
-    unsigned int *sq;
-    char *p;
+    register unsigned int blend_bits;
+    unsigned int *write_place;
+    char *packet;
 
     for (;;) { break; }
     if (list > 4) {
         return;
     }
     if (list == 0) {
-        tsp = 0x20000000;
+        blend_bits = SC_BLEND_OPAQUE;
     } else {
-        tsp = 0x94000000;
+        blend_bits = SC_BLEND_ALPHA;
     }
-    sq = &g_vertex_buffer_desc[list];
-    QACR0 = QACR1 = (*sq) >> 24;
-    p = (char *)((*sq & 0x03ffffff) | 0xe0000000);
-    ((SqHeader *)p)->cmd = 0xa0800009;
-    ((SqHeader *)p)->isp = 0x88000000;
-    ((SqHeader *)p)->tsp = tsp | tex->tsp_size | 0x00b180c0;
-    ((SqHeader *)p)->tcw = ((tex->vram_addr >> 3) & 0x001fffff) | tex->tex_ctrl;
-    ((SqHeader *)p)->base_col = color;
-    ((SqHeader *)p)->off_col = 0;
-    prefetch(p);
-    p += 32;
-    ((SqSprite *)p)->z0 = ((SqSprite *)p)->z1 = ((SqSprite *)p)->z2 = z;
-    ((SqSprite *)p)->cmd = 0xf0000000;
-    ((SqSprite *)p)->x0 = ((SqSprite *)p)->x3 = x;
-    x += (float)tex->width;
-    ((SqSprite *)p)->x1 = ((SqSprite *)p)->x2 = x;
-    ((SqSprite *)p)->y0 = ((SqSprite *)p)->y1 = y;
-    y += (float)tex->height;
-    ((SqSprite *)p)->y2 = ((SqSprite *)p)->y3 = y;
-    prefetch(p);
-    ((SqSprite *)p)->uv0 = 0;
-    ((SqSprite *)p)->uv1 = 0x3f800000;
-    ((SqSprite *)p)->uv2 = 0x3f803f80;
-    prefetch(p + 32);
-    p += 64;
+    write_place = &g_vertex_buffer_desc[list];
+    QACR0 = QACR1 = (*write_place) >> 24;
+    packet = (char *)((*write_place & QUEUE_OFFSET) | STORE_QUEUE);
+    ((SqHeader *)packet)->cmd = SC_PCW_SPRITE;
+    ((SqHeader *)packet)->isp = SC_ISP_DEPTH_GREATER;
+    ((SqHeader *)packet)->tsp = blend_bits | texture->tsp_size | 0x00b180c0;
+    ((SqHeader *)packet)->tcw = ((texture->vram_addr >> 3) & SC_TCW_ADDRESS) | texture->tex_ctrl;
+    ((SqHeader *)packet)->base_col = color;
+    ((SqHeader *)packet)->off_col = 0;
+    prefetch(packet);
+    packet += 32;
+    ((SqSprite *)packet)->z0 = ((SqSprite *)packet)->z1 = ((SqSprite *)packet)->z2 = z;
+    ((SqSprite *)packet)->cmd = SC_TA_VERTEX_END;
+    ((SqSprite *)packet)->x0 = ((SqSprite *)packet)->x3 = x;
+    x += (float)texture->width;
+    ((SqSprite *)packet)->x1 = ((SqSprite *)packet)->x2 = x;
+    ((SqSprite *)packet)->y0 = ((SqSprite *)packet)->y1 = y;
+    y += (float)texture->height;
+    ((SqSprite *)packet)->y2 = ((SqSprite *)packet)->y3 = y;
+    prefetch(packet);
+    ((SqSprite *)packet)->uv0 = 0;
+    ((SqSprite *)packet)->uv1 = 0x3f800000;
+    ((SqSprite *)packet)->uv2 = 0x3f803f80;
+    prefetch(packet + SC_CACHE_LINE);
+    packet += 64;
     {
-        unsigned int m = 0xfc000000;
-        *sq = (m & *sq) | ((unsigned int)p & 0x03ffffff);
+        unsigned int queue_bits = QUEUE_AREA;
+        *write_place = (queue_bits & *write_place) | ((unsigned int)packet & QUEUE_OFFSET);
     }
 }
 
-void mem_copy_blocks32(void *src, void *dst, unsigned int size)
+void mem_copy_blocks32(void *source, void *dest, unsigned int size)
 {
     unsigned int blocks;
 
-    prefetch(src);
-    if (((unsigned int)src & 7) != 0 || ((unsigned int)dst & 7) != 0) {
+    prefetch(source);
+    if (((unsigned int)source & 7) != 0 || ((unsigned int)dest & 7) != 0) {
         goto copy_longs;
     }
     blocks = size >> 5;
     size = (size >> 2) & 3;
     if (blocks > 0) {
         do {
-            copy32_once(src, dst);
-            prefetch((char *)src + 32);
-            src = (char *)src + 32;
-            dst = (char *)dst + 32;
+            copy32_once(source, dest);
+            prefetch((char *)source + SC_CACHE_LINE);
+            source = (char *)source + 32;
+            dest = (char *)dest + 32;
         } while (--blocks > 0);
     }
     if (size == 0) {
@@ -181,29 +187,32 @@ void mem_copy_blocks32(void *src, void *dst, unsigned int size)
     }
 copy_longs:
     {
-        unsigned int *s = (unsigned int *)src;
-        unsigned int *d = (unsigned int *)dst;
+        unsigned int *from = (unsigned int *)source;
+        unsigned int *to = (unsigned int *)dest;
         size >>= 2;
         if (size > 0) {
             do {
-                *d++ = *s++;
+                *to++ = *from++;
             } while (--size > 0);
         }
     }
 }
 
-void *mem_copy_aligned(void *dst, void *src, unsigned int size)
+/* Copies size bytes and returns the end of the copy. How it copies depends on what both addresses have in common:
+ * blocks of 32 bytes through the cache, then words, half words or single bytes. Each kind goes on to the next
+ * smaller one for what is left over. */
+void *mem_copy_aligned(void *dest, void *source, unsigned int size)
 {
     unsigned int blocks;
 
-    prefetch(src);
-    if (((unsigned int)src & 7) == 0 && ((unsigned int)dst & 7) == 0) {
+    prefetch(source);
+    if (((unsigned int)source & 7) == 0 && ((unsigned int)dest & 7) == 0) {
         blocks = size >> 5;
         if (blocks != 0) {
-            copy32_loop(src, dst, blocks);
+            copy32_loop(source, dest, blocks);
             blocks <<= 5;
-            src = (char *)src + blocks;
-            dst = (char *)dst + blocks;
+            source = (char *)source + blocks;
+            dest = (char *)dest + blocks;
         }
         size &= 31;
         if ((size & 3) == 0) {
@@ -215,47 +224,47 @@ void *mem_copy_aligned(void *dst, void *src, unsigned int size)
             goto copy_bytes;
         }
     }
-    if (((unsigned int)src & 3) == 0 && ((unsigned int)dst & 3) == 0) {
+    if (((unsigned int)source & 3) == 0 && ((unsigned int)dest & 3) == 0) {
 copy_longs:
         {
-            unsigned int *s = (unsigned int *)src;
-            unsigned int *d = (unsigned int *)dst;
-            unsigned int n = size >> 2;
+            unsigned int *from = (unsigned int *)source;
+            unsigned int *to = (unsigned int *)dest;
+            unsigned int left = size >> 2;
             size &= 3;
-            while (n--) {
-                *d++ = *s++;
+            while (left--) {
+                *to++ = *from++;
             }
-            src = s;
-            dst = d;
+            source = from;
+            dest = to;
             if (size != 0) {
                 goto copy_bytes;
             }
         }
-    } else if (((unsigned int)src & 1) != 0 || ((unsigned int)dst & 1) != 0) {
+    } else if (((unsigned int)source & 1) != 0 || ((unsigned int)dest & 1) != 0) {
 copy_bytes:
         {
-            unsigned char *s = (unsigned char *)src;
-            unsigned char *d = (unsigned char *)dst;
+            unsigned char *from = (unsigned char *)source;
+            unsigned char *to = (unsigned char *)dest;
             while (size--) {
-                *d++ = *s++;
+                *to++ = *from++;
             }
-            dst = d;
+            dest = to;
         }
-    } else if (((unsigned int)src & 2) != 0 || ((unsigned int)dst & 2) != 0) {
+    } else if (((unsigned int)source & 2) != 0 || ((unsigned int)dest & 2) != 0) {
 copy_words:
         {
-            unsigned short *s = (unsigned short *)src;
-            unsigned short *d = (unsigned short *)dst;
-            unsigned int n = size >> 1;
+            unsigned short *from = (unsigned short *)source;
+            unsigned short *to = (unsigned short *)dest;
+            unsigned int left = size >> 1;
             size &= 1;
-            while (n--) {
-                *d++ = *s++;
+            while (left--) {
+                *to++ = *from++;
             }
-            dst = d;
+            dest = to;
             if (size != 0) {
-                *(unsigned char *)d = *(unsigned char *)s;
+                *(unsigned char *)to = *(unsigned char *)from;
             }
         }
     }
-    return dst;
+    return dest;
 }

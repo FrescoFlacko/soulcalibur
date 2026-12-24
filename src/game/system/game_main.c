@@ -1,5 +1,10 @@
 /* @unit 8c031420-8c031800 @fill NOP:00 -round=zero -speed */
+/* Entry of the game: starts the hardware, runs the main loop and handles the vertical blank. */
 #include "game/fighter.h"
+
+#define CABLE_TV_60HZ 0 /* syCblCheck() */
+#define CABLE_VGA 1
+#define CABLE_TV_50HZ 2
 
 extern System g_system;
 extern Fighter g_fighters[2];
@@ -10,7 +15,10 @@ extern int g_draw_scene_args[];
 extern int _mp_SemaphoreAddress;
 extern int g_common_data_buffer;
 extern int g_work_ram;
-typedef struct { char data[0x78f800]; char tail; } Arena;
+typedef struct {
+    char data[0x78f800];
+    char tail;
+} Arena;
 extern void game_init_system(void);
 extern void game_reset_display_counters(System *sys);
 extern void render_set_camera_matrix(int *p);
@@ -56,8 +64,8 @@ void game_vblank_handler(void);
 void game_exit_to_system(void);
 int game_main(void)
 {
-    Fighter *a, *b;
-    GameState *gs;
+    Fighter *unused_fighter1, *unused_fighter2;
+    GameState *game;
 
     _mp_SemaphoreAddress |= 0xa0000000;
     game_init_system();
@@ -76,7 +84,6 @@ int game_main(void)
         g_match.gamepad_held = g_fighters[0].gamepad_held | g_fighters[1].gamepad_held;
         g_match.gamepad_repeat = g_fighters[0].gamepad_repeat | g_fighters[1].gamepad_repeat;
         g_match.unk_0018 = g_fighters[0].unk_787C | g_fighters[1].unk_787C;
-
     }
     game_exit_to_system();
 }
@@ -88,19 +95,19 @@ void game_init_system(void)
 
     g_system.unk_00A0 = g_system.unk_00A4 = 0;
     switch (cable) {
-    case 1:
+    case CABLE_VGA:
         g_system.unk_00A0 = 1;
         system_init_hardware(1, 4, 1);
         g_render_state.screen_scale_x = 1.0f;
         g_render_state.screen_scale_y = 1.0f;
         break;
-    case 0:
+    case CABLE_TV_60HZ:
     default:
         system_init_hardware(48, 4, 1);
         g_render_state.screen_scale_x = 1.0f;
         g_render_state.screen_scale_y = 0.92f;
         break;
-    case 2:
+    case CABLE_TV_50HZ:
         g_system.unk_00A4 = 1;
         system_init_hardware(50, 4, 1);
         g_render_state.screen_scale_x = 1.0f;

@@ -24,7 +24,8 @@ extern volatile KmState kmiDeviceDisplayMode;
 #define KM_VGA 1
 #define KMI_HEIGHT_480 0x20
 #define KMI_FIELD_MODES 0x2c
-#define KMI_FLICKER_FREE ((STATE.mode & KM_VGA) == KM_VGA ? 0 : (STATE.mode & KMI_FIELD_MODES) == KMI_HEIGHT_480 ? 1 : 0)
+#define KMI_FLICKER_FREE \
+    ((STATE.mode & KM_VGA) == KM_VGA ? 0 : (STATE.mode & KMI_FIELD_MODES) == KMI_HEIGHT_480 ? 1 : 0)
 extern void kmiWaitVlank(void);
 extern void kmiWriteRegister(U32 reg, U32 val);
 
@@ -50,7 +51,10 @@ int kmfSetVirticalFilterMode(int mode)
             if ((STATE.mode & KMI_HEIGHT_480) != 0) {
                 if (KMI_FLICKER_FREE) {
                 } else {
-                    low = 0x471; h = 0xd6; v1 = v1 + 12; v2 = v2 + 12;
+                    low = 0x471;
+                    h = 0xd6;
+                    v1 = v1 + 12;
+                    v2 = v2 + 12;
                 }
             }
         }

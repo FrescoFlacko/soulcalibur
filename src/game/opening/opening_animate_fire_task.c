@@ -1,4 +1,5 @@
 /* @unit 8c0dbb20-8c0dbba0 -round=zero -speed */
+/* Opening: steps the 33 pictures of a flame, upright and mirrored in turn. */
 #include "game/opening_scene.h"
 
 typedef struct {
@@ -15,15 +16,15 @@ typedef struct {
 void opening_animate_fire_task(void)
 {
     FireWork *w = (FireWork *)g_task_current_work;
-    float f = w->frame_time;
-    int n;
+    float time = w->frame_time;
+    int frame;
 
-    f += w->frame_step;
-    n = (int)f;
-    n %= 33;
-    if (f >= 66.0f)
-        f -= 66.0f;
-    w->frame_time = f;
-    w->turn = f >= 33.0f;
-    w->frame = n;
+    time += w->frame_step;
+    frame = (int)time;
+    frame %= 33;
+    if (time >= 66.0f)
+        time -= 66.0f;
+    w->frame_time = time;
+    w->turn = time >= 33.0f;
+    w->frame = frame;
 }

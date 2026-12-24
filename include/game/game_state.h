@@ -1,7 +1,7 @@
-#ifndef GAME_W3_B2_H
-#define GAME_W3_B2_H
+#ifndef GAME_STATE_H
+#define GAME_STATE_H
 
-/* Layouts used by the wave 3 units of 8C02E6C0-8C04CCB8. A field is named after its offset until its use is
+/* Core game-state and match layouts (0x8C02E6C0-0x8C04CCB8). A field is named after its offset until its use is
  * known. Fighter is the per-player work area (two of them, at 8C24A958). */
 
 /* SHC 5.1 built-in functions (the machine.h, private.h and math.h names) */
@@ -889,10 +889,22 @@ struct Model {
     char pad_0018[0xA8];
     Header header;
     char pad_00D0[0xC8];
-    union { signed char b_0198; unsigned char c_0198; } body_draw_mode;
-    union { signed char b_0199; unsigned char c_0199; } body_shadow_mode;
-    union { signed char b_019A; unsigned char c_019A; } weapon_draw_mode;
-    union { signed char b_019B; unsigned char c_019B; } weapon_shadow_mode;
+    union {
+        signed char b_0198;
+        unsigned char c_0198;
+    } body_draw_mode;
+    union {
+        signed char b_0199;
+        unsigned char c_0199;
+    } body_shadow_mode;
+    union {
+        signed char b_019A;
+        unsigned char c_019A;
+    } weapon_draw_mode;
+    union {
+        signed char b_019B;
+        unsigned char c_019B;
+    } weapon_shadow_mode;
     char pad_019C[0x4];
     short body_part_count;
     char pad_01A2[0x4];
@@ -906,14 +918,20 @@ struct Model {
     char pad_01BE[0x2];
     short blink;
     char pad_01C2[0xA];
-    union { signed char b_01CC; short s_01CC; } flash_shade;
+    union {
+        signed char b_01CC;
+        short s_01CC;
+    } flash_shade;
     char pad_01CE[0x2];
     struct Fighter *skin;
     Pose *cur;
     Pose *prev;
     Mtx mtx_1DC;
     char pad_021C[0x14];
-    union { int value; signed char byte[4]; } color;
+    union {
+        int value;
+        signed char byte[4];
+    } color;
     Vec3 view;
     char pad_0240[0x8];
     signed char tint_u;

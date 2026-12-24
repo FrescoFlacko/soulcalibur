@@ -1,5 +1,24 @@
 /* @unit 8c0b7be0-8c0b8fa0 -round=zero -speed */
+/* Options: the memory unit page, and reading, writing and checking the save files. */
 #include "game/menu_item.h"
+#include "game/sc_ui_defs.h"
+
+#define UNIT_COUNT 8 /* four ports with two memory cards each */
+#define MESSAGE_FRAMES 100
+#define SHORT_MESSAGE_FRAMES 30
+#define SAVE_BUFFER 0x78c000 /* the save file, inside the work memory */
+#define FILE_TAIL 10 /* bytes after the encoded block */
+#define WARNING_COLOR 0xFFE07010
+
+#define CARD_PICK 0 /* g_option_menu.state: the steps of the memory card page */
+#define CARD_CONFIRM 1
+#define CARD_TRANSFER 2
+#define CARD_APPLY 3
+#define CARD_RESULT 4
+#define CARD_REWARDS 5
+#define CARD_REWARD_NOTICE 6
+#define PART_OPTIONS 0 /* what a part of the save file holds: the settings, or plain bytes */
+#define PART_BYTES 1
 
 typedef struct {
     float m00, m01, m02, m03;
@@ -8,30 +27,38 @@ typedef struct {
     float m30, m31, m32, m33;
 } Mtx;
 
-typedef struct { int unk_00; char *text; char unk_08[28]; } Message;
-typedef struct { char unk_00[64]; } Texture;
-typedef struct { int unk_00, flags, unk_08[5]; } Task;
+typedef struct {
+    int unk_00;
+    char *text;
+    char unk_08[28];
+} Message;
+typedef struct {
+    char unk_00[64];
+} Texture;
+typedef struct {
+    int unk_00, flags, unk_08[5];
+} Task;
 
 typedef struct {
-    int menu;                       /* the menu entry this page belongs to */
-    int loading;                    /* 0x04, 0 saves and 1 loads */
+    int menu; /* the menu entry this page belongs to */
+    int loading; /* 0x04, 0 saves and 1 loads */
     char pad_08[12];
-    int unit;                       /* 0x14, the memory unit used last */
-    int size;                       /* 0x18 */
-    int picked_unit;                     /* the memory unit picked */
-    int progress;                     /* how far the transfer is */
-    int state;                     /* state */
-    int frames_left;                     /* frames left */
-    float model_angle;                   /* angle of the model */
-    int file_kind;                     /* file */
+    int unit; /* 0x14, the memory unit used last */
+    int size; /* 0x18 */
+    int picked_unit; /* the memory unit picked */
+    int progress; /* how far the transfer is */
+    int state; /* state */
+    int frames_left; /* frames left */
+    float model_angle; /* angle of the model */
+    int file_kind; /* file */
     int unk_34;
     char pad_38[16];
-    void *file[3];                  /* 0x48 */
-    char *memory;                   /* 0x54 */
+    void *file[3]; /* 0x48 */
+    char *memory; /* 0x54 */
     char *font;
-    int ready;                      /* 0x5C */
-    void *model[8];                 /* 0x60 */
-    Message message[2];             /* 0x80 */
+    int ready; /* 0x5C */
+    void *model[8]; /* 0x60 */
+    Message message[2]; /* 0x80 */
     char pad_C8[72];
     int loaded;
 } StageState;
@@ -68,7 +95,9 @@ typedef struct {
 
 extern StageState g_option_menu;
 extern LightState g_camera_state;
-typedef struct { Model *model[8]; } ModelTable;
+typedef struct {
+    Model *model[8];
+} ModelTable;
 extern ModelTable g_option_models;
 extern char g_option_model_light[];
 
@@ -77,7 +106,8 @@ extern Texture g_option_model_textures[];
 extern void game_exit_if_requested(void);
 extern void option_locate_model_files(void);
 extern char *model_unpack_shape(void **model, char *memory, void *file, Texture *texture);
-extern void menu_message_init(Message *message, int kind, char *unused, int text, float x, float y, unsigned int color, int align);
+extern void menu_message_init(Message *message, int kind, char *unused, int text, float x, float y,
+                              unsigned int color, int align);
 void option_memcard_set_camera(void);
 int option_memcard_reset_state(void);
 void option_memcard_draw_model(int id, int unused, float angle);
@@ -95,11 +125,22 @@ typedef struct {
     char *data;
 } Part;
 
-typedef struct { int unk_00[2]; } Pair;
-typedef struct { int list[2]; Pair pair[2]; int unk_18[7]; } Side;
+typedef struct {
+    int unk_00[2];
+} Pair;
+typedef struct {
+    int list[2];
+    Pair pair[2];
+    int unk_18[7];
+} Side;
 
-typedef struct { int size; int unk_04[7]; } File;
-typedef struct { unsigned short a, b, c, d; } Flags;
+typedef struct {
+    int size;
+    int unk_04[7];
+} File;
+typedef struct {
+    unsigned short a, b, c, d;
+} Flags;
 
 extern File g_save_file_sizes[];
 extern int g_work_ram;
@@ -135,18 +176,23 @@ extern int vmu_save_file(int unit, int a, int b, int c, int d);
 void save_pack_data(int file);
 int save_unpack_data(int file);
 
-typedef struct { char unk_00[20]; int icon_count; int unk_18; int size; } FileKind;
+typedef struct {
+    char unk_00[20];
+    int icon_count;
+    int unk_18;
+    int size;
+} FileKind;
 
 extern FileKind g_save_file_kinds[];
 extern char *g_memcard_messages[];
-#define TAB(n) (g_memcard_messages + lang)[(n) * 4]
+#define TAB(n) (g_memcard_messages + lang)[(n)*4]
 extern Task g_option_pages[];
 extern char *g_vmu_slot_labels[], *g_save_load_labels[];
 typedef struct {
     char unk_000[0xD4];
     int blink;
     char unk_0D8[0xEC - 0xD8];
-    int language;                   /* 0x0EC, 1 and up */
+    int language; /* 0x0EC, 1 and up */
     char unk_0F0[0x1EC - 0xF0];
     int unk_1EC;
     char unk_1F0[0x214 - 0x1F0];
@@ -154,14 +200,17 @@ typedef struct {
 } Global;
 
 extern Global g_system;
-extern char g_memcard_text_style[], g_memcard_port_fmt[], g_memcard_missing_text[], g_memcard_action_prompt_fmt[], g_memcard_confirm_buttons_text[];
+extern char g_memcard_text_style[], g_memcard_port_fmt[], g_memcard_missing_text[],
+    g_memcard_action_prompt_fmt[], g_memcard_confirm_buttons_text[];
 extern int buCalcBackupFileSize(int icon_count, int visual_type, int size);
 extern int ranking_get_upload_page_size(void);
 extern void sound_play_se(int kind, int number, int arg, int voice);
 extern void unlock_notice_init(int kind, int id, void *work, Flags *pad);
 extern int unlock_notice_update(void);
-extern void menu_draw_pulse_panel(float x, float y, float z, float width, float height, unsigned int value);
-extern void menu_draw_arrows(float x, float y, float z, float w, float h, float gap, int buttons, int size, unsigned int color);
+extern void menu_draw_pulse_panel(float x, float y, float z, float width, float height,
+                                  unsigned int value);
+extern void menu_draw_arrows(float x, float y, float z, float w, float h, float gap, int buttons,
+                             int size, unsigned int color);
 extern void menu_message_draw(Message *message, void *unused, float z, float scale);
 extern void text_reset(void);
 extern void text_printf(char *format, ...);
@@ -173,53 +222,56 @@ int save_finish_load(void);
 
 int option_memcard_open(void)
 {
-    register StageState *s;
+    register StageState *stage_state;
     register char *memory;
     register Texture *texture;
     int i;
     register Message *message;
 
-    s = &g_option_menu;
-    s->state = 0;
-    s->progress = 0;
-    s->model_angle = 0.0f;
-    s->frames_left = 0;
-    s->unk_34 = 0;
+    stage_state = &g_option_menu;
+    stage_state->state = CARD_PICK;
+    stage_state->progress = 0;
+    stage_state->model_angle = 0.0f;
+    stage_state->frames_left = 0;
+    stage_state->unk_34 = 0;
     g_option_memcard_page_flags->flags &= ~48;
-    while (!s->ready)
+    while (!stage_state->ready)
         game_exit_if_requested();
-    if (!s->file[0]) {
+    if (!stage_state->file[0]) {
         option_locate_model_files();
-        memory = s->memory;
+        memory = stage_state->memory;
         texture = g_option_model_textures;
         for (i = 0; i < 3; i++) {
-            memory = model_unpack_shape(&s->model[i], memory, s->file[i], texture);
+            memory =
+                model_unpack_shape(&stage_state->model[i], memory, stage_state->file[i], texture);
             texture++;
         }
-        s->memory = memory;
-        s->font = memory;
+        stage_state->memory = memory;
+        stage_state->font = memory;
     }
     option_memcard_set_camera();
-    message = s->message;
-    menu_message_init(message, 4, s->font, 0, 320.0f, 260.0f, 0xFFE0E0E0, 1);
-    menu_message_init(message + 1, 5, s->font, 0, 320.0f, 284.0f, 0xFFE0E0E0, 1);
+    message = stage_state->message;
+    menu_message_init(message, 4, stage_state->font, 0, SC_SCREEN_CENTER_X, 260.0f,
+                      SC_COLOR_LIGHT_GREY, SC_ALIGN_CENTER);
+    menu_message_init(message + 1, 5, stage_state->font, 0, SC_SCREEN_CENTER_X, 284.0f,
+                      SC_COLOR_LIGHT_GREY, SC_ALIGN_CENTER);
     return 0;
 }
 
 int option_memcard_reset_state(void)
 {
-    StageState *s = &g_option_menu;
+    StageState *stage_state = &g_option_menu;
 
-    s->state = 0;
-    s->progress = 0;
-    s->model_angle = 0.0f;
-    s->frames_left = 0;
+    stage_state->state = CARD_PICK;
+    stage_state->progress = 0;
+    stage_state->model_angle = 0.0f;
+    stage_state->frames_left = 0;
     return 0;
 }
 
 void option_memcard_set_camera(void)
 {
-    g_camera_state.mode = 23;
+    g_camera_state.mode = SC_CAM_MANUAL;
     g_camera_state.distance = 0.5666f;
     g_camera_state.pitch = 0.075f;
     g_camera_state.unk_A8 = 0.0f;
@@ -232,24 +284,24 @@ void option_memcard_set_camera(void)
 void option_memcard_draw_model(int id, int unused, float angle)
 {
     Model *model = g_option_models.model[id];
-    register Mtx *mtx = model->mtx;
+    register Mtx *matrix = model->mtx;
     register Joint *j = (Joint *)model + 1;
     register int i;
 
     for (i = 0; i < model->njoint; i++, j++) {
         if (i == 0) {
-            math_mtx_rot_zyx_bams(&mtx[i], j->rx, j->ry + (int)(angle * 65536.0f), j->rz);
-            mtx[i].m30 = 0.0f;
-            mtx[i].m31 = 0.9f;
-            mtx[i].m32 = 0.0f;
-            mtx[i].m03 = mtx[i].m13 = mtx[i].m23 = 1.0f;
+            math_mtx_rot_zyx_bams(&matrix[i], j->rx, j->ry + (int)(angle * SC_ANGLE_UNITS), j->rz);
+            matrix[i].m30 = 0.0f;
+            matrix[i].m31 = 0.9f;
+            matrix[i].m32 = 0.0f;
+            matrix[i].m03 = matrix[i].m13 = matrix[i].m23 = 1.0f;
         } else {
-            math_mtx_rot_zyx_bams(&mtx[i], j->rx, j->ry, j->rz);
-            mtx[i].m30 = j->px / 16000.0f;
-            mtx[i].m31 = j->py / 16000.0f;
-            mtx[i].m32 = j->pz / 16000.0f;
-            mtx[i].m03 = mtx[i].m13 = mtx[i].m23 = mtx[i].m33 = 1.0f;
-            math_mtx_mul(&mtx[i], &mtx[j->parent], &mtx[i]);
+            math_mtx_rot_zyx_bams(&matrix[i], j->rx, j->ry, j->rz);
+            matrix[i].m30 = j->px / SC_BONE_POSITION_ONE;
+            matrix[i].m31 = j->py / SC_BONE_POSITION_ONE;
+            matrix[i].m32 = j->pz / SC_BONE_POSITION_ONE;
+            matrix[i].m03 = matrix[i].m13 = matrix[i].m23 = matrix[i].m33 = 1.0f;
+            math_mtx_mul(&matrix[i], &matrix[j->parent], &matrix[i]);
         }
     }
     model_draw_shape_old_format(model, g_option_model_light);
@@ -258,7 +310,7 @@ void option_memcard_draw_model(int id, int unused, float angle)
 /* The memory unit page: picks a unit, asks, saves or loads, and draws it all. */
 int option_memcard_update(void)
 {
-    register StageState *s;
+    register StageState *menu;
     register Task *task;
     Message *message;
     register int unit;
@@ -275,7 +327,8 @@ int option_memcard_update(void)
     int text;
     float width;
     Flags *pad;
-    int d1, d2, d3, d4, d5, d6, d7, d8; /* only in code that never runs */
+    int unused1, unused2, unused3, unused4, unused5, unused6, unused7,
+        unused8; /* only in code that never runs */
     register float x;
     register float y;
     float z;
@@ -284,24 +337,24 @@ int option_memcard_update(void)
     int bit;
 
     lang = g_system.language - 1;
-    s = &g_option_menu;
-    s->model_angle *= 0.8f;
-    task = &g_option_pages[s->menu];
-    message = s->message;
+    menu = &g_option_menu;
+    menu->model_angle *= 0.8f;
+    task = &g_option_pages[menu->menu];
+    message = menu->message;
     units = 0;
-    for (i = 0; i < 8; i++)
+    for (i = 0; i < UNIT_COUNT; i++)
         if (vmu_is_ready(i))
             units |= 1 << i;
-    loading = s->loading;
-    unit = s->picked_unit;
+    loading = menu->loading;
+    unit = menu->picked_unit;
     pad = g_system_pad_merged;
-    pad->a;                         /* read, but not used */
+    pad->a; /* read, but not used */
     pressed = pad->b;
     held = pad->d;
-    if (s->state == 0) {
-        if (held & 1024)
+    if (menu->state == CARD_PICK) {
+        if (held & SC_PAD_RIGHT)
             direction = 1;
-        else if (held & 2048)
+        else if (held & SC_PAD_LEFT)
             direction = -1;
         else
             direction = 0;
@@ -310,7 +363,7 @@ int option_memcard_update(void)
     others = units;
     if (units) {
         for (;;) {
-            unit = (unit + direction) & 7;
+            unit = (unit + direction) & (UNIT_COUNT - 1);
             bit = 1 << unit;
             if (others & bit) {
                 others &= ~bit;
@@ -320,27 +373,31 @@ int option_memcard_update(void)
                 direction = 1;
         }
     }
-    if (s->state == 0 && s->picked_unit != unit) {
-        sound_play_se(3, 36, 0, 4);
-        s->picked_unit = unit;
+    if (menu->state == CARD_PICK && menu->picked_unit != unit) {
+        sound_play_se(SC_SE_BANK_MENU, SC_SE_CURSOR_2P, 0, SC_SE_VOICE_CURSOR_2P);
+        menu->picked_unit = unit;
         option_memcard_reset_state();
         task->flags &= ~16;
     }
-    switch (s->state) {
-    case 0:
-        if ((pressed & 0x8000) && units) {
+    /* 0 choose a unit, 1 confirm, 2 working, 3 done, 4 show a message, 5 and 6 announce what the loaded file
+     * unlocks. */
+    switch (menu->state) {
+    case CARD_PICK:
+        if ((pressed & SC_PAD_START) && units) {
             task->flags |= 16;
             if (loading == 0) {
-                s->file_kind = 0;
+                menu->file_kind = 0;
                 sound = 38;
-                file = s->file_kind;
-                if (0) s->size = pressed; /* SHC regalloc barrier */
+                file = menu->file_kind;
+                if (0)
+                    menu->size = pressed; /* SHC regalloc barrier */
                 if (vmu_check_file_exists(unit, file)) {
                     size = g_save_file_sizes[file].size;
-                    if (0) s->size = 1; /* SHC regalloc barrier */
+                    if (0)
+                        menu->size = 1; /* SHC regalloc barrier */
                     if (buGetDiskFree(unit, 0) < size) {
-                        s->state = 4;
-                        s->frames_left = 100;
+                        menu->state = CARD_RESULT;
+                        menu->frames_left = MESSAGE_FRAMES;
                         TAB(2)[37] = size / 10 + '0';
                         TAB(2)[38] = size % 10 + '0';
                         if (TAB(2)[37] == '0')
@@ -349,70 +406,75 @@ int option_memcard_update(void)
                         message[1].text = TAB(11);
                         sound = 50;
                     } else {
-                        s->state = 1;
-                        s->frames_left = 0;
+                        menu->state = CARD_CONFIRM;
+                        menu->frames_left = 0;
                         message[0].text = TAB(1);
                         message[1].text = TAB(10);
                     }
                 } else {
-                    s->state = 1;
-                    s->frames_left = 0;
+                    menu->state = CARD_CONFIRM;
+                    menu->frames_left = 0;
                     message[0].text = TAB(0);
                     message[1].text = TAB(10);
                 }
-                sound_play_se(3, sound, 0, 0);
+                sound_play_se(SC_SE_BANK_MENU, sound, 0, 0);
             } else if (loading == 1) {
                 if (vmu_check_file_exists(unit, 0)) {
-                    s->state = 4;
-                    if (0) { d7 = s->size; d8 = s->size; s->size = d7; pad->a = d8; } /* SHC regalloc barrier */
-                    s->frames_left = 100;
+                    menu->state = CARD_RESULT;
+                    if (0) {
+                        unused7 = menu->size;
+                        unused8 = menu->size;
+                        menu->size = unused7;
+                        pad->a = unused8;
+                    } /* SHC regalloc barrier */
+                    menu->frames_left = MESSAGE_FRAMES;
                     message[0].text = TAB(12);
                     message[1].text = TAB(11);
-                    sound_play_se(3, 50, 0, 0);
+                    sound_play_se(SC_SE_BANK_MENU, SC_SE_REFUSED, 0, 0);
                 } else {
-                    s->state = 1;
-                    s->frames_left = 0;
+                    menu->state = CARD_CONFIRM;
+                    menu->frames_left = 0;
                     message[0].text = TAB(13);
                     message[1].text = TAB(10);
-                    sound_play_se(3, 38, 0, 0);
+                    sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_2P, 0, 0);
                 }
             }
         }
         break;
-    case 1:
+    case CARD_CONFIRM:
         if (units) {
-            if (pressed & 0x8000) {
-                s->progress = 2;
+            if (pressed & SC_PAD_START) {
+                menu->progress = SC_TRANSFER_BUSY;
                 g_system.unk_1EC = 2;
                 if (loading == 0) {
-                    save_write_file(unit, s->file_kind, &s->progress);
+                    save_write_file(unit, menu->file_kind, &menu->progress);
                     message[0].text = TAB(7);
                 } else {
-                    save_begin_load(unit, (int)&s->progress);
+                    save_begin_load(unit, (int)&menu->progress);
                     message[0].text = TAB(4);
                 }
-                s->state = 2;
-                s->frames_left = 100;
+                menu->state = CARD_TRANSFER;
+                menu->frames_left = MESSAGE_FRAMES;
                 message[1].text = TAB(3);
-                sound_play_se(3, 37, 0, 0);
-            } else if (pressed & 32) {
-                s->state = 0;
-                s->frames_left = 30;
-                sound_play_se(3, 49, 0, 0);
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_DECIDE_1P, 0, 0);
+            } else if (pressed & SC_PAD_CANCEL) {
+                menu->state = CARD_PICK;
+                menu->frames_left = SHORT_MESSAGE_FRAMES;
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_CANCEL, 0, 0);
             }
         } else {
-            s->state = 0;
-            s->frames_left = 0;
+            menu->state = CARD_PICK;
+            menu->frames_left = 0;
         }
         break;
-    case 2:
+    case CARD_TRANSFER:
         if (g_system.blink)
-            s->model_angle += 0.4f;
-        if (s->frames_left == 0) {
-            if (s->progress < 0) {
-                s->state = 4;
-                s->progress = 0;
-                s->frames_left = 100;
+            menu->model_angle += 0.4f;
+        if (menu->frames_left == 0) {
+            if (menu->progress < 0) {
+                menu->state = CARD_RESULT;
+                menu->progress = 0;
+                menu->frames_left = MESSAGE_FRAMES;
                 if (loading == 0)
                     message[0].text = TAB(9);
                 else
@@ -420,84 +482,87 @@ int option_memcard_update(void)
                 message[1].text = TAB(11);
                 if (!(unit & 1))
                     vmu_lcd_draw_frame(unit / 2, 0, g_vmu_lcd_blank_image, 0);
-            } else if (s->progress == 3) {
-                s->state = 3;
-                s->frames_left = 100;
+            } else if (menu->progress == SC_TRANSFER_DONE) {
+                menu->state = CARD_APPLY;
+                menu->frames_left = MESSAGE_FRAMES;
                 if (loading == 0)
                     message[0].text = TAB(8);
                 else
                     message[0].text = TAB(5);
                 message[1].text = TAB(11);
                 if (loading == 1 && save_finish_load() < 0) {
-                    s->state = 4;
-                    s->progress = 0;
-                    s->frames_left = 100;
+                    menu->state = CARD_RESULT;
+                    menu->progress = 0;
+                    menu->frames_left = MESSAGE_FRAMES;
                     message[0].text = TAB(6);
                     message[1].text = TAB(11);
                     if (!(unit & 1))
                         vmu_lcd_draw_frame(unit / 2, 0, g_vmu_lcd_blank_image, 0);
-                    if (0) ; /* SHC regalloc barrier */
+                    if (0)
+                        ; /* SHC regalloc barrier */
                 }
             }
         }
         break;
-    case 3:
+    case CARD_APPLY:
         if (loading == 1) {
             option_apply_all();
             sound_load_console_mode();
         }
-        s->progress = 0;
-        s->state = 4;
-        s->unit = unit;
+        menu->progress = 0;
+        menu->state = CARD_RESULT;
+        menu->unit = unit;
         g_system.settings_changed = 0;
         if (!(unit & 1))
             vmu_lcd_draw_frame(unit / 2, 0, g_vmu_lcd_blank_image, 0);
         break;
-    case 4:
+    case CARD_RESULT:
         g_system.unk_1EC = 0;
-        if (pressed & 32) {
-            if (s->unk_34) {
-                s->state = 5;
-                s->frames_left = 0;
+        if (pressed & SC_PAD_CANCEL) {
+            if (menu->unk_34) {
+                menu->state = CARD_REWARDS;
+                menu->frames_left = 0;
                 g_system.settings_changed = 1;
             } else {
-                s->state = 0;
-                s->frames_left = 30;
-                sound_play_se(3, 49, 0, 0);
+                menu->state = CARD_PICK;
+                menu->frames_left = SHORT_MESSAGE_FRAMES;
+                sound_play_se(SC_SE_BANK_MENU, SC_SE_CANCEL, 0, 0);
             }
         }
         break;
-    case 5:
-        if (s->unk_34 & 1) {
-            s->state = 6;
-            unlock_notice_init(0, 19, s->font, pad);
-            s->unk_34 &= ~1;
+    case CARD_REWARDS:
+        if (menu->unk_34 & 1) {
+            menu->state = CARD_REWARD_NOTICE;
+            unlock_notice_init(SC_UNLOCK_CHARACTER, SC_CHAR_INFERNO, menu->font, pad);
+            menu->unk_34 &= ~1;
             task->flags |= 32;
-        } else if (s->unk_34 & 2) {
-            s->state = 6;
-            unlock_notice_init(5, 5, s->font, pad);
-            s->unk_34 &= ~2;
+        } else if (menu->unk_34 & 2) {
+            menu->state = CARD_REWARD_NOTICE;
+            unlock_notice_init(SC_UNLOCK_FEATURE, SC_FEATURE_METAL_MODE, menu->font, pad);
+            menu->unk_34 &= ~2;
             task->flags |= 32;
         } else {
-            s->state = 0;
-            s->frames_left = 30;
-            s->loaded = 0;
+            menu->state = CARD_PICK;
+            menu->frames_left = SHORT_MESSAGE_FRAMES;
+            menu->loaded = 0;
         }
         break;
-    case 6:
+    case CARD_REWARD_NOTICE:
         if (unlock_notice_update()) {
-            s->state = 5;
+            menu->state = CARD_REWARDS;
             task->flags &= ~32;
-            while (0) ; /* SHC regalloc barrier */
+            while (0)
+                ; /* SHC regalloc barrier */
         }
         break;
     }
-    if (s->frames_left && (s->frames_left--, s->frames_left == 0) && s->state != 2) {
-        if (s->unk_34) {
-            s->state = 5;
+    if (menu->frames_left && (menu->frames_left--, menu->frames_left == 0) &&
+        menu->state != CARD_TRANSFER) {
+        if (menu->unk_34) {
+            menu->state = CARD_REWARDS;
             g_system.settings_changed = 1;
         } else {
-            s->state = 0;
+            menu->state = CARD_PICK;
             task->flags &= ~16;
             message[0].unk_00 = 0;
             message[1].unk_00 = 0;
@@ -505,44 +570,66 @@ int option_memcard_update(void)
     }
     if (!units) {
         unit = -1;
-        s->model_angle = 0.0f;
+        menu->model_angle = 0.0f;
     }
-    if (s->state != 6 && s->state != 5) {
-        x = 320.0f;
+    if (menu->state != CARD_REWARD_NOTICE && menu->state != CARD_REWARDS) {
+        x = SC_SCREEN_CENTER_X;
         y = 276.0f;
         one = 1.0f;
         z = unit >= 0 ? one : 1.0f / 0.0006f;
         menu_draw_pulse_panel(220.0f, 166.0f, z, 200.0f, 220.0f, 0xA0C08040);
-        if (s->state)
+        if (menu->state)
             held = 0;
         if (others)
             menu_draw_arrows(x, y, 1.0f / 0.00062f, 160.0f, 32.0f, 16.0f, held, 12, 0xE0E00000);
-        if (0) { d1 = s->size; s->size = d1; } /* SHC regalloc barrier */
-        if (0) { d2 = s->size; s->size = d2; }
-        if (0) { d3 = s->size; s->size = d3; }
-        if (0) { d4 = s->size; s->size = d4; }
-        if (0) { d5 = s->size; s->size = d5; }
-        if (0) { d6 = s->size; s->size = d6; }
-        while (0) ;
+        if (0) {
+            unused1 = menu->size;
+            menu->size = unused1;
+        } /* SHC regalloc barrier */
+        if (0) {
+            unused2 = menu->size;
+            menu->size = unused2;
+        } /* SHC regalloc barrier */
+        if (0) {
+            unused3 = menu->size;
+            menu->size = unused3;
+        } /* SHC regalloc barrier */
+        if (0) {
+            unused4 = menu->size;
+            menu->size = unused4;
+        } /* SHC regalloc barrier */
+        if (0) {
+            unused5 = menu->size;
+            menu->size = unused5;
+        } /* SHC regalloc barrier */
+        if (0) {
+            unused6 = menu->size;
+            menu->size = unused6;
+        } /* SHC regalloc barrier */
+        while (0)
+            ; /* SHC regalloc barrier */
         text_reset();
         text_printf(g_memcard_text_style, one, 7);
         if (unit != -1)
-            text_printf_centered(x, 176.0f, g_memcard_port_fmt, 0xFFE0E0E0, g_vmu_slot_labels[unit]);
+            text_printf_centered(x, 176.0f, g_memcard_port_fmt, SC_COLOR_LIGHT_GREY,
+                                 g_vmu_slot_labels[unit]);
         else if (g_system.blink)
-            text_printf_centered(x, 260.0f, g_memcard_missing_text, 0xFFE07010);
-        if (!s->state)
-            text_printf_centered(x, 366.0f, g_memcard_action_prompt_fmt, 0xFFE0E0E0, g_save_load_labels[loading]);
+            text_printf_centered(x, 260.0f, g_memcard_missing_text, WARNING_COLOR);
+        if (!menu->state)
+            text_printf_centered(x, 366.0f, g_memcard_action_prompt_fmt, SC_COLOR_LIGHT_GREY,
+                                 g_save_load_labels[loading]);
         else {
             if (message[1].text == TAB(10))
-                text_printf_centered(320.0f, 284.0f, g_memcard_confirm_buttons_text);
-            menu_message_draw(&message[0], s->font, 1.0f / 0.0005f, one);
-            menu_message_draw(&message[1], s->font, 1.0f / 0.0005f, one);
+                text_printf_centered(SC_SCREEN_CENTER_X, 284.0f, g_memcard_confirm_buttons_text);
+            menu_message_draw(&message[0], menu->font, 1.0f / 0.0005f, one);
+            menu_message_draw(&message[1], menu->font, 1.0f / 0.0005f, one);
             menu_draw_pulse_panel(10.0f, 252.0f, 1.0f / 0.00058f, 620.0f, 64.0f, 0xA0C08080);
         }
-        option_memcard_draw_model(2, held, s->model_angle);
+        option_memcard_draw_model(2, held, menu->model_angle);
         if (!loading) {
-            if (s->state) ;
-            option_set_help(37, 0xFFE8E8E8);
+            if (menu->state)
+                ;
+            option_set_help(37, SC_COLOR_WHITE);
         }
     }
     return 0;
@@ -577,17 +664,17 @@ int save_write_file(int unit, int kind, int *done)
     int result;
 
     file = g_work_ram;
-    file += 0x78c000;
+    file += SAVE_BUFFER;
     if (!(unit & 1))
         vmu_lcd_draw_frame(unit / 2, 2, g_vmu_lcd_blank_image, 0);
     flags = g_system_pad_merged;
-    flags->b;                       /* read, but not used */
+    flags->b; /* read, but not used */
     switch (kind) {
     case 1:
         buffer = 2048;
         buffer += file;
-        buffer += 31;
-        buffer &= ~31;
+        buffer += SC_ALIGN_32;
+        buffer &= ~SC_ALIGN_32;
         size = ranking_build_upload_page(file, buffer);
         break;
     default:
@@ -595,8 +682,8 @@ int save_write_file(int unit, int kind, int *done)
         size = g_save_data_size;
         buffer = size;
         buffer += file;
-        buffer += 31;
-        buffer &= ~31;
+        buffer += SC_ALIGN_32;
+        buffer &= ~SC_ALIGN_32;
         break;
     }
     result = vmu_save_backup_image(kind, size, file, buffer, unit, done);
@@ -611,13 +698,13 @@ void save_begin_load(int unit, int done)
     int size;
 
     file = g_work_ram;
-    file += 0x78c000;
+    file += SAVE_BUFFER;
     if (!(unit & 1))
         vmu_lcd_draw_frame(unit / 2, 1, g_vmu_lcd_blank_image, 0);
     size = g_save_data_size;
     size += file;
-    size += 31;
-    size &= ~31;
+    size += SC_ALIGN_32;
+    size &= ~SC_ALIGN_32;
     vmu_load_backup_file(0, size, unit, done, g_save_load_buffer);
 }
 
@@ -627,8 +714,8 @@ int save_finish_load(void)
     int result;
 
     file = g_work_ram;
-    file += 0x78c000;
-    result = vmu_extract_backup_data(file, (g_save_data_size + file + 31) & ~31);
+    file += SAVE_BUFFER;
+    result = vmu_extract_backup_data(file, (g_save_data_size + file + SC_ALIGN_32) & ~SC_ALIGN_32);
     if (result >= 0)
         result = save_unpack_data(file);
     return result;
@@ -648,22 +735,22 @@ int save_autosave_write(int file, int *done)
         unit = stage->unit;
         if (!vmu_is_ready(unit)) {
             for (tries = 1; tries > 0; tries--) {
-                for (unit = 0; unit < 8; unit++)
+                for (unit = 0; unit < UNIT_COUNT; unit++)
                     if (vmu_is_ready(unit))
                         break;
-                if (unit != 8)
+                if (unit != UNIT_COUNT)
                     break;
             }
         }
-        if (unit != 8) {
+        if (unit != UNIT_COUNT) {
             if (!(unit & 1))
                 vmu_lcd_draw_frame(unit / 2, 2, g_vmu_lcd_blank_image, 0);
             save_pack_data(file);
             size = g_save_data_size;
             buffer = size;
             buffer += file;
-            buffer += 31;
-            buffer &= ~31;
+            buffer += SC_ALIGN_32;
+            buffer &= ~SC_ALIGN_32;
             result = vmu_save_backup_image(0, size, file, buffer, unit, done);
         } else
             result = -1;
@@ -689,15 +776,15 @@ int save_find_target_unit(int file)
     unit = stage->unit;
     if (!vmu_is_ready(unit)) {
         for (tries = 1; tries > 0; tries--) {
-            for (unit = 0; unit < 8; unit++) {
+            for (unit = 0; unit < UNIT_COUNT; unit++) {
                 if (vmu_is_ready(unit))
                     break;
             }
-            if (unit != 8)
+            if (unit != UNIT_COUNT)
                 break;
         }
     }
-    if (unit == 8)
+    if (unit == UNIT_COUNT)
         unit = -1;
     else {
         if (vmu_check_file_exists(unit, file)) {
@@ -709,7 +796,7 @@ int save_find_target_unit(int file)
     return unit;
 }
 
-int save_write_raw_file(int a, int b, int c, int d)
+int save_write_raw_file(int name, int buffer, int size, int done)
 {
     register Stage *stage;
     register int unit;
@@ -720,15 +807,15 @@ int save_write_raw_file(int a, int b, int c, int d)
     unit = stage->unit;
     if (!vmu_is_ready(unit)) {
         for (tries = 1; tries > 0; tries--) {
-            for (unit = 0; unit < 8; unit++)
+            for (unit = 0; unit < UNIT_COUNT; unit++)
                 if (vmu_is_ready(unit))
                     break;
-            if (unit != 8)
+            if (unit != UNIT_COUNT)
                 break;
         }
     }
-    if (unit != 8)
-        result = vmu_save_file(unit, a, b, c, d);
+    if (unit != UNIT_COUNT)
+        result = vmu_save_file(unit, name, buffer, size, done);
     else
         result = -1;
     if (!result)
@@ -751,19 +838,19 @@ int save_autoload_begin(int file, int done)
     unit = stage->unit;
     if (!vmu_is_ready(unit)) {
         for (tries = 1; tries > 0; tries--) {
-            for (unit = 0; unit < 8; unit++)
+            for (unit = 0; unit < UNIT_COUNT; unit++)
                 if (vmu_is_ready(unit))
                     break;
-            if (unit != 8)
+            if (unit != UNIT_COUNT)
                 break;
         }
     }
-    if (unit != 8) {
+    if (unit != UNIT_COUNT) {
         size = g_save_data_size;
         buffer = file;
         buffer += size;
-        buffer += 31;
-        buffer &= ~31;
+        buffer += SC_ALIGN_32;
+        buffer &= ~SC_ALIGN_32;
         if (!(unit & 1))
             vmu_lcd_draw_frame(unit / 2, 1, g_vmu_lcd_blank_image, 0);
         vmu_load_backup_file(0, buffer, unit, done, g_save_load_buffer);
@@ -783,8 +870,8 @@ int save_autoload_finish(int file)
     stage = &g_option_menu;
     size = stage->size;
     size += file;
-    size += 31;
-    size &= ~31;
+    size += SC_ALIGN_32;
+    size &= ~SC_ALIGN_32;
     result = vmu_extract_backup_data(file, size);
     if (result >= 0)
         result = save_unpack_data(file);
@@ -817,9 +904,9 @@ void save_pack_data(int file)
     data = start;
     for (part = g_save_layout, table = g_option_items; part->data; part++) {
         switch (part->kind) {
-        case 0:
+        case PART_OPTIONS:
             option = table;
-            table->value;           /* read, but not used */
+            table->value; /* read, but not used */
             to = data;
             for (count = part->count; count > 0; count--) {
                 *to++ = option->value;
@@ -827,7 +914,7 @@ void save_pack_data(int file)
             }
             data = to;
             break;
-        case 1:
+        case PART_BYTES:
             bytes = part->size * part->count;
             mem_copy_aligned(data, part->data, bytes);
             data += bytes;
@@ -836,7 +923,7 @@ void save_pack_data(int file)
             break;
         }
     }
-    save_encode_block(file, start, size - 10);
+    save_encode_block(file, start, size - FILE_TAIL);
 }
 
 /* Check loaded data and spread it out again. */
@@ -858,15 +945,15 @@ int save_unpack_data(int file)
 
     size = g_save_data_size;
     data = (char *)(file + size);
-    result = save_decode_block(data, file, size - 10);
+    result = save_decode_block(data, file, size - FILE_TAIL);
     if (result)
         return result;
     for (part = g_save_layout, table = g_option_items; part->data; part++) {
         switch (part->kind) {
-        case 0:
+        case PART_OPTIONS:
             count = part->count;
             option = table;
-            table->value;           /* read, but not used */
+            table->value; /* read, but not used */
             from = (unsigned char *)data;
             while (count > 0) {
                 option->value = *from++;
@@ -875,7 +962,7 @@ int save_unpack_data(int file)
             }
             data = (char *)from;
             break;
-        case 1:
+        case PART_BYTES:
             if (part->data != g_vmu_save_icon) {
                 bytes = part->size * part->count;
                 mem_copy_aligned(part->data, data, bytes);

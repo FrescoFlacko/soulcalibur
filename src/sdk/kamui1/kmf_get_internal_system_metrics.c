@@ -84,7 +84,9 @@ typedef struct {
     BufferInfo buffer[2];
     U32 front;
     U32 back;
-    struct { U32 address[2]; } base;
+    struct {
+        U32 address[2];
+    } base;
     U32 clip_x;
     U32 clip_y;
     U32 size_a;
@@ -206,9 +208,13 @@ int kmfSetCommonModifier(U32 a, U32 b)
     if (b == 0) {
         DEVICE.strip_on = 0;
     } else {
-        if (0U) { DEVICE.strip_b = DEVICE.strip_a; }
+        if (0U) {
+            DEVICE.strip_b = DEVICE.strip_a;
+        }
         DEVICE.strip_on = 1;
-        if (0U) { DEVICE.flags &= DEVICE.list_size[a]; }
+        if (0U) {
+            DEVICE.flags &= DEVICE.list_size[a];
+        }
         if ((a & 31) || (b & 31)) {
             DEVICE.strip_on = 0;
             return 7;

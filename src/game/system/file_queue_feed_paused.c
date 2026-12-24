@@ -1,4 +1,5 @@
 /* @unit 8c0ad040-8c0ad160 @fill NOP:00 -round=zero -speed */
+/* Goes on with a disc read that was paused for a sound stream. */
 #include "game/file.h"
 
 extern int g_file_queue_dummy_done;

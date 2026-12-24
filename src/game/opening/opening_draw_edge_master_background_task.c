@@ -1,66 +1,73 @@
 /* @unit 8c0de000-8c0de720 -round=zero -speed */
+/* Opening: draws the background of Edge Master's scene. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 
+#define BACKDROP_DEPTH 0.001f /* behind everything else */
+
+/* Draws the background of Edge Master's scene: fifteen tall pictures that pass from right to left, brightest in
+ * the middle of the screen, over a chequered floor of two textures. */
 void opening_draw_edge_master_background_task(void)
 {
-    Task *t;
-    SceneState *s;
+    Task *task;
+    SceneState *state;
     int i;
     int j;
     int k;
-    int n;
-    float f;
+    int tile;
+    float scroll;
 
     if (0) /* SHC regalloc barrier */
-        t->frames++;
-    t = g_task_current;
-    s = &g_opening_state;
-    f = (unsigned int)g_task_current->frames * 6.0f;
-    n = 1;
+        task->frames++;
+    task = g_task_current;
+    state = &g_opening_state;
+    scroll = (unsigned int)g_task_current->frames * 6.0f;
+    tile = 1;
     for (i = 0; i < 15; i++) {
         Quad quad;
-        Quad *q = &quad;
-        float x;
-        float a;
-        q->x = i * 160.0f - f + 640.0f;
-        q->y = 32.0f;
-        q->z = 0.001f;
-        q->w = 160.0f;
-        q->h = 380.0f;
-        q->u = 128;
-        q->v = 256;
-        q->tex = s->tex[i];
-        q->palette = 16;
-        x = q->x + 80.0f;
-        if (x <= 320.0f)
-            a = 1.0f - (320.0f - x) / 320.0f;
+        Quad *picture = &quad;
+        float center;
+        float brightness;
+        picture->x = i * 160.0f - scroll + SC_SCREEN_WIDTH_F;
+        picture->y = 32.0f;
+        picture->z = BACKDROP_DEPTH;
+        picture->w = 160.0f;
+        picture->h = 380.0f;
+        picture->u = 128;
+        picture->v = 256;
+        picture->tex = state->tex[i];
+        picture->palette = 16;
+        center = picture->x + 80.0f;
+        if (center <= 320.0f)
+            brightness = 1.0f - (320.0f - center) / 320.0f;
         else
-            a = 1.0f - (x - 320.0f) / 320.0f;
-        if (x < 81.0f || x > 561.0f)
-            a = 0.0001f;
-        q->brightness = a;
-        q->alpha = -2;
-        q->rotation = 0;
-        render_draw_palette_sprite(q);
+            brightness = 1.0f - (center - SC_SCREEN_CENTER_X) / 320.0f;
+        if (center < 81.0f || center > 561.0f)
+            brightness = 0.0001f;
+        picture->brightness = brightness;
+        picture->alpha = -2;
+        picture->rotation = 0;
+        render_draw_palette_sprite(picture);
     }
+    /* The tiles behind them. */
     for (k = 0; k < 4; k++) {
         Sprite quad;
-        Sprite *q = &quad;
+        Sprite *picture = &quad;
         for (j = 0; j < 5; j++) {
-            q->x = j * 128.0f;
-            q->y = k * 128.0f;
-            q->z = 0.001f;
-            q->w = 128.0f;
-            q->h = 128.0f;
-            q->u = 128;
-            q->v = 128;
-            q->tex = s->tex[n + 15];
-            q->brightness = 1.0f;
-            q->alpha = -1;
-            q->rotation = 0;
-            render_draw_sprite(q);
-            n = 1 - n;
+            picture->x = j * 128.0f;
+            picture->y = k * 128.0f;
+            picture->z = BACKDROP_DEPTH;
+            picture->w = 128.0f;
+            picture->h = 128.0f;
+            picture->u = 128;
+            picture->v = 128;
+            picture->tex = state->tex[tile + 15];
+            picture->brightness = 1.0f;
+            picture->alpha = -1;
+            picture->rotation = 0;
+            render_draw_sprite(picture);
+            tile = 1 - tile;
         }
     }
-    t->frames++;
+    task->frames++;
 }

@@ -1,19 +1,33 @@
 /* @unit 8c011980-8c011be0 -round=zero -speed */
-/* Fighter camera shake state: unpacks a packed parameter word, steps the shake, applies it to the position. */
+/* Homing settings of a move, the extra turn of the body, and holding a set distance to the opponent. */
 #include "game/battle.h"
 
 extern float g_homing_strength_table[];
 extern float math_wrap_half_turn(float x);
 extern GameState g_match;
 
+/* The homing parameters of a move, packed in 13 bits. */
+#define HOMING_EASE_MASK 3
+#define HOMING_FIELD_MASK 7
+#define HOMING_STRENGTH_SHIFT 5
+#define HOMING_LOCK_SHIFT 12
+#define HOMING_WINDOW_SHIFT 8
+#define HOMING_WINDOW_MASK 15
+#define TURN_OFFSET_FOLLOW 3
+#define PERCENT 100.0f
+#define LEAST_DISTANCE 0.001f
+#define HOLD_EASE 0.125f
+#define HOLD_STEP 0.064f
+
 void fighter_set_homing_params(Fighter *obj, int param)
 {
     obj->homing_params = param;
-    obj->homing_ease = param & 3;
-    obj->homing_split = (param >> 2) & 7;
-    obj->homing_strength = g_homing_strength_table[(param >> 5) & 7];
-    obj->homing_locks_angle = (param >> 12) & 1;
-    obj->homing_window = (param >> 8) & 15;
+    obj->homing_ease = param & HOMING_EASE_MASK;
+    obj->homing_split = (param >> 2) & HOMING_FIELD_MASK;
+    obj->homing_strength =
+        g_homing_strength_table[(param >> HOMING_STRENGTH_SHIFT) & HOMING_FIELD_MASK];
+    obj->homing_locks_angle = (param >> HOMING_LOCK_SHIFT) & 1;
+    obj->homing_window = (param >> HOMING_WINDOW_SHIFT) & HOMING_WINDOW_MASK;
 }
 
 void fighter_update_turn_offset(Fighter *obj)
@@ -29,8 +43,9 @@ void fighter_update_turn_offset(Fighter *obj)
         if (obj->turn_offset_frames-- > 0)
             obj->turn_offset += obj->turn_offset_step;
         break;
-    case 3:
-        obj->turn_offset += (obj->turn_offset_target - obj->turn_offset) * (float)obj->turn_offset_frames / 100.0f;
+    case TURN_OFFSET_FOLLOW:
+        obj->turn_offset +=
+            (obj->turn_offset_target - obj->turn_offset) * (float)obj->turn_offset_frames / PERCENT;
         break;
     }
     obj->turn_offset = math_wrap_half_turn(obj->turn_offset);
@@ -42,29 +57,29 @@ void fighter_update_turn_offset(Fighter *obj)
 
 void fighter_apply_distance_hold(Fighter *obj)
 {
-    float dx, dz, d2, d, t, u, k, x, z;
+    float delta_x, delta_z, distance_sq, distance, scale, excess, k, x, z;
     float base_z;
 
     if (obj->hold_distance_on == 0)
         return;
-    dx = obj->tracked_x;
+    delta_x = obj->tracked_x;
     base_z = obj->tracked_z;
-    dz = base_z;
-    dx = dx - obj->root_matrix->x;
-    dz = dz - obj->root_matrix->z;
-    d2 = dx * dx + dz * dz;
-    d = MAX_F(sqrt(d2), 0.001f);
-    u = g_match.fighter_distance - obj->min_hold_distance;
-    if (u < 0.0f) {
-        obj->hold_distance -= u * 0.125f;
+    delta_z = base_z;
+    delta_x = delta_x - obj->root_matrix->x;
+    delta_z = delta_z - obj->root_matrix->z;
+    distance_sq = delta_x * delta_x + delta_z * delta_z;
+    distance = MAX_F(sqrt(distance_sq), LEAST_DISTANCE);
+    excess = g_match.fighter_distance - obj->min_hold_distance;
+    if (excess < 0.0f) {
+        obj->hold_distance -= excess * HOLD_EASE;
     } else {
         obj->hold_distance += obj->hold_distance_step;
         obj->hold_distance = MAX_F(obj->min_hold_distance, obj->hold_distance);
     }
-    t = obj->hold_distance / d;
-    x = dx * t;
-    z = dz * t;
-    k = MIN_F(ABS_F(obj->unk_034C), 0.064f);
-    obj->pos.x -= ((x - dx) * k) / 0.064f;
-    obj->pos.z = obj->pos.z - ((z - dz) * k) / 0.064f;
+    scale = obj->hold_distance / distance;
+    x = delta_x * scale;
+    z = delta_z * scale;
+    k = MIN_F(ABS_F(obj->unk_034C), HOLD_STEP);
+    obj->pos.x -= ((x - delta_x) * k) / HOLD_STEP;
+    obj->pos.z = obj->pos.z - ((z - delta_z) * k) / HOLD_STEP;
 }

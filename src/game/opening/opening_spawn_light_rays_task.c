@@ -1,5 +1,7 @@
 /* @unit 8c0db6e0-8c0dbb20 -round=zero -speed */
+/* Opening: creates rays of light for 80 frames. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 typedef struct {
     int unk_00;
     int unk_04;
@@ -46,114 +48,119 @@ extern int rand(void);
 extern float rand_lfsr_unit(void);
 extern void opening_animate_light_ray_task();
 extern void wind_init_from_vector();
+
+/* Creates up to eight rays of light per frame for 20 frames, and ends after 80. A ray is a long thin quad that
+ * reaches into the depth. The rays start farther to the right with time, and turn away to both sides more and
+ * more. */
 void opening_spawn_light_rays_task(void)
 {
-    Vec4 v[4];
-    float base, g, h, x, y, z, far;
+    Vec4 corners[4];
+    float start_x, right_turn, left_turn, half_width, length, far_z, extra_depth;
     int i, count, frame;
-    Vec4 *p, *b, *c, *d;
-    FaceTask *q;
-    FaceWork *w;
-    SceneState *s;
-    Texture *tex;
-    Task *t;
+    Vec4 *corner0, *corner1, *corner2, *corner3;
+    FaceTask *ray;
+    FaceWork *face;
+    SceneState *state;
+    Texture *texture;
+    Task *task;
 
-    t = g_task_current;
-    s = &g_opening_state;
-    tex = &g_texture_table[s->tex[0]];
-    frame = t->frames;
+    task = g_task_current;
+    state = &g_opening_state;
+    texture = &g_texture_table[state->tex[0]];
+    frame = task->frames;
     if (frame < 20) {
         if (0) /* SHC regalloc barrier */
-            wind_init_from_vector(d);
+            wind_init_from_vector(corner3);
         count = rand_lfsr_unit() * 8.0f + 1.0f;
         i = 0;
-        p = &v[0];
-        b = &v[1];
-        c = &v[2];
-        d = &v[3];
-        base = frame * 0.35f + -3.5f;
-        g = frame * 0.025f;
-        h = -g;
+        corner0 = &corners[0];
+        corner1 = &corners[1];
+        corner2 = &corners[2];
+        corner3 = &corners[3];
+        start_x = frame * 0.35f + -3.5f;
+        right_turn = frame * 0.025f;
+        left_turn = -right_turn;
         for (; i < count; i++) {
             if (0) /* SHC regalloc barrier */
-                c++;
+                corner2++;
             if (0) /* SHC regalloc barrier */
-                wind_init_from_vector(d);
-            x = RND() * 7.6296274e-06f + 0.125f;
-            y = rand_lfsr_unit() * 6.5f + 6.5f;
-            far = rand_lfsr_unit() * 20.0f + 90.5f;
-            p->x = -x;
-            p->y = 0.0f;
-            p->z = z = -8.0f - far;
-            p->w = 1.0f;
-            b->x = x;
-            b->y = 0.0f;
-            b->z = z;
-            b->w = 1.0f;
-            c->x = -x;
-            c->y = -y;
-            c->z = -8.0f;
-            c->w = 1.0f;
-            d->x = x;
-            d->y = -y;
-            d->z = -8.0f;
-            d->w = 1.0f;
+                wind_init_from_vector(corner3);
+            half_width = RND() * 7.6296274e-06f + 0.125f;
+            length = rand_lfsr_unit() * 6.5f + 6.5f;
+            extra_depth = rand_lfsr_unit() * 20.0f + 90.5f;
+            corner0->x = -half_width;
+            corner0->y = 0.0f;
+            corner0->z = far_z = -8.0f - extra_depth;
+            corner0->w = 1.0f;
+            corner1->x = half_width;
+            corner1->y = 0.0f;
+            corner1->z = far_z;
+            corner1->w = 1.0f;
+            corner2->x = -half_width;
+            corner2->y = -length;
+            corner2->z = -8.0f;
+            corner2->w = 1.0f;
+            corner3->x = half_width;
+            corner3->y = -length;
+            corner3->z = -8.0f;
+            corner3->w = 1.0f;
             if (0) /* SHC regalloc barrier */
-                w->spin *= 6.10370137e-07f;
-            q = (FaceTask *)task_create(4, 1, opening_animate_light_ray_task, g_opening_light_ray_task_name);
-            q->wait = q->lifetime = (unsigned int)(rand_lfsr_unit() * 10.0f + 10.0f);
-            q->x = base;
-            q->y = 0.0f;
-            q->z = 0.0f;
-            q->pos_w = 1.0f;
-            w = &q->w;
-            w->phase = rand_lfsr_unit() * 0.35f;
-            w->image = 2;
-            w->kind = 1;
-            w->points = 4;
-            w->own_uv = 0;
-            w->own_points = 0;
+                face->spin *= 6.10370137e-07f;
+            ray = (FaceTask *)task_create(SC_TASK_KIND_FACE, 1, opening_animate_light_ray_task,
+                                          g_opening_light_ray_task_name);
+            ray->wait = ray->lifetime = (unsigned int)(rand_lfsr_unit() * 10.0f + 10.0f);
+            ray->x = start_x;
+            ray->y = 0.0f;
+            ray->z = 0.0f;
+            ray->pos_w = 1.0f;
+            face = &ray->w;
+            face->phase = rand_lfsr_unit() * 0.35f;
+            face->image = 2;
+            face->kind = 1;
+            face->points = 4;
+            face->own_uv = 0;
+            face->own_points = 0;
             if (0) /* SHC regalloc barrier */
                 debug_print_stub(0);
-            w->shade = 0;
-            w->offset_color = 0;
-            w->vertices[0] = *p;
-            w->vertices[1] = *b;
-            w->vertices[2] = *c;
-            w->vertices[3] = *d;
-            w->head = &w->parameter;
-            w->parameter = 0x8080000B;
-            w->isp = 0x88000000;
-            w->tsp = 0x84B120DB;
-            w->texture = (tex->address >> 3 & 0x1FFFFF) | tex->format;
-            w->rot_x = 0.0f;
-            w->rot_y = 0.0f;
+            face->shade = 0;
+            face->offset_color = 0;
+            face->vertices[0] = *corner0;
+            face->vertices[1] = *corner1;
+            face->vertices[2] = *corner2;
+            face->vertices[3] = *corner3;
+            face->head = &face->parameter;
+            face->parameter = 0x8080000B;
+            face->isp = SC_ISP_DEPTH_GREATER;
+            face->tsp = 0x84B120DB;
+            face->texture = (texture->address >> 3 & SC_TCW_ADDRESS) | texture->format;
+            face->rot_x = 0.0f;
+            face->rot_y = 0.0f;
             if (rand_lfsr_unit() < 0.5f) {
-                w->rot_z = g + rand_lfsr_unit() * 0.05f + -0.25f;
-                if (w->rot_z > -0.25f && w->rot_z < 0.25f)
-                    w->spin = RND() * 6.10370137e-07f;
+                face->rot_z = right_turn + rand_lfsr_unit() * 0.05f + -0.25f;
+                if (face->rot_z > -0.25f && face->rot_z < 0.25f)
+                    face->spin = RND() * 6.10370137e-07f;
                 else
-                    w->spin = -(RND() * 6.10370137e-07f);
+                    face->spin = -(RND() * 6.10370137e-07f);
             } else {
                 if (0) /* SHC regalloc barrier */
-                    c++;
-                w->rot_z = h - rand_lfsr_unit() * 0.05f + -0.25f;
-                if (w->rot_z > -0.25f && w->rot_z < 0.25f)
-                    w->spin = RND() * 6.10370137e-07f;
+                    corner2++;
+                face->rot_z = left_turn - rand_lfsr_unit() * 0.05f + -0.25f;
+                if (face->rot_z > -0.25f && face->rot_z < 0.25f)
+                    face->spin = RND() * 6.10370137e-07f;
                 else
-                    w->spin = -(RND() * 6.10370137e-07f);
+                    face->spin = -(RND() * 6.10370137e-07f);
             }
         }
         if (0) /* SHC regalloc barrier */
-            wind_init_from_vector(g);
+            wind_init_from_vector(right_turn);
     }
     if (0) /* SHC regalloc barrier */
-        p++;
-    t->frames++;
+        corner0++;
+    task->frames++;
     if (0) /* SHC regalloc barrier */
-        wind_init_from_vector(h);
+        wind_init_from_vector(left_turn);
     if (0) /* SHC regalloc barrier */
-        c++;
-    if (TASK_FRAMES(t) >= 80)
-        task_destroy(t, 1);
+        corner2++;
+    if (TASK_FRAMES(task) >= 80)
+        task_destroy(task, SC_TASK_END_TREE);
 }

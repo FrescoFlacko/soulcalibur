@@ -49,6 +49,6 @@ void njReleaseCacheTextureAll(void)
         }
         if (_nj_texmemlist[i].globalIndex != -1)
             if (_nj_texmemlist[i].texflag == 0)
-            njFreeTexMemList(&_nj_texmemlist[i]);
+                njFreeTexMemList(&_nj_texmemlist[i]);
     }
 }

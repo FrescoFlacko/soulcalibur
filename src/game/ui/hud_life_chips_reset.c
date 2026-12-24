@@ -1,6 +1,10 @@
 /* @unit 8c0aa320-8c0aa4c0 -round=zero -speed */
+/* Life gauges: puts the gauge and its chips back to full. */
+#include "game/sc_ui_defs.h"
 
-typedef struct { float x, y, z, w; } Vec4;
+typedef struct {
+    float x, y, z, w;
+} Vec4;
 
 typedef struct Node {
     struct Node *next, *prev;
@@ -10,21 +14,21 @@ typedef struct Node {
     Vec4 speed;
     Vec4 corners[16];
     int alpha;
-} Node;                             /* 0x148 bytes */
+} Node; /* 0x148 bytes */
 
 typedef struct {
     float height;
     char unk_04[0x48 - 0x04];
-    Node *first, *last, *free;      /* 0x48 */
-    Node origin;                  /* 0x54, copied into each new node */
+    Node *first, *last, *free; /* 0x48 */
+    Node origin; /* 0x54, copied into each new node */
     Node node[7];
 } Trail;
 
 typedef struct {
     char unk_0000[0x5C0C];
-    int index;                      /* 0x5C0C */
+    int side; /* 0x5C0C */
     char unk_5C10[0x7D54 - 0x5C10];
-    float life;                   /* 0x7D54 */
+    float life; /* 0x7D54 */
     char unk_7D58[0x86DC - 0x7D58];
 } Fighter;
 
@@ -45,7 +49,7 @@ void hud_life_chips_reset_all(void)
 void hud_life_chips_reset(Fighter *player)
 {
     register int i;
-    register Trail *trail = &g_hud_life_chips[player->index];
+    register Trail *trail = &g_hud_life_chips[player->side];
     register Node *node;
     register Vec4 *v;
 
@@ -64,7 +68,7 @@ void hud_life_chips_reset(Fighter *player)
     v->z = 0.0f;
     v = node->corners;
     v[8].x = v[9].x = v[10].x = v[11].x = v[5].x = v[7].x = v[12].x = v[13].x = v[14].x = v[15].x =
-        player->life * 1.9999998f / 240.0f;
+        player->life * 1.9999998f / SC_MAX_LIFE;
     trail->last = 0;
     trail->first = 0;
     trail->free = ++node;

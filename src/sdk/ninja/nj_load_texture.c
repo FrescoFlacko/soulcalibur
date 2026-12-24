@@ -773,7 +773,8 @@ Sint32 njLoadMemoryTexture(NJS_TEXLIST *texlist, Uint32 n)
             _nj_load_texinfo_ptr_ = njTexMemList(globalIndex);
             njMemCopy(_nj_load_texinfo_ptr_, info, 44);
             if ((err = njLoadTexMemFromMemory(tn, _nj_load_texinfo_ptr_)) < 0) {
-                njMemCopy(&_nj_load_texinfo_work_.texsurface, &_nj_load_texinfo_ptr_->texsurface, 40);
+                njMemCopy(&_nj_load_texinfo_work_.texsurface, &_nj_load_texinfo_ptr_->texsurface,
+                          40);
                 njEntryTexMemList(tm, _nj_load_texinfo_ptr_, globalIndex, 0, bank);
                 (*tm)->dummy = -err;
                 (*tm)->count = 0;
@@ -781,8 +782,8 @@ Sint32 njLoadMemoryTexture(NJS_TEXLIST *texlist, Uint32 n)
                 _nj_texerr_.globalIndex = globalIndex;
                 return -1;
             } else {
-                njEntryTexMemList((NJS_TEXMEMLIST **)&tn->texaddr, _nj_load_texinfo_ptr_, globalIndex, 2,
-                                  bank);
+                njEntryTexMemList((NJS_TEXMEMLIST **)&tn->texaddr, _nj_load_texinfo_ptr_,
+                                  globalIndex, 2, bank);
                 (*tm)->dummy = 0;
                 njSetTextureParam(*tm);
                 if (pal)
@@ -806,7 +807,8 @@ Sint32 njLoadMemoryTexture(NJS_TEXLIST *texlist, Uint32 n)
             _nj_load_texinfo_ptr_ = njTexMemList(globalIndex);
             njMemCopy(_nj_load_texinfo_ptr_, info, 44);
             if ((err = njLoadTexMemFromMemory(tn, _nj_load_texinfo_ptr_)) < 0) {
-                njMemCopy(&_nj_load_texinfo_work_.texsurface, &_nj_load_texinfo_ptr_->texsurface, 40);
+                njMemCopy(&_nj_load_texinfo_work_.texsurface, &_nj_load_texinfo_ptr_->texsurface,
+                          40);
                 njEntryTexMemList(tm, _nj_load_texinfo_ptr_, globalIndex, 0, bank);
                 (*tm)->dummy = -err;
                 (*tm)->count = 0;

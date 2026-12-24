@@ -1,5 +1,5 @@
-#ifndef GAME_MATCHED_SLICE1_H
-#define GAME_MATCHED_SLICE1_H
+#ifndef GAME_COMBAT_H
+#define GAME_COMBAT_H
 
 /* Layouts used by the wave 2 units of 8C010380-8C038380. A field is named after its offset until its use is
  * known. Fighter is the per-player work area (two of them, at 8C24A958). */
@@ -146,7 +146,10 @@ struct Fighter {
     int ai_difficulty;
     int ai_stage;
     char pad_5C24[0xC];
-    union { signed char b_5C30; int i_5C30; } character;
+    union {
+        signed char b_5C30;
+        int i_5C30;
+    } character;
     char pad_5C34[0x4];
     int costume;
     int history[32];
@@ -193,11 +196,23 @@ struct Fighter {
     unsigned short gamepad_held;
     unsigned short gamepad_pressed;
     char pad_787C[0xC];
-    union { int i_7888; unsigned int u_7888; } buttons_held;
-    union { int i_788C; unsigned int u_788C; } buttons_mirrored;
-    union { int i_7890; unsigned int u_7890; } buttons_pressed;
+    union {
+        int i_7888;
+        unsigned int u_7888;
+    } buttons_held;
+    union {
+        int i_788C;
+        unsigned int u_788C;
+    } buttons_mirrored;
+    union {
+        int i_7890;
+        unsigned int u_7890;
+    } buttons_pressed;
     char pad_7894[0x4];
-    union { signed char b_7898; int i_7898; } stick;
+    union {
+        signed char b_7898;
+        int i_7898;
+    } stick;
     int stick_pressed;
     int attack_held;
     int attack_pressed;
@@ -684,7 +699,10 @@ struct Model {
     Pose *prev;
     Mtx mtx_1DC;
     char pad_021C[0x14];
-    union { int value; signed char byte[4]; } color;
+    union {
+        int value;
+        signed char byte[4];
+    } color;
     Vec3 view;
     char pad_0240[0xE9C];
     Pose pose[2];

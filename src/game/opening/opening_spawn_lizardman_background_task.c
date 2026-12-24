@@ -1,5 +1,7 @@
 /* @unit 8c0dc9e0-8c0dd100 -round=zero -speed */
+/* Opening: creates the tiles of Lizardman's background, and moves a layer of the hill. */
 #include "game/opening_setup.h"
+#include "game/sc_ui_defs.h"
 typedef struct {
     int unk_00;
     int unk_04;
@@ -46,30 +48,34 @@ extern char g_opening_background_tile_task_name[];
 extern int rand(void);
 extern float rand_lfsr_unit(void);
 extern void opening_animate_lizardman_tile_task(void);
-extern int texture_create_uv_grid(int *out, int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l);
+extern int texture_create_uv_grid(int *out, int a, int b, int c, int d, int e, int f, int g, int h,
+                                  int i, int j, int k, int l);
 
 void opening_spawn_lizardman_background_task(void)
 {
-    Task *t = g_task_current;
-    SceneState *s = &g_opening_state;
-    int a = s->work_top;
-    Texture *tex = &g_texture_table[s->tex[0]];
-    int h;
+    Task *task = g_task_current;
+    SceneState *scene = &g_opening_state;
+    int work_top = scene->work_top;
+    Texture *texture = &g_texture_table[scene->tex[0]];
+    int uv_table;
     int i;
     int j;
 
-    if (t->frames == 0) {
+    if (task->frames == 0) {
         for (i = 0; i < 8; i++) {
             for (j = 0; j < 11; j++) {
-                SpriteTask *q;
+                SpriteTask *sprite_task;
                 SpriteWork *w;
-                a = texture_create_uv_grid(&h, a, 16, 64, 62, 0, 2, 4, 256, 256, 0, 2, 0);
-                q = (SpriteTask *)task_create(3, 1, opening_animate_lizardman_tile_task, g_opening_background_tile_task_name);
-                w = &q->w;
-                q->x = j * 64.0f;
-                q->y = i * 64.0f;
-                q->z = 0.00001f;
-                q->pos_w = 1.0f;
+                work_top = texture_create_uv_grid(&uv_table, work_top, 16, 64, 62, 0, 2, 4, 256,
+                                                  256, 0, 2, 0);
+                sprite_task = (SpriteTask *)task_create(SC_TASK_KIND_SPRITE_3, 1,
+                                                        opening_animate_lizardman_tile_task,
+                                                        g_opening_background_tile_task_name);
+                w = &sprite_task->w;
+                sprite_task->x = j * 64.0f;
+                sprite_task->y = i * 64.0f;
+                sprite_task->z = 0.00001f;
+                sprite_task->pos_w = 1.0f;
                 w->x = 32.0f;
                 w->y = 32.0f;
                 w->w = 1.0f;
@@ -82,42 +88,43 @@ void opening_spawn_lizardman_background_task(void)
                 w->wide = 0;
                 w->frame = 0;
                 w->head = &w->parameter;
-                w->uv = h;
+                w->uv = uv_table;
                 w->parameter = 0xA0840089;
-                w->isp = 0xCA400000;
+                w->isp = SC_ISP_SPRITE_GEQUAL;
                 w->tsp = 0x2091A0ED;
-                w->texture = (tex->address >> 3 & 0x1FFFFF) | tex->format;
+                w->texture = (texture->address >> 3 & SC_TCW_ADDRESS) | texture->format;
                 w->color = w->base_color = 0xFFFFFFFF;
                 w->offset_color = 0;
-                w->frame_step = (rand() & 0x7FFF) * (0.1f / 32767.0f) + 0.45f;
+                w->frame_step = (rand() & SC_RAND_MAX) * (0.1f / 32767.0f) + 0.45f;
                 w->frame_time = rand_lfsr_unit() * 32.0f;
             }
         }
         if (0) /* SHC regalloc barrier */
-            h = 0xA0840089;
+            uv_table = 0xA0840089;
         if (0) /* SHC regalloc barrier */
-            h++;
-        while (0) ; /* SHC regalloc barrier */
+            uv_table++;
+        while (0)
+            ; /* SHC regalloc barrier */
     }
-    t->frames++;
+    task->frames++;
 }
 
 void opening_animate_hill_layer_task(void)
 {
-    SpriteTask *t = (SpriteTask *)g_task_current;
+    SpriteTask *sprite_task = (SpriteTask *)g_task_current;
     SpriteWork *w = (SpriteWork *)g_task_current_work;
-    float f = w->frame_time;
-    int n;
+    float time = w->frame_time;
+    int frame;
 
-    f += w->frame_step;
-    n = f;
-    n %= 16;
-    if (f >= 32.0f)
-        f -= 32.0f;
-    w->frame_time = f;
+    time += w->frame_step;
+    frame = time;
+    frame %= 16;
+    if (time >= 32.0f)
+        time -= 32.0f;
+    w->frame_time = time;
     w->x += 0.765f;
     w->y += 0.765f;
-    t->y += t->scroll_up ? -0.5f : 0.5f;
+    sprite_task->y += sprite_task->scroll_up ? -0.5f : 0.5f;
     w->turn = 0;
-    w->frame = n;
+    w->frame = frame;
 }

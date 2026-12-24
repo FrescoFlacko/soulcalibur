@@ -1,7 +1,7 @@
-#ifndef GAME_W3_B1_H
-#define GAME_W3_B1_H
+#ifndef GAME_BATTLE_H
+#define GAME_BATTLE_H
 
-/* Layouts used by the wave 3 units of 8C010380-8C02E6C0. A field is named after its offset until its use is
+/* Battle and fighter combat layouts (0x8C010380-0x8C02E6C0). A field is named after its offset until its use is
  * known; a union lists the types the code reads it with. */
 
 /* SHC 5.1 built-in functions (the machine.h, private.h and math.h names) */
@@ -81,8 +81,15 @@ typedef struct MoveTable MoveTable;
 typedef struct Damage Damage;
 typedef struct Who Who;
 typedef struct Body Body;
-typedef struct { unsigned char at, op; short arg; } Cmd;
-typedef struct { float a, b; int n; float c, d; } Blur;
+typedef struct {
+    unsigned char at, op;
+    short arg;
+} Cmd;
+typedef struct {
+    float a, b;
+    int n;
+    float c, d;
+} Blur;
 
 struct Vec3 {
     float x;
@@ -203,7 +210,10 @@ struct Fighter {
     int saved_control_type;
     int unk_5C28;
     int borrowed_style_kind;
-    union { signed char b_5C30; int i_5C30; } character;
+    union {
+        signed char b_5C30;
+        int i_5C30;
+    } character;
     char pad_5C34[0x4];
     int costume;
     int history[32];
@@ -279,16 +289,34 @@ struct Fighter {
     int hit_sound;
     int hit_sound_variant;
     int hit_sound_count;
-    union { short s_7878; unsigned short w_7878; } gamepad_held;
-    union { short s_787A; unsigned short w_787A; } gamepad_pressed;
+    union {
+        short s_7878;
+        unsigned short w_7878;
+    } gamepad_held;
+    union {
+        short s_787A;
+        unsigned short w_787A;
+    } gamepad_pressed;
     short unk_787C;
     short gamepad_repeat;
     char pad_7880[0x8];
-    union { int i_7888; unsigned int u_7888; } buttons_held;
-    union { int i_788C; unsigned int u_788C; } buttons_mirrored;
-    union { int i_7890; unsigned int u_7890; } buttons_pressed;
+    union {
+        int i_7888;
+        unsigned int u_7888;
+    } buttons_held;
+    union {
+        int i_788C;
+        unsigned int u_788C;
+    } buttons_mirrored;
+    union {
+        int i_7890;
+        unsigned int u_7890;
+    } buttons_pressed;
     char pad_7894[0x4];
-    union { signed char b_7898; int i_7898; } stick;
+    union {
+        signed char b_7898;
+        int i_7898;
+    } stick;
     int stick_pressed;
     int attack_held;
     int attack_pressed;
@@ -414,7 +442,10 @@ struct Fighter {
     float pose_blend;
     float pose_blend_step;
     int pose_blend_mode;
-    union { void *g_7AE8; int i_7AE8; } pose_blend_source;
+    union {
+        void *g_7AE8;
+        int i_7AE8;
+    } pose_blend_source;
     int pose_blend_delay;
     int unk_7AF0;
     Vec4 limb_goal_drift[4];
@@ -664,7 +695,10 @@ struct GameState {
     unsigned short *pad[4];
     char pad_0010[0x4];
     short gamepad_held;
-    union { short s_0016; unsigned short w_0016; } gamepad_pressed;
+    union {
+        short s_0016;
+        unsigned short w_0016;
+    } gamepad_pressed;
     short unk_0018;
     short gamepad_repeat;
     char pad_001C[0x48];
@@ -1011,10 +1045,22 @@ struct Model {
     char pad_0018[0xA8];
     Header header;
     char pad_00D0[0xC8];
-    union { signed char b_0198; unsigned char c_0198; } body_draw_mode;
-    union { signed char b_0199; unsigned char c_0199; } body_shadow_mode;
-    union { signed char b_019A; unsigned char c_019A; } weapon_draw_mode;
-    union { signed char b_019B; unsigned char c_019B; } weapon_shadow_mode;
+    union {
+        signed char b_0198;
+        unsigned char c_0198;
+    } body_draw_mode;
+    union {
+        signed char b_0199;
+        unsigned char c_0199;
+    } body_shadow_mode;
+    union {
+        signed char b_019A;
+        unsigned char c_019A;
+    } weapon_draw_mode;
+    union {
+        signed char b_019B;
+        unsigned char c_019B;
+    } weapon_shadow_mode;
     char pad_019C[0x4];
     short body_part_count;
     char pad_01A2[0x4];
@@ -1024,14 +1070,20 @@ struct Model {
     char pad_01AE[0x2];
     int weapon_part_mask;
     char pad_01B4[0x18];
-    union { signed char b_01CC; short s_01CC; } flash_shade;
+    union {
+        signed char b_01CC;
+        short s_01CC;
+    } flash_shade;
     char pad_01CE[0x2];
     Fighter *skin;
     Pose *cur;
     Pose *prev;
     Mtx mtx_1DC;
     char pad_021C[0x14];
-    union { int value; signed char byte[4]; } color;
+    union {
+        int value;
+        signed char byte[4];
+    } color;
     Vec3 view;
     char pad_0240[0x8];
     signed char tint_u;
@@ -1138,7 +1190,10 @@ struct Ik {
 };
 
 struct Select {
-    union { int mode; RowTable *rows; } head;
+    union {
+        int mode;
+        RowTable *rows;
+    } head;
     int ai_behavior;
     char pad_0008[0x4];
     int ai_stage;

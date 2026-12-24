@@ -1,15 +1,21 @@
 /* @unit 8c0a5b00-8c0a5bc0 @fill NOP:00 -round=zero -speed */
+/* Start values of the file reader. */
 #include "game/file.h"
 
-typedef struct { float x, y, z, w; } Vec4;
+typedef struct {
+    float x, y, z, w;
+} Vec4;
 typedef struct {
     char unk_000[1088];
-    Vec4 vectors[2];                /* 0x440 */
+    Vec4 vectors[2]; /* 0x440 */
     char unk_460[8];
-    int color;                      /* 0x468 */
+    int color; /* 0x468 */
     float unk_46C;
 } Screen;
-typedef struct { char unk_00000[0x7AFE0]; char file_buffer[4]; } Stage;
+typedef struct {
+    char unk_00000[0x7AFE0];
+    char file_buffer[4];
+} Stage;
 
 extern Stage *g_work_ram;
 extern Screen g_system;
