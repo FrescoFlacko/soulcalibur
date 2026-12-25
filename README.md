@@ -119,6 +119,18 @@ See [docs/dc-gcc-port.md](docs/dc-gcc-port.md) for packing, relocation, and veri
 | `dc/` | Modern open-source Dreamcast port (`sh-elf-gcc 16.2.0` + `binutils 2.47` + `SH4ZAM`, `dc_verify.py`) |
 | `docs/` | [Matching methodology](docs/matching/README.md), [Dreamcast GCC port](docs/dc-gcc-port.md), [image notes](docs/image.md), [shift relocatability](docs/shift-relocatability.md), and [runtime verification](docs/runtime-verification.md) |
 
+## Credits and acknowledgements
+
+- **[consolesplayingconsoles](https://github.com/consolesplayingconsoles)** (Francesc Montserrat) — [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff), whose baseline splitting, SH-4 equivalence harness, matching gates, progress dashboard, and build pipeline architecture (adapted from our Power Stone 1 & Power Stone 2 decompilations) power this repository.
+- **[reshaped](https://github.com/reshaped)** — [sonic-adventure](https://github.com/reshaped/sonic-adventure) and [sonic-adventure-2](https://github.com/reshaped/sonic-adventure-2): direct inspiration and reference for the `src/` layout, `.clang-format` style, developer docs (`ENGINE.md`), SHC matching patterns, readability standards, and the `sh-elf-gcc` + SH4ZAM Dreamcast port.
+- **[decompals](https://github.com/decompals)** — [wibo](https://github.com/decompals/wibo), which runs Hitachi's Windows SHC toolchain natively on Linux and makes the matching build possible.
+- **[Kodachi](https://github.com/reshaped/kodachi)** (reshaped) — native Linux builds of SHC, `asmsh`, and `lnk`, the optional fast backend of `build.sh` (`USE_KODACHI=1`).
+- **[decomp.me](https://decomp.me)** — [decompme/compilers](https://github.com/decompme/compilers), which maintains the compiler archive hosting the Hitachi SHC 5.x releases used by this build.
+- **Falco Girgis and contributors** — [SH4ZAM](https://github.com/gyrovorbis/sh4zam), supplying the SH-4 SIMD/matrix/math routines used by the modern `sh-elf-gcc` Dreamcast port (`dc/`).
+- **[Flycast](https://github.com/flyinghead/flycast)** (flyinghead and contributors) — Dreamcast emulator used to test and verify both the matching build and the modern GCC + SH4ZAM port.
+- **[GNU GCC](https://gcc.gnu.org/)** and **[GNU Binutils](https://www.gnu.org/software/binutils/)** — the open-source `sh-elf` cross-toolchain powering `make dc-disc`.
+- **[Ghidra](https://github.com/NationalSecurityAgency/ghidra)** (NSA) — used for initial binary analysis and symbol recovery.
+
 ## License
 
-The tools, scripts, and documentation are under the MIT license. `src/` and `include/` are not licensed. See [LICENSE](LICENSE).
+The tools, scripts, and documentation are under the MIT license. `src/` and `include/` are not licensed. See [LICENSE](LICENSE). This project is not affiliated with or endorsed by Bandai Namco or SEGA.
